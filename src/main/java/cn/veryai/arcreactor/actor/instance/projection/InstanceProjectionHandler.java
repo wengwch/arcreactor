@@ -39,6 +39,7 @@ import cn.veryai.arcreactor.actor.instance.event.SecurityGroupPrepared;
 import cn.veryai.arcreactor.actor.instance.event.SshConnectivityVerified;
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
 import cn.veryai.arcreactor.actor.instance.projection.mybatis.InstanceProjectionMapper;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import java.time.Instant;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
 import org.apache.pekko.projection.jdbc.javadsl.JdbcHandler;

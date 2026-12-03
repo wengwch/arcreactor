@@ -17,6 +17,7 @@ import cn.veryai.arcreactor.actor.fip.event.ForwardingPortAllocated;
 import cn.veryai.arcreactor.actor.fip.model.FloatingIpIdentity;
 import cn.veryai.arcreactor.actor.fip.model.FloatingIpState.Status;
 import cn.veryai.arcreactor.actor.fip.projection.mybatis.FloatingIpProjectionMapper;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import java.time.Instant;
 import java.util.Base64;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;

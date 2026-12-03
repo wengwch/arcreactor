@@ -3,6 +3,7 @@ package cn.veryai.arcreactor.actor.fip.projection;
 import cn.veryai.arcreactor.actor.fip.FloatingIpActor;
 import cn.veryai.arcreactor.actor.fip.event.FloatingIpEvent;
 import cn.veryai.arcreactor.actor.projection.EventLoadingSourceProvider;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import java.util.List;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;

@@ -3,6 +3,7 @@ package cn.veryai.arcreactor.actor.hypervisor.projection;
 import cn.veryai.arcreactor.actor.hypervisor.HypervisorActor;
 import cn.veryai.arcreactor.actor.hypervisor.event.HypervisorEvent;
 import cn.veryai.arcreactor.actor.projection.EventLoadingSourceProvider;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import java.util.List;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;

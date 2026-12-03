@@ -1,6 +1,7 @@
 package cn.veryai.arcreactor.actor.user.projection;
 
 import cn.veryai.arcreactor.actor.projection.EventLoadingSourceProvider;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import cn.veryai.arcreactor.actor.user.UserActor;
 import cn.veryai.arcreactor.actor.user.event.UserEvent;
 import java.util.List;

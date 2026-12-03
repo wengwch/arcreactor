@@ -3,7 +3,7 @@ package cn.veryai.arcreactor.actor.lease.projection;
 import cn.veryai.arcreactor.actor.lease.LeaseActor;
 import cn.veryai.arcreactor.actor.lease.event.LeaseEvent;
 import cn.veryai.arcreactor.actor.projection.EventLoadingSourceProvider;
-import cn.veryai.arcreactor.actor.projection.RentalProjectionSession;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.apache.pekko.actor.typed.ActorSystem;
@@ -31,7 +31,7 @@ public final class LeaseProjection {
         return JdbcProjection.exactlyOnce(
                 ProjectionId.of(PROJECTION_NAME, minSlice + "-" + maxSlice),
                 new EventLoadingSourceProvider<>(source),
-                () -> new RentalProjectionSession(dataSource, sqlSessionFactory),
+                () -> new JdbcProjectionSession(dataSource, sqlSessionFactory),
                 LeaseProjectionHandler::new,
                 system);
     }

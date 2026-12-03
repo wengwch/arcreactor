@@ -3,6 +3,7 @@ package cn.veryai.arcreactor.actor.instance.projection;
 import cn.veryai.arcreactor.actor.instance.InstanceWorkflowActor;
 import cn.veryai.arcreactor.actor.instance.event.InstanceWorkflowEvent;
 import cn.veryai.arcreactor.actor.projection.EventLoadingSourceProvider;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import java.util.List;
 import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;

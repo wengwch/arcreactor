@@ -21,14 +21,14 @@ import cn.veryai.arcreactor.actor.lease.event.RenewalStarted;
 import cn.veryai.arcreactor.actor.lease.event.SettlementCompleted;
 import cn.veryai.arcreactor.actor.lease.event.SettlementRequested;
 import cn.veryai.arcreactor.actor.lease.projection.mybatis.LeaseProjectionMapper;
-import cn.veryai.arcreactor.actor.projection.RentalProjectionSession;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import java.time.Instant;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
 import org.apache.pekko.projection.jdbc.javadsl.JdbcHandler;
 
-public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<LeaseEvent>, RentalProjectionSession> {
+public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<LeaseEvent>, JdbcProjectionSession> {
     @Override
-    public void process(RentalProjectionSession session, EventEnvelope<LeaseEvent> envelope) {
+    public void process(JdbcProjectionSession session, EventEnvelope<LeaseEvent> envelope) {
         String leaseId = entityId(envelope.persistenceId());
         LeaseProjectionMapper mapper = session.mapper(LeaseProjectionMapper.class);
         Long projectedVersion = mapper.findVersionForUpdate(leaseId);

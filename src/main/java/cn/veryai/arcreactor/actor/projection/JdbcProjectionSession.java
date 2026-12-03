@@ -1,4 +1,4 @@
-package cn.veryai.arcreactor.actor.instance.projection;
+package cn.veryai.arcreactor.actor.projection;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -11,23 +11,23 @@ import org.apache.ibatis.transaction.jdbc.JdbcTransaction;
 import org.apache.pekko.japi.function.Function;
 import org.apache.pekko.projection.jdbc.JdbcSession;
 
-/** Connection-scoped transaction shared by the instance projection and its offset update. */
+/** Shares MyBatis projection writes and Pekko offset updates in one JDBC transaction. */
 public final class JdbcProjectionSession implements JdbcSession, AutoCloseable {
     private final Connection connection;
     private final SqlSession sqlSession;
 
     public JdbcProjectionSession(DataSource dataSource, SqlSessionFactory sqlSessionFactory) {
-        Connection opened = null;
+        Connection openedConnection = null;
         try {
-            opened = Objects.requireNonNull(dataSource).getConnection();
-            opened.setAutoCommit(false);
+            openedConnection = Objects.requireNonNull(dataSource).getConnection();
+            openedConnection.setAutoCommit(false);
             var configuration = Objects.requireNonNull(sqlSessionFactory).getConfiguration();
-            connection = opened;
+            connection = openedConnection;
             sqlSession = new DefaultSqlSession(
                     configuration, configuration.newExecutor(new JdbcTransaction(connection)), false);
         } catch (SQLException | RuntimeException error) {
-            closeQuietly(opened);
-            throw new IllegalStateException("cannot open instance projection JDBC session", error);
+            closeQuietly(openedConnection);
+            throw new IllegalStateException("Cannot open JDBC projection session", error);
         }
     }
 
@@ -36,8 +36,8 @@ public final class JdbcProjectionSession implements JdbcSession, AutoCloseable {
     }
 
     @Override
-    public <Result> Result withConnection(Function<Connection, Result> function) throws Exception {
-        return function.apply(connection);
+    public <Result> Result withConnection(Function<Connection, Result> action) throws Exception {
+        return action.apply(connection);
     }
 
     @Override public void commit() { sqlSession.commit(true); }
@@ -49,7 +49,7 @@ public final class JdbcProjectionSession implements JdbcSession, AutoCloseable {
         try {
             connection.close();
         } catch (SQLException ignored) {
-            // Preserve the original creation error.
+            // Preserve the original session creation error.
         }
     }
 }

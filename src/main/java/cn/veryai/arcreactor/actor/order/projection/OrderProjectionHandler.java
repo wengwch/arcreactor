@@ -10,14 +10,14 @@ import cn.veryai.arcreactor.actor.order.event.OrderLocked;
 import cn.veryai.arcreactor.actor.order.event.OrderOperationFailed;
 import cn.veryai.arcreactor.actor.order.event.OrderRejected;
 import cn.veryai.arcreactor.actor.order.projection.mybatis.OrderProjectionMapper;
-import cn.veryai.arcreactor.actor.projection.RentalProjectionSession;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import java.time.Instant;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
 import org.apache.pekko.projection.jdbc.javadsl.JdbcHandler;
 
-public final class OrderProjectionHandler extends JdbcHandler<EventEnvelope<OrderEvent>, RentalProjectionSession> {
+public final class OrderProjectionHandler extends JdbcHandler<EventEnvelope<OrderEvent>, JdbcProjectionSession> {
     @Override
-    public void process(RentalProjectionSession session, EventEnvelope<OrderEvent> envelope) {
+    public void process(JdbcProjectionSession session, EventEnvelope<OrderEvent> envelope) {
         String orderId = entityId(envelope.persistenceId());
         OrderProjectionMapper mapper = session.mapper(OrderProjectionMapper.class);
         Long projectedVersion = mapper.findVersionForUpdate(orderId);

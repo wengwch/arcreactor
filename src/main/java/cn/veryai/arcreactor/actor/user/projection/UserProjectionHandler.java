@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.actor.user.projection;
 
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import cn.veryai.arcreactor.actor.user.UserActor;
 import cn.veryai.arcreactor.actor.user.event.NetworkStateChanged;
 import cn.veryai.arcreactor.actor.user.event.ProjectStateChanged;

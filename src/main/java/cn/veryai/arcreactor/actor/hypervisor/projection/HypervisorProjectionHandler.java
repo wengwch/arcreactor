@@ -13,6 +13,7 @@ import cn.veryai.arcreactor.actor.hypervisor.event.ReservationRejected;
 import cn.veryai.arcreactor.actor.hypervisor.event.ResourcesReleased;
 import cn.veryai.arcreactor.actor.hypervisor.event.ResourcesReserved;
 import cn.veryai.arcreactor.actor.hypervisor.projection.mybatis.HypervisorProjectionMapper;
+import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import cn.veryai.arcreactor.enums.HypervisorStatus;
 import java.time.Instant;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
