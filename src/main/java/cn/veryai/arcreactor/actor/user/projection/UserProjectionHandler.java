@@ -1,18 +1,9 @@
 package cn.veryai.arcreactor.actor.user.projection;
 
 import cn.veryai.arcreactor.actor.user.UserActor;
-import cn.veryai.arcreactor.actor.user.event.NetworkCreationRequested;
-import cn.veryai.arcreactor.actor.user.event.NetworkBecameReady;
-import cn.veryai.arcreactor.actor.user.event.NetworkCreationFailed;
-import cn.veryai.arcreactor.actor.user.event.ProjectBecameReady;
-import cn.veryai.arcreactor.actor.user.event.ProjectCreationFailed;
-import cn.veryai.arcreactor.actor.user.event.ProjectCreationRequested;
-import cn.veryai.arcreactor.actor.user.event.ShareCreationRequested;
-import cn.veryai.arcreactor.actor.user.event.ShareCreated;
-import cn.veryai.arcreactor.actor.user.event.ShareExportBecameReady;
-import cn.veryai.arcreactor.actor.user.event.ShareAccessCreated;
-import cn.veryai.arcreactor.actor.user.event.ShareBecameReady;
-import cn.veryai.arcreactor.actor.user.event.ShareCreationFailed;
+import cn.veryai.arcreactor.actor.user.event.NetworkStateChanged;
+import cn.veryai.arcreactor.actor.user.event.ProjectStateChanged;
+import cn.veryai.arcreactor.actor.user.event.ShareStateChanged;
 import cn.veryai.arcreactor.actor.user.event.UserEvent;
 import cn.veryai.arcreactor.actor.user.event.UserNetworkDeleted;
 import cn.veryai.arcreactor.actor.user.event.UserProjectDeleted;
@@ -39,52 +30,12 @@ public final class UserProjectionHandler
     long version = envelope.sequenceNr();
     Instant timestamp = Instant.ofEpochMilli(envelope.timestamp());
 
-    if (event instanceof ProjectCreationRequested(String clusterId, String name)) {
-      mapper.upsertProject(userId, UserProjectState.requested(clusterId, name),
-          version, timestamp);
-    } else if (event instanceof ProjectBecameReady(String clusterId, String name, String osProjectId)) {
-      if (clusterId == null || clusterId.isBlank()
-          || osProjectId == null || osProjectId.isBlank()) {
-        throw new IllegalArgumentException("ready project must have cluster and project IDs");
-      }
-      mapper.upsertProject(userId, UserProjectState.requested(clusterId, name).ready(osProjectId),
-          version, timestamp);
-    } else if (event instanceof ProjectCreationFailed(String clusterId, String name, String failure)) {
-      mapper.upsertProject(userId, UserProjectState.requested(clusterId, name).failed(failure),
-          version, timestamp);
-    } else if (event instanceof ShareCreationRequested requested) {
-      upsertShare(mapper, userId, UserShareState.requested(requested.shareId(), requested.spec()),
-          version, timestamp);
-    } else if (event instanceof ShareCreated created) {
-      upsertShare(mapper, userId, UserShareState.requested(created.shareId(), created.spec()).created(created.osShareId()),
-          version, timestamp);
-    } else if (event instanceof ShareExportBecameReady ready) {
-      upsertShare(mapper, userId, UserShareState.requested(ready.shareId(), ready.spec()).created(ready.osShareId())
-          .exportReady(ready.osExportLocationId(), ready.exportLocationPath()), version, timestamp);
-    } else if (event instanceof ShareAccessCreated created) {
-      upsertShare(mapper, userId, UserShareState.requested(created.shareId(), created.spec()).created(created.osShareId())
-          .exportReady(created.osExportLocationId(), created.exportLocationPath()).accessCreated(created.osGrantAccessId()),
-          version, timestamp);
-    } else if (event instanceof ShareBecameReady ready) {
-      upsertShare(mapper, userId, UserShareState.requested(ready.shareId(), ready.spec()).created(ready.osShareId())
-          .exportReady(ready.osExportLocationId(), ready.exportLocationPath()).accessCreated(ready.osGrantAccessId())
-          .ready(ready.accessKey()), version, timestamp);
-    } else if (event instanceof ShareCreationFailed failed) {
-      upsertShare(mapper, userId, new UserShareState(failed.shareId(), failed.spec(), UserShareState.Phase.FAILED,
-          failed.osShareId(), failed.osExportLocationId(), failed.exportLocationPath(), failed.osGrantAccessId(),
-          null, 0, failed.failure()), version, timestamp);
-    } else if (event instanceof NetworkCreationRequested requested) {
-      upsertNetwork(mapper, userId,
-          UserNetworkState.requested(requested.clusterId(), requested.spec(), requested.osProjectId()),
-          version, timestamp);
-    } else if (event instanceof NetworkBecameReady ready) {
-      upsertNetwork(mapper, userId,
-          UserNetworkState.requested(ready.clusterId(), ready.spec(), ready.osProjectId()).ready(ready.resources()),
-          version, timestamp);
-    } else if (event instanceof NetworkCreationFailed failed) {
-      upsertNetwork(mapper, userId,
-          UserNetworkState.requested(failed.clusterId(), failed.spec(), failed.osProjectId()).failed(failed.failure()),
-          version, timestamp);
+    if (event instanceof ProjectStateChanged(UserProjectState project)) {
+      mapper.upsertProject(userId, project, version, timestamp);
+    } else if (event instanceof ShareStateChanged(UserShareState share)) {
+      upsertShare(mapper, userId, share, version, timestamp);
+    } else if (event instanceof NetworkStateChanged(UserNetworkState network)) {
+      upsertNetwork(mapper, userId, network, version, timestamp);
     } else if (event instanceof UserNetworkDeleted deleted) {
       mapper.deleteRouter(userId, deleted.regionId(), version);
       mapper.deleteNetwork(userId, deleted.regionId(), version);
@@ -102,13 +53,8 @@ public final class UserProjectionHandler
     mapper.upsertShare(userId, share,
         UserShareNaming.name(userId, kind, shareId),
         UserShareNaming.description(userId, kind, shareId),
-        UserShareNaming.accessTo(userId, kind, shareId),
+        UserShareNaming.accessTo(userId, share.regionId()),
         version, timestamp);
-    if (kind == ShareKind.SYSTEM && !shareId.equals(mapper.findSystemShareId(userId, share.regionId()))) {
-      // A different share may conflict on the regional SYSTEM unique key. Do not advance the offset.
-      throw new IllegalStateException("Multiple system shares exist for user " + userId
-          + " in region " + share.regionId());
-    }
   }
 
   private static void upsertNetwork(UserProjectionMapper mapper, String userId, UserNetworkState network,

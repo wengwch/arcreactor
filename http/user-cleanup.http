@@ -1,8 +1,7 @@
 # local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
 # 内部用户资源清理接口测试。按每个场景的前提单独执行请求。
 # 路径中的 userId 指定要清理资源的应用用户，与 instances.http 中的 userId 对应。
-# 清理范围是该 UserActor 管理的全部区域网络、SYSTEM Share 和 USER Share。
-# 当前 CLEANUP_PROJECT_DELETION_ENABLED=false，Project 及其 Actor 状态和投影记录会保留。
+# 清理范围是该 UserActor 管理的全部区域网络、SYSTEM Share、USER Share 以及各集群中的受管项目。
 # 先通过 instances.http 删除使用这些资源的实例，等待实例进入 DELETED，再清理用户资源。
 # 任一 Project、Share 或网络仍在创建时会拒绝清理；资源处于 READY 或 FAILED 时允许开始。
 # POST 会实际发起资源删除；HTTP 202 只表示清理意图已持久化，最终结果通过 GET 查询。
@@ -22,26 +21,25 @@ Accept: application/json
 ### 2. 发起用户资源清理
 # @name startUserCleanup
 # 无请求体。成功返回 HTTP 202、code=200；新一轮清理的 phase=NETWORKS。
-# 按 NETWORKS → SHARES → PROJECTS → COMPLETED 推进，当前 PROJECTS 阶段直接跳过删除。
-# 清理进行中和 FAILED 时拒绝创建用户资源；COMPLETED 后可创建网络和 Share，并复用保留的 Project。
+# 按 NETWORKS → SHARES → PROJECTS → COMPLETED 推进，每个受管项目确认删除后才完成。
+# 清理进行中和 FAILED 时拒绝创建用户资源。COMPLETED 后可重新创建项目、网络和 Share。
 POST {{baseUrl}}/iapi/v1/users/{{userId}}/cleanup
 Accept: application/json
 
 ### 3. 查询清理进度，重复执行直到 COMPLETED 或 FAILED
 # @name getUserCleanupProgress
 # 成功返回 HTTP 200、code=200；phase=FAILED 也通过 result 表达，不是 HTTP 错误。
-# NETWORKS 阶段的 currentResourceId 是 regionId，SHARES 阶段是 shareId。
+# NETWORKS 阶段的 currentResourceId 是 regionId，SHARES 阶段是 shareId，PROJECTS 阶段是 clusterId。
 # remainingNetworks、remainingShares、remainingProjects 表示 Actor 中当前保留的资源数量。
-# COMPLETED 时 remainingNetworks=0、remainingShares=0，currentResourceId 和 failureMessage 为 null。
-# 当前保留 Project，因此 COMPLETED 时 remainingProjects 可以大于 0。
+# 本轮清理完成时 remainingNetworks、remainingShares、remainingProjects 均为 0，currentResourceId 和 failureMessage 为 null。
 # FAILED 时查看 currentResourceId 和 failureMessage；已删除资源不会恢复，剩余资源等待手动重试。
 GET {{baseUrl}}/iapi/v1/users/{{userId}}/cleanup
 Accept: application/json
 
 ### 4. 重复提交，验证幂等受理
 # @name repeatUserCleanup
-# 前提：清理正在进行，或已 COMPLETED 且没有新建网络和 Share。
-# 返回 HTTP 202、code=200；清理中返回当前阶段，完成后返回 COMPLETED。
+# 对正在清理或已经 COMPLETED 的用户再次 POST，返回 HTTP 202、code=200。
+# 清理中返回当前阶段，三类资源均已清空时返回 COMPLETED。旧版清理已 COMPLETED 但仍有受管项目时，启动新一轮清理。
 # 重复请求不会同时启动另一轮清理；仍需通过上方 GET 观察最终结果。
 POST {{baseUrl}}/iapi/v1/users/{{userId}}/cleanup
 Accept: application/json

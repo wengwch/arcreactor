@@ -5,7 +5,7 @@ import cn.veryai.arcreactor.actor.user.reply.ShareReply;
 import java.util.Objects;
 import org.apache.pekko.actor.typed.ActorRef;
 
-/** A shareId is supplied only for recovery; normal requests may retry a failed system share. */
+/** Recovery supplies a share ID. Normal requests reuse the regional share of the requested kind. */
 public record CreateShare(String shareId, ShareSpec spec, ActorRef<ShareReply> replyTo)
     implements UserCommand {
   public CreateShare {

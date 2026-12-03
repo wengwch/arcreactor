@@ -24,10 +24,6 @@ public interface UserProjectionMapper {
       @Param("version") long version,
       @Param("updatedAt") Instant updatedAt);
 
-  String findSystemShareId(
-      @Param("userId") String userId,
-      @Param("regionId") String regionId);
-
   int upsertNetwork(
       @Param("userId") String userId,
       @Param("network") UserNetworkState network,

@@ -22,6 +22,7 @@ import cn.veryai.arcreactor.actor.instance.model.ShareRequirement;
 import cn.veryai.arcreactor.actor.instance.reply.InstanceReply;
 import cn.veryai.arcreactor.actor.instance.reply.InstanceMutationReply;
 import cn.veryai.arcreactor.actor.user.model.NetworkSpec;
+import cn.veryai.arcreactor.actor.user.model.ShareKind;
 import cn.veryai.arcreactor.actor.user.model.ShareSpec;
 import cn.veryai.arcreactor.config.InstanceCreationProperties;
 import cn.veryai.arcreactor.entity.CpuTypeEntity;
@@ -370,8 +371,8 @@ public class InstanceService {
             if (!forwarding.internalPorts().contains(22)) {
                 throw new IllegalArgumentException("forwarding-ports must include 22 for SSH connectivity checking");
             }
-            share = new ShareSpec(region.getId(), creationProperties.getShareSize(),
-                    Share.Protocol.CEPHFS, creationProperties.getShareType());
+            share = new ShareSpec(region.getId(), null, creationProperties.getShareSize(),
+                    Share.Protocol.CEPHFS, creationProperties.getShareType(), ShareKind.SYSTEM);
             network = new NetworkRequirement(creationProperties.getSegmentationId(),
                     new NetworkSpec(region.getId(), "veryai:net:" + userId,
                             creationProperties.getNetworkCidr(), creationProperties.getNetworkDns(),

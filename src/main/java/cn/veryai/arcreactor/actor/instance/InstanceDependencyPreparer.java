@@ -26,7 +26,6 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -56,27 +55,21 @@ public class InstanceDependencyPreparer {
                         () -> userResources.getProject(userId, clusterId),
                         reply -> reply.status() == ProjectReply.Status.READY,
                         reply -> reply.status() == ProjectReply.Status.IN_PROGRESS,
-                        reply -> reply.status() == ProjectReply.Status.NOT_FOUND,
                         pollInterval, ErrorCode.INSTANCE_PROJECT_PREPARATION_FAILED);
-                if (project == null || project.status() != ProjectReply.Status.READY
-                        || !userId.equals(project.userId()) || !clusterId.equals(project.clusterId())
+                if (!userId.equals(project.userId()) || !clusterId.equals(project.clusterId())
                         || !hasText(project.osProjectId())) {
                     throw new BaseException(ErrorCode.INSTANCE_PROJECT_PREPARATION_FAILED);
                 }
                 String osProjectId = project.osProjectId();
                 NetworkRequirement resolved = resolveSharedNetwork(region, network);
                 ShareSpec resolvedShare = shareSpec.withOsProjectId(osProjectId);
-                var shareReply = awaitReady(() -> userResources.createSystemShare(userId, resolvedShare),
+                var shareReply = awaitReady(() -> userResources.createShare(userId, resolvedShare),
                         () -> userResources.getSystemShare(userId, region),
                         reply -> reply.status() == ShareReply.Status.READY,
                         reply -> reply.status() == ShareReply.Status.IN_PROGRESS,
-                        reply -> reply.status() == ShareReply.Status.NOT_FOUND,
                         pollInterval, ErrorCode.INSTANCE_SHARE_PREPARATION_FAILED);
-                if (shareReply == null || shareReply.status() != ShareReply.Status.READY) {
-                    throw new BaseException(ErrorCode.INSTANCE_SHARE_PREPARATION_FAILED);
-                }
                 var share = shareReply.share();
-                if (share == null || !resolvedShare.equals(share.spec()) || !hasText(share.shareId())) {
+                if (!resolvedShare.equals(share.spec())) {
                     throw new BaseException(ErrorCode.INSTANCE_SHARE_PREPARATION_FAILED);
                 }
                 PreparedShare preparedShare;
@@ -89,14 +82,9 @@ public class InstanceDependencyPreparer {
                         () -> userResources.getNetwork(userId, region),
                         reply -> reply.status() == NetworkReply.Status.READY,
                         reply -> reply.status() == NetworkReply.Status.IN_PROGRESS,
-                        reply -> reply.status() == NetworkReply.Status.NOT_FOUND,
                         pollInterval, ErrorCode.INSTANCE_USER_NETWORK_PREPARATION_FAILED);
-                if (networkReply == null || networkReply.status() != NetworkReply.Status.READY) {
-                    throw new BaseException(ErrorCode.INSTANCE_USER_NETWORK_PREPARATION_FAILED);
-                }
                 UserNetworkState readyNetwork = networkReply.network();
                 if (!userId.equals(networkReply.userId()) || !region.equals(networkReply.regionId())
-                        || readyNetwork == null || readyNetwork.phase() != UserNetworkState.Phase.READY
                         || !network.userNetwork().equals(readyNetwork.spec()) || !osProjectId.equals(readyNetwork.osProjectId())
                         || !hasText(readyNetwork.osNetworkId()) || !hasText(readyNetwork.osSubnetId())
                         || !hasText(readyNetwork.osRouterId()) || !hasText(readyNetwork.osLocalNetworkId())
@@ -114,29 +102,23 @@ public class InstanceDependencyPreparer {
         }, EXECUTOR);
     }
 
-    /** Submit the creation intent once, then query until ready; re-submit only when absent. */
+    /** Submit once and poll only while the dependency is in progress. */
     private <T> T awaitReady(Supplier<CompletionStage<T>> create, Supplier<CompletionStage<T>> query,
-            Predicate<T> ready, Predicate<T> inProgress, Predicate<T> notFound,
+            Predicate<T> ready, Predicate<T> inProgress,
             Duration pollInterval, ErrorCode failure) throws InterruptedException {
-        Supplier<CompletionStage<T>> request = create;
-        while (true) {
-            try {
-                T reply = awaitReply(request, failure);
-                if (reply == null) throw new BaseException(failure);
-                if (ready.test(reply)) return reply;
-                if (notFound.test(reply)) request = create;
-                else if (inProgress.test(reply)) request = query;
-                else throw new BaseException(failure);
-            } catch (TimeoutException exception) {
-                // A reply may be lost during entity recovery; query before submitting another intent.
-                request = query;
-            }
+        T reply = awaitReply(create, failure);
+        while (reply != null && inProgress.test(reply)) {
             TimeUnit.NANOSECONDS.sleep(pollInterval.toNanos());
+            reply = awaitReply(query, failure);
         }
+        if (reply == null || !ready.test(reply)) {
+            throw new BaseException(failure);
+        }
+        return reply;
     }
 
     private <T> T awaitReply(Supplier<CompletionStage<T>> ask, ErrorCode failure)
-            throws InterruptedException, TimeoutException {
+            throws InterruptedException {
         try {
             return ask.get().toCompletableFuture().get();
         } catch (ExecutionException | RuntimeException exception) {
@@ -145,7 +127,6 @@ public class InstanceDependencyPreparer {
                     && cause.getCause() != null) {
                 cause = cause.getCause();
             }
-            if (cause instanceof TimeoutException timeout) throw timeout;
             throw new BaseException(failure, cause);
         }
     }

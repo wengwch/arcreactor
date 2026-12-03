@@ -17,8 +17,10 @@ public final class UserShareNaming {
     return "veryai:" + userId;
   }
 
-  public static String accessTo(String userId, ShareKind kind, String shareId) {
-    return "veryai_" + userId;
+  public static String accessTo(String userId, String regionId) {
+    // The length prefix keeps the pair unambiguous even when either ID contains a colon.
+    String identity = userId.length() + ":" + userId + regionId;
+    return "veryai_" + UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
   }
 
   private static String userShareToken(String userId, String shareId) {

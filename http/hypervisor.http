@@ -1,7 +1,7 @@
 # local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
 
 ### 通过内部接口同步区域宿主机
-POST http://localhost:8080/iapi/v1/data-sync/hypervisors
+POST http://localhost:9001/iapi/v1/data-sync/hypervisors
 Content-Type: application/json
 
 {
@@ -23,7 +23,7 @@ Content-Type: application/json
 <> 2026-11-03T145222.200.json
 
 ###
-PUT http://localhost:8080/iapi/v1/hypervisor-hosts/37a385cc-926d-4e4d-9d7a-5dd7f447a007
+PUT http://localhost:9001/iapi/v1/hypervisor-hosts/37a385cc-926d-4e4d-9d7a-5dd7f447a007
 Content-Type: application/json
 
 {
@@ -43,5 +43,5 @@ Content-Type: application/json
 <> 2026-11-03T145150.200.json
 
 ###
-PUT http://localhost:8080/iapi/v1/hypervisor-hosts/37a385cc-926d-4e4d-9d7a-5dd7f447a007/enable
+PUT http://localhost:9001/iapi/v1/hypervisor-hosts/37a385cc-926d-4e4d-9d7a-5dd7f447a007/enable
 Content-Type: application/x-www-form-urlencoded

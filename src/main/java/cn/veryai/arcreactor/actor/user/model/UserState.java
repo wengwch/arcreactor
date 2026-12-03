@@ -3,6 +3,7 @@ package cn.veryai.arcreactor.actor.user.model;
 import java.io.Serializable;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /** Shares are indexed by shareId, projects by clusterId and networks by regionId. */
 public record UserState(Map<String, UserShareState> shares,
@@ -17,6 +18,7 @@ public record UserState(Map<String, UserShareState> shares,
       if (previous != null && !previous.equals(share)) {
         throw new IllegalStateException("Conflicting share ID " + share.shareId());
       }
+      // Older journals can contain several USER shares per region. Retain each ID for recovery and cleanup.
       if (share.spec().kind() == ShareKind.SYSTEM) {
         String existingId = systemRegions.putIfAbsent(share.regionId(), share.shareId());
         if (existingId != null && !existingId.equals(share.shareId())) {
@@ -39,16 +41,9 @@ public record UserState(Map<String, UserShareState> shares,
     return new UserState(next, projects, networks, cleanup);
   }
 
-  public UserShareState systemShare(String regionId) {
+  public Stream<UserShareState> sharesInRegion(String regionId, ShareKind kind) {
     return shares.values().stream()
-        .filter(share -> share.spec().kind() == ShareKind.SYSTEM && share.regionId().equals(regionId))
-        .findFirst().orElse(null);
-  }
-
-  public UserShareState userShare(String regionId) {
-    return shares.values().stream()
-        .filter(share -> share.spec().kind() == ShareKind.USER && share.regionId().equals(regionId))
-        .findFirst().orElse(null);
+        .filter(share -> share.spec().kind() == kind && share.regionId().equals(regionId));
   }
 
   public UserState updated(UserProjectState project) {

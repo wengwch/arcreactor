@@ -12,7 +12,6 @@ import cn.veryai.arcreactor.actor.user.command.CreateNetwork;
 import cn.veryai.arcreactor.actor.user.command.GetNetwork;
 import cn.veryai.arcreactor.actor.user.command.UserCommand;
 import cn.veryai.arcreactor.actor.user.model.ShareSpec;
-import cn.veryai.arcreactor.actor.user.model.ShareKind;
 import cn.veryai.arcreactor.actor.user.model.NetworkSpec;
 import cn.veryai.arcreactor.actor.user.reply.ProjectReply;
 import cn.veryai.arcreactor.actor.user.reply.ShareReply;
@@ -40,12 +39,6 @@ public final class UserResources {
         replyTo -> new CreateShare(spec, replyTo),
         runtime.getConfig().getAskTimeout(),
         runtime.getActorSystem().scheduler());
-  }
-
-  /** Ensures the user's single system share in the region. */
-  public CompletionStage<ShareReply> createSystemShare(String userId, ShareSpec spec) {
-    if (spec.kind() != ShareKind.SYSTEM) throw new IllegalArgumentException("A system share is required");
-    return createShare(userId, spec);
   }
 
   public CompletionStage<ShareReply> getShare(String userId, String shareId) {

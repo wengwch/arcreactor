@@ -17,7 +17,7 @@
 # status 可取 DISABLED、ENABLED、DESTROYING、DESTROYED，由服务端维护，请求体不接收该字段。
 # 未启用的 Actor 会立即拒绝创建转发；重启后从事件和快照恢复启用状态，无需重新启用。
 # 实例创建会从同一区域已登记且 status=ENABLED 的地址中自动选择候选，为 22 和 8888 分别分配公网端口。
-@baseUrl = http://localhost:8080
+@baseUrl = http://localhost:9001
 @regionId = Test-SH-01
 @extNetId = 2e2d09dd-7f09-4d69-866d-4d4b06062383
 @floatingIpId = fd43ca18-37e1-4c42-8f90-7cea12ca3edf
