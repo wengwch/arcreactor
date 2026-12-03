@@ -1,0 +1,129 @@
+# local 环境的 /api 请求用 X-TEST-USERID 指定当前用户，/iapi 请求可匿名调用。
+# 其他环境的 /api 请求使用用户的 Bearer token，/iapi 请求使用 Authorization: Bearer {{iapiAccessToken}}。
+# 新建库执行 sql/rentals.sql 和 sql/trial-vouchers.sql。
+# 已有租约/订单视图执行 sql/migrations/add-trial-voucher-payment.sql，再创建券表。
+# 每个请求单独执行；创建租约会操作真实实例资源。
+@baseUrl = http://localhost:9001
+@userId = test-user-003
+@gpuType = demo-gpu-t4
+@voucherId = replace-with-created-voucher-id
+@regionId = Test-SH-01
+@flavorId = replace-with-enabled-gpu-flavor-id
+@imageCategoryId = replace-with-enabled-image-category-id
+@hypervisorType = replace-with-matching-hypervisor-type-id
+@leaseId = replace-with-result-lease-leaseId
+@orderId = replace-with-trialOrderId-or-current-orderId
+@targetPeriodSeq = 2
+@expectedPlanRevision = 1
+
+### 内部服务为指定用户发放体验券。expiresAt 必须在未来，hours 为整券可申请的最大运行小时数
+POST {{baseUrl}}/iapi/v1/trial-vouchers
+Content-Type: application/json
+Accept: application/json
+
+{
+  "userId": "{{userId}}",
+  "name": "T4 GPU 体验券",
+  "description": "最多体验 4 小时，单次使用，剩余时间不返还",
+  "gpuType": "{{gpuType}}",
+  "hours": 4,
+  "expiresAt": "2027-12-31T15:59:59Z"
+}
+
+### 用户查询自己的体验券
+GET {{baseUrl}}/api/v1/trial-vouchers
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 用户查询自己的券，可见 AVAILABLE / LOCKED / USED / DISABLED / EXPIRED 状态
+GET {{baseUrl}}/api/v1/trial-vouchers/{{voucherId}}
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 内部服务查询指定用户的体验券
+GET {{baseUrl}}/iapi/v1/trial-vouchers?userId={{userId}}
+Accept: application/json
+
+### 内部服务查询指定用户的券详情
+GET {{baseUrl}}/iapi/v1/trial-vouchers/{{voucherId}}?userId={{userId}}
+Accept: application/json
+
+### 首期使用体验券 2 小时，随后按正常 DAY × 1 钱包自动续租
+# 服务端核对用户、GPU 类型、有效期、状态、小时数，再由订单事务锁券。
+# 同一 requestId 重试返回原租约；不同订单不能使用已锁定或已核销的券。
+# plan 必填且表示正常方案；hours 仅控制首期，使用 2 小时也会核销整张 4 小时券。
+# 首期券订单金额为 0.00，不取价或调用钱包；后续订单按正常方案取价、冻结和扣款。
+# autoRenew=true 时首期结束后自动钱包续租；改为 false 则首期到期后自动删除实例。
+POST {{baseUrl}}/api/v1/leases
+X-TEST-USERID: {{userId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "requestId": "trial-voucher-example-001",
+  "instance": {
+    "name": "trial-gpu-instance",
+    "flavorId": "{{flavorId}}",
+    "imageCategoryId": "{{imageCategoryId}}",
+    "hypervisorType": "{{hypervisorType}}",
+    "regionId": "{{regionId}}"
+  },
+  "plan": {"unit": "DAY", "quantity": 1},
+  "trialVoucherId": "{{voucherId}}",
+  "hours": 2,
+  "autoRenew": true
+}
+
+### 查询租约；trialVoucher 保留初始选券，trialOrderId 永久绑定首期券订单
+# 初次 pendingRenewal.plan 为 HOUR × 2，renewalPlan 为 DAY × 1；列表查询也独立返回本次购买方案。
+# 后续钱包订单 trialVoucher=null，不能仅凭租约顶层仍有 trialVoucher 判断支付方式。
+GET {{baseUrl}}/api/v1/leases/{{leaseId}}
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 查询订单；REJECTED 时通过 error 查看原因
+# 首期券订单使用 trialOrderId 查询；后续钱包订单使用 currentPeriod 或 pendingRenewal.orderId。
+GET {{baseUrl}}/api/v1/orders/{{orderId}}
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 修改正常续租方案；先确认没有 RENEWING 或 pendingRenewal，更新期号与版本变量
+# 不改变首期已开始的券租期，只影响后续钱包购买。
+PUT {{baseUrl}}/api/v1/leases/{{leaseId}}/renewal-plan
+X-TEST-USERID: {{userId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "targetPeriodSeq": {{targetPeriodSeq}},
+  "expectedPlanRevision": {{expectedPlanRevision}},
+  "plan": {"unit": "DAY", "quantity": 1}
+}
+
+### 关闭自动续租；当前或已受理购买形成的租期到期后删除实例
+PUT {{baseUrl}}/api/v1/leases/{{leaseId}}/auto-renew
+X-TEST-USERID: {{userId}}
+Content-Type: application/json
+Accept: application/json
+
+{"enabled": false}
+
+### 内部服务手动续租，到期且终止尚未开始时可受理，新订单按正常方案钱包支付
+# 不重复使用券；完整阶段约束见 rentals.http。
+POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/renew?userId={{userId}}
+Accept: application/json
+
+### 内部服务恢复暂停租约，先修复实例至 ACTIVE 并等待原订单结算完成
+# 首期券故障时仍整券核销；resume 按正常方案钱包购买，即使 periodSeq=0 也不重复使用券。
+# autoRenew=true 也不会自动恢复 SUSPENDED；resume 沿用普通租约约束。
+POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/resume?userId={{userId}}
+Accept: application/json
+
+### 内部服务提前退租，待锁券和实例交付完成后执行，整券核销、不返还剩余时长
+# 此说明适用于首期券订单；后续钱包租期按实际消费结算。
+POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/terminate?userId={{userId}}
+Accept: application/json
+
+### 内部服务禁用指定用户尚未使用且仍有效的券
+POST {{baseUrl}}/iapi/v1/trial-vouchers/{{voucherId}}/disable?userId={{userId}}
+Accept: application/json

@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.mapper.HypervisorHostMapper">
+    <resultMap id="entity" type="cn.veryai.arcreactor.entity.HypervisorHostEntity">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="description" property="description"/>
+        <result column="hostname" property="hostname"/>
+        <result column="ip" property="ip"/>
+        <result column="os_hypervisor_id" property="osHypervisorId"/>
+        <result column="hypervisor_type" property="hypervisorType"/>
+        <result column="cpu_type" property="cpuType"/>
+        <result column="ram_type" property="ramType"/>
+        <result column="disk_type" property="diskType"/>
+        <result column="gpu_type" property="gpuType"/>
+        <result column="vcpus" property="vcpus"/>
+        <result column="ram" property="ram"/>
+        <result column="disk" property="disk"/>
+        <result column="gpus" property="gpus"/>
+        <result column="used_vcpus" property="usedVcpus"/>
+        <result column="used_ram" property="usedRam"/>
+        <result column="used_disk" property="usedDisk"/>
+        <result column="used_gpus" property="usedGpus"/>
+        <result column="running_vms" property="runningVms"/>
+        <result column="status" property="status"/>
+        <result column="state" property="state"/>
+        <result column="hypervisor_status" property="hypervisorStatus"/>
+        <result column="expected_maintenance_time" property="expectedMaintenanceTime"/>
+        <result column="enabled" property="enabled"/>
+        <result column="region_id" property="regionId"/>
+        <result column="reserved_vcpu" property="reservedVcpu"/>
+        <result column="available_vcpu" property="availableVcpu"/>
+        <result column="reserved_memory_gb" property="reservedMemoryGb"/>
+        <result column="available_memory_gb" property="availableMemoryGb"/>
+        <result column="reserved_disk_gb" property="reservedDiskGb"/>
+        <result column="available_disk_gb" property="availableDiskGb"/>
+        <result column="reserved_gpu" property="reservedGpu"/>
+        <result column="available_gpu" property="availableGpu"/>
+        <result column="resource_version" property="resourceVersion"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="hostColumns">id, name, description, hostname, ip, os_hypervisor_id, hypervisor_type, cpu_type, ram_type, disk_type, gpu_type, vcpus, ram, disk, gpus, used_vcpus, used_ram, used_disk, used_gpus, status, state, hypervisor_status, expected_maintenance_time, enabled, region_id</sql>
+
+    <sql id="columns">
+        <include refid="hostColumns"/>,
+        running_vms,
+        reserved_vcpu, available_vcpu, reserved_memory_gb, available_memory_gb,
+        reserved_disk_gb, available_disk_gb, reserved_gpu, available_gpu, resource_version, updated_at
+    </sql>
+
+    <insert id="insert">
+        INSERT INTO hypervisor_host (<include refid="hostColumns"/>)
+        VALUES (#{id}, #{name}, #{description}, #{hostname}, #{ip}, #{osHypervisorId}, #{hypervisorType}, #{cpuType}, #{ramType}, #{diskType}, #{gpuType}, #{vcpus}, #{ram}, #{disk}, #{gpus}, #{usedVcpus}, #{usedRam}, #{usedDisk}, #{usedGpus}, #{status}, #{state}, #{hypervisorStatus}, #{expectedMaintenanceTime}, #{enabled}, #{regionId})
+    </insert>
+
+    <select id="findById" resultMap="entity">
+        SELECT <include refid="columns"/> FROM hypervisor_host WHERE id = #{id}
+    </select>
+
+    <select id="findByIdForUpdate" resultMap="entity">
+        SELECT <include refid="columns"/> FROM hypervisor_host WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <!--
+        Existing hosts are refreshed only in MAINTENANCE.
+        name is initialized only on insert. Refreshes preserve name, description,
+        hypervisor_type, cpu_type, ram_type, disk_type, gpu_type and gpus.
+        Sync stages CPU, memory and disk totals/usage for the next UpdateCapacity command.
+        GPU fields remain locally configured; reservations, running_vms and resource_version
+        are maintained by the actor projection and are not changed by manual sync.
+    -->
+    <insert id="upsertFromOpenstack">
+        INSERT INTO hypervisor_host (
+            id, name, hostname, ip, os_hypervisor_id, vcpus, ram, disk,
+            used_vcpus, used_ram, used_disk, status, state,
+            hypervisor_status, expected_maintenance_time, enabled, region_id
+        ) VALUES (
+            #{id}, #{name}, #{hostname}, #{ip}, #{osHypervisorId}, #{vcpus}, #{ram}, #{disk},
+            #{usedVcpus}, #{usedRam}, #{usedDisk}, #{status}, #{state},
+            #{hypervisorStatus}, #{expectedMaintenanceTime}, #{enabled}, #{regionId}
+        )
+        ON DUPLICATE KEY UPDATE
+            hostname = IF(hypervisor_status = 'MAINTENANCE', VALUES(hostname), hostname),
+            ip = IF(hypervisor_status = 'MAINTENANCE', VALUES(ip), ip),
+            vcpus = IF(hypervisor_status = 'MAINTENANCE', VALUES(vcpus), vcpus),
+            ram = IF(hypervisor_status = 'MAINTENANCE', VALUES(ram), ram),
+            disk = IF(hypervisor_status = 'MAINTENANCE', VALUES(disk), disk),
+            used_vcpus = IF(hypervisor_status = 'MAINTENANCE', VALUES(used_vcpus), used_vcpus),
+            used_ram = IF(hypervisor_status = 'MAINTENANCE', VALUES(used_ram), used_ram),
+            used_disk = IF(hypervisor_status = 'MAINTENANCE', VALUES(used_disk), used_disk),
+            status = IF(hypervisor_status = 'MAINTENANCE', VALUES(status), status),
+            state = IF(hypervisor_status = 'MAINTENANCE', VALUES(state), state)
+    </insert>
+
+    <select id="findByOpenstackIdForUpdate" resultMap="entity">
+        SELECT <include refid="columns"/> FROM hypervisor_host
+        WHERE region_id = #{regionId} AND os_hypervisor_id = #{osHypervisorId}
+        FOR UPDATE
+    </select>
+
+    <select id="findAll" resultMap="entity">
+        SELECT <include refid="columns"/> FROM hypervisor_host ORDER BY name, id
+    </select>
+
+    <select id="findCandidates" resultMap="entity">
+        SELECT <include refid="columns"/> FROM hypervisor_host h
+        WHERE h.hypervisor_status = 'ACTIVE'
+          AND h.available_vcpu &gt;= #{vcpus}
+          AND h.available_memory_gb &gt;= #{memoryGb}
+          AND h.available_disk_gb &gt;= #{diskGb}
+          AND h.available_gpu &gt;= #{gpuCount}
+        <if test="regionId != null and regionId.trim() != ''">
+          AND h.region_id = #{regionId}
+        </if>
+        <if test="hypervisorType != null and hypervisorType.trim() != ''">
+          AND h.hypervisor_type = #{hypervisorType}
+        </if>
+        <!-- Filter by hostname before limiting the candidates. -->
+        <if test="hostname != null and hostname.trim() != ''">
+          AND h.hostname = #{hostname}
+        </if>
+        <!-- Apply GPU packing before LIMIT so fuller eligible hosts are not excluded by ID order. -->
+        ORDER BY
+        <if test="gpuCount &gt; 0">
+          h.available_gpu ASC,
+        </if>
+          h.id
+        LIMIT #{limit}
+    </select>
+
+    <update id="update">
+        UPDATE hypervisor_host SET
+            name = #{name},
+            description = #{description},
+            hypervisor_type = #{hypervisorType},
+            cpu_type = #{cpuType},
+            ram_type = #{ramType},
+            disk_type = #{diskType},
+            gpu_type = #{gpuType},
+            gpus = #{gpus}
+        WHERE id = #{id} AND hypervisor_status = 'MAINTENANCE'
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM hypervisor_host WHERE id = #{id}
+    </delete>
+</mapper>

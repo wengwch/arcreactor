@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.actor.user.projection.mybatis.UserProjectionMapper">
+    <!-- Each event supplies a complete resource state. Only a newer sequence number may replace it.
+         Keep the version assignment last so each condition observes the previous version. -->
+    <insert id="upsertProject">
+        INSERT INTO user_cluster_project (
+          user_id,
+          cluster_id,
+          name,
+          os_project_id,
+          phase,
+          failure_message,
+          resource_version,
+          created_at,
+          updated_at)
+        VALUES (
+          #{userId,jdbcType=VARCHAR},
+          #{project.clusterId,jdbcType=VARCHAR},
+          #{project.name,jdbcType=VARCHAR},
+          #{project.osProjectId,jdbcType=VARCHAR},
+          #{project.phase,jdbcType=VARCHAR},
+          #{project.failureMessage,jdbcType=LONGVARCHAR},
+          #{version,jdbcType=BIGINT},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+          name = IF(resource_version &lt; VALUES(resource_version), VALUES(name), name),
+          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
+          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
+          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
+          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
+          created_at = LEAST(created_at, VALUES(created_at)),
+          resource_version = GREATEST(resource_version, VALUES(resource_version))
+    </insert>
+
+    <insert id="upsertShare">
+        INSERT INTO user_region_share (
+          user_id,
+          region_id,
+          share_id,
+          share_kind,
+          os_project_id,
+          name,
+          description,
+          size_gib,
+          share_proto,
+          share_type,
+          access_to,
+          os_share_id,
+          os_export_location_id,
+          export_location_path,
+          os_grant_access_id,
+          access_key,
+          phase,
+          failure_message,
+          resource_version,
+          created_at,
+          updated_at)
+        VALUES (
+          #{userId,jdbcType=VARCHAR},
+          #{share.spec.regionId,jdbcType=VARCHAR},
+          #{share.shareId,jdbcType=VARCHAR},
+          #{share.spec.kind,jdbcType=VARCHAR},
+          #{share.spec.osProjectId,jdbcType=VARCHAR},
+          #{name,jdbcType=VARCHAR},
+          #{description,jdbcType=LONGVARCHAR},
+          #{share.spec.size,jdbcType=INTEGER},
+          #{share.spec.shareProto,jdbcType=VARCHAR},
+          #{share.spec.shareType,jdbcType=VARCHAR},
+          #{accessTo,jdbcType=VARCHAR},
+          #{share.osShareId,jdbcType=VARCHAR},
+          #{share.osExportLocationId,jdbcType=VARCHAR},
+          #{share.exportLocationPath,jdbcType=LONGVARCHAR},
+          #{share.osGrantAccessId,jdbcType=VARCHAR},
+          #{share.accessKey,jdbcType=LONGVARCHAR},
+          #{share.phase,jdbcType=VARCHAR},
+          #{share.failureMessage,jdbcType=LONGVARCHAR},
+          #{version,jdbcType=BIGINT},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+          os_project_id = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
+          name = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(name), name),
+          description = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(description), description),
+          size_gib = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(size_gib), size_gib),
+          share_proto = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(share_proto), share_proto),
+          share_type = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(share_type), share_type),
+          access_to = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(access_to), access_to),
+          os_share_id = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), COALESCE(VALUES(os_share_id), os_share_id), os_share_id),
+          os_export_location_id = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), COALESCE(VALUES(os_export_location_id), os_export_location_id), os_export_location_id),
+          export_location_path = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), COALESCE(VALUES(export_location_path), export_location_path), export_location_path),
+          os_grant_access_id = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), COALESCE(VALUES(os_grant_access_id), os_grant_access_id), os_grant_access_id),
+          access_key = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(access_key), access_key),
+          phase = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
+          failure_message = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
+          updated_at = IF(share_id = VALUES(share_id) AND resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
+          created_at = IF(share_id = VALUES(share_id), LEAST(created_at, VALUES(created_at)), created_at),
+          resource_version = IF(share_id = VALUES(share_id), GREATEST(resource_version, VALUES(resource_version)), resource_version)
+    </insert>
+
+    <select id="findSystemShareId" resultType="java.lang.String">
+        SELECT share_id FROM user_region_share
+        WHERE user_id = #{userId,jdbcType=VARCHAR}
+          AND system_region_id = #{regionId,jdbcType=VARCHAR}
+    </select>
+
+    <insert id="upsertNetwork">
+        INSERT INTO user_region_network (
+          user_id,
+          region_id,
+          os_project_id,
+          name,
+          ipv4_cidr,
+          dns,
+          gateway,
+          os_local_network_id,
+          os_network_id,
+          os_subnet_id,
+          phase,
+          failure_message,
+          resource_version,
+          created_at,
+          updated_at)
+        VALUES (
+          #{userId,jdbcType=VARCHAR},
+          #{network.spec.regionId,jdbcType=VARCHAR},
+          #{network.osProjectId,jdbcType=VARCHAR},
+          #{network.spec.name,jdbcType=VARCHAR},
+          #{network.spec.ipv4CIDR,jdbcType=VARCHAR},
+          #{network.spec.dns,jdbcType=VARCHAR},
+          #{network.spec.gateway,jdbcType=VARCHAR},
+          #{network.osLocalNetworkId,jdbcType=VARCHAR},
+          #{network.osNetworkId,jdbcType=VARCHAR},
+          #{network.osSubnetId,jdbcType=VARCHAR},
+          #{network.phase,jdbcType=VARCHAR},
+          #{network.failureMessage,jdbcType=LONGVARCHAR},
+          #{version,jdbcType=BIGINT},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
+          name = IF(resource_version &lt; VALUES(resource_version), VALUES(name), name),
+          ipv4_cidr = IF(resource_version &lt; VALUES(resource_version), VALUES(ipv4_cidr), ipv4_cidr),
+          dns = IF(resource_version &lt; VALUES(resource_version), VALUES(dns), dns),
+          gateway = IF(resource_version &lt; VALUES(resource_version), VALUES(gateway), gateway),
+          os_local_network_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_local_network_id), os_local_network_id),
+          os_network_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_network_id), os_network_id),
+          os_subnet_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_subnet_id), os_subnet_id),
+          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
+          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
+          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
+          created_at = LEAST(created_at, VALUES(created_at)),
+          resource_version = GREATEST(resource_version, VALUES(resource_version))
+    </insert>
+
+    <insert id="upsertRouter">
+        INSERT INTO user_region_router (
+          user_id,
+          region_id,
+          os_project_id,
+          os_local_network_id,
+          os_network_id,
+          os_subnet_id,
+          os_router_id,
+          os_router_port_id,
+          phase,
+          failure_message,
+          resource_version,
+          created_at,
+          updated_at)
+        VALUES (
+          #{userId,jdbcType=VARCHAR},
+          #{network.spec.regionId,jdbcType=VARCHAR},
+          #{network.osProjectId,jdbcType=VARCHAR},
+          #{network.osLocalNetworkId,jdbcType=VARCHAR},
+          #{network.osNetworkId,jdbcType=VARCHAR},
+          #{network.osSubnetId,jdbcType=VARCHAR},
+          #{network.osRouterId,jdbcType=VARCHAR},
+          #{network.osRouterPortId,jdbcType=VARCHAR},
+          #{network.phase,jdbcType=VARCHAR},
+          #{network.failureMessage,jdbcType=LONGVARCHAR},
+          #{version,jdbcType=BIGINT},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
+          os_local_network_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_local_network_id), os_local_network_id),
+          os_network_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_network_id), os_network_id),
+          os_subnet_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_subnet_id), os_subnet_id),
+          os_router_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_router_id), os_router_id),
+          os_router_port_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_router_port_id), os_router_port_id),
+          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
+          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
+          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
+          created_at = LEAST(created_at, VALUES(created_at)),
+          resource_version = GREATEST(resource_version, VALUES(resource_version))
+    </insert>
+
+    <delete id="deleteRouter">
+        DELETE FROM user_region_router
+        WHERE user_id = #{userId,jdbcType=VARCHAR}
+          AND region_id = #{regionId,jdbcType=VARCHAR}
+          AND resource_version &lt; #{version,jdbcType=BIGINT}
+    </delete>
+
+    <delete id="deleteNetwork">
+        DELETE FROM user_region_network
+        WHERE user_id = #{userId,jdbcType=VARCHAR}
+          AND region_id = #{regionId,jdbcType=VARCHAR}
+          AND resource_version &lt; #{version,jdbcType=BIGINT}
+    </delete>
+
+    <delete id="deleteShare">
+        DELETE FROM user_region_share
+        WHERE user_id = #{userId,jdbcType=VARCHAR}
+          AND share_id = #{shareId,jdbcType=VARCHAR}
+          AND resource_version &lt; #{version,jdbcType=BIGINT}
+    </delete>
+
+    <delete id="deleteProject">
+        DELETE FROM user_cluster_project
+        WHERE user_id = #{userId,jdbcType=VARCHAR}
+          AND cluster_id = #{clusterId,jdbcType=VARCHAR}
+          AND resource_version &lt; #{version,jdbcType=BIGINT}
+    </delete>
+
+</mapper>

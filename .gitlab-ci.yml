@@ -1,0 +1,9 @@
+include:
+  - project: dev/springboot-cicd-templates
+    ref: v1.0.3
+    file: .gitlab/ci/springboot.gitlab-ci.yml
+
+
+variables:
+  APP_NAME: arc-reactor
+

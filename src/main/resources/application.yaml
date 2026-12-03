@@ -1,0 +1,124 @@
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "*"
+spring:
+  application:
+    name: arc-reactor
+  main:
+    web-application-type: servlet
+    keep-alive: true
+  mvc:
+    async:
+      request-timeout: "${INSTANCE_CREATE_REQUEST_TIMEOUT:30s}"
+  web:
+    locale: zh-CN
+    locale-resolver: accept-header
+  messages:
+    basename: i18n/messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+  data:
+    redis:
+      host: "${REDIS_HOST:localhost}"
+      port: "${REDIS_PORT:6379}"
+      username: "${REDIS_USERNAME:}"
+      password: "${REDIS_PASSWORD:}"
+      database: "${REDIS_DATABASE:0}"
+      connect-timeout: "${REDIS_CONNECT_TIMEOUT:3s}"
+      timeout: "${REDIS_TIMEOUT:3s}"
+  session:
+    timeout: "${SESSION_TIMEOUT:30m}"
+    data:
+      redis:
+        namespace: "${SESSION_REDIS_NAMESPACE:arc-reactor:session}"
+  datasource:
+    url: "${DATABASE_URL:jdbc:mysql://localhost:3306/arc_reactor?useUnicode=true&characterEncoding=utf8&connectionTimeZone=GMT%2B8&forceConnectionTimeZoneToSession=true&preserveInstants=true}"
+    username: "${DATABASE_USER:root}"
+    password: "${DATABASE_PASSWORD:123456}"
+    hikari:
+      pool-name: arc-reactor-mysql
+      maximum-pool-size: "${DATABASE_POOL_SIZE:10}"
+      auto-commit: false
+  freemarker:
+    suffix: .ftl
+    charset: UTF-8
+    settings:
+      number_format: computer
+      template_exception_handler: rethrow
+      log_template_exceptions: false
+  security:
+    oauth2:
+      client:
+        registration:
+          veryai-api:
+            provider: veryai-cloud
+            client-id: ${OIDC_CLIENT_ID:veryai-cloud}
+            client-secret: ${OIDC_CLIENT_SECRET:f7a9c2e8b4d13a60c5e9f0b72a8d3c1e}
+            authorization-grant-type: client_credentials
+            scope:
+              - openid
+        provider:
+          veryai-cloud:
+            issuer-uri: ${OIDC_ISSUER_URI:https://test-sso.veryai.cn}
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER_URI:https://test-sso.veryai.cn}
+  jackson:
+    serialization:
+      FAIL_ON_EMPTY_BEANS: false
+    deserialization:
+      FAIL_ON_UNKNOWN_PROPERTIES: false
+    time-zone: Asia/Shanghai
+    write:
+      WRITE_BIGDECIMAL_AS_PLAIN: true
+mybatis:
+  mapper-locations: "classpath*:/mapper/**/*.xml"
+  configuration:
+    map-underscore-to-camel-case: true
+    default-executor-type: reuse
+
+rental:
+  scan-interval: "${RENTAL_SCAN_INTERVAL:30s}"
+
+instance:
+  qos:
+    scan-interval: "${INSTANCE_QOS_SCAN_INTERVAL:30s}"
+  creation:
+    dependency-poll-interval: "${INSTANCE_DEPENDENCY_POLL_INTERVAL:2s}"
+    forwarding-ports: "${INSTANCE_FORWARDING_PORTS:22,8888}"
+    share-type: "${INSTANCE_SHARE_TYPE:cephfs-native}"
+    share-size: "${INSTANCE_SHARE_SIZE:1}"
+    network-cidr: "${INSTANCE_NETWORK_CIDR:10.0.0.0/16}"
+    network-dns: "${INSTANCE_NETWORK_DNS:}"
+    network-gateway: "${INSTANCE_NETWORK_GATEWAY:}"
+    segmentation-id: "${INSTANCE_SEGMENTATION_ID:100}"
+    parent-port-bandwidth-limit:
+      max-kbps: "${INSTANCE_PARENT_PORT_MAX_KBPS:102400}"
+      max-burst-kbits: "${INSTANCE_PARENT_PORT_MAX_BURST_KBITS:10240}"
+    sub-port-bandwidth-limit:
+      max-kbps: "${INSTANCE_SUB_PORT_MAX_KBPS:102400}"
+      max-burst-kbits: "${INSTANCE_SUB_PORT_MAX_BURST_KBITS:10240}"
+    host-routes: {}
+
+openstack:
+  manila-fs-name: "${MANILA_FS_NAME:cephfs}"
+
+fund-service:
+  base-url: https://test-fund-management.veryai.cn
+server:
+  port: ${SERVER_PORT:9001}
+
+springdoc:
+  packages-to-scan: cn.veryai.arcreactor.web
+  group-configs:
+    - group: api
+      paths-to-match:
+        - /api/**
+    - group: iapi
+      paths-to-match:
+        - /iapi/**
+  swagger-ui:
+    disable-swagger-default-url: true
+    urls-primary-name: api

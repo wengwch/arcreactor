@@ -1,0 +1,125 @@
+# 应用启动
+
+使用 JDK 21 或以上版本。应用使用 Pekko 的 `virtual-thread-executor`，应用 JVM 需要以下参数，
+以便 Pekko 通过反射读取虚拟线程默认调度器的负载指标：
+
+```text
+--add-opens=java.base/java.lang=ALL-UNNAMED
+```
+
+## IntelliJ IDEA
+
+在 `Run → Edit Configurations → ArcreactorApplication → Modify options → Add VM options`
+中添加上述参数，再重新启动应用。该参数属于应用的 VM options；IDE 自身的 JVM 参数和
+应用的 Program arguments 不控制这一权限。
+
+## Maven
+
+`pom.xml` 已在 `spring-boot-maven-plugin` 的 `jvmArguments` 中配置该参数，使用以下方式启动时自动生效：
+
+```shell
+./mvnw spring-boot:run
+```
+
+Spring Boot Maven 插件会创建应用 JVM；只设置 Maven 自身的 JVM 参数不能替代应用的
+`jvmArguments`。参见 [Spring Boot 启动参数说明](https://docs.spring.io/spring-boot/maven-plugin/run.html)。
+
+## 可执行 JAR
+
+直接启动 JAR 时，参数放在 `-jar` 前面：
+
+```shell
+java --add-opens=java.base/java.lang=ALL-UNNAMED -jar target/arcreactor-0.0.1-SNAPSHOT.jar
+```
+
+## 虚拟线程负载指标告警
+
+`Failed to get the default scheduler of virtual thread` 表示 Pekko 无法访问默认调度器。
+Pekko 1.7.0 会捕获该异常并输出告警，虚拟线程执行器仍会创建。
+当前 `virtual-thread-dispatcher` 配置为普通 `Dispatcher`，告警中出现 `BalancingDispatcher`
+不表示应用配置了该类型。补齐上述 VM options 后重新启动即可开放所需的反射访问。
+
+## Redis 会话
+
+应用通过 `spring-boot-starter-session-data-redis` 自动配置 Spring Session，
+将 Servlet `HttpSession` 存储到 Redis。参见 [Spring Boot 官方说明](https://docs.spring.io/spring-boot/4.1/reference/web/spring-session.html)。
+
+启动前准备可访问的 Redis 服务，连接与会话参数支持通过环境变量覆盖：
+
+| 环境变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `REDIS_HOST` | `localhost` | Redis 地址 |
+| `REDIS_PORT` | `6379` | Redis 端口 |
+| `REDIS_USERNAME` | 空 | Redis ACL 用户名 |
+| `REDIS_PASSWORD` | 空 | Redis 密码 |
+| `REDIS_DATABASE` | `0` | Redis 数据库编号 |
+| `REDIS_CONNECT_TIMEOUT` | `3s` | 连接超时 |
+| `REDIS_TIMEOUT` | `3s` | 读取超时 |
+| `SESSION_TIMEOUT` | `30m` | 会话最大空闲时间 |
+| `SESSION_REDIS_NAMESPACE` | `arc-reactor:session` | 会话键前缀 |
+
+需要会话的业务通过 `HttpServletRequest.getSession()` 或注入 `HttpSession` 使用。
+会话属性默认使用 Java 序列化，自定义属性对象需要实现 `Serializable`。
+受保护的 `/api/**` 和 `/iapi/**` 请求使用无状态认证。
+
+## 接口认证
+
+`GET /api/v1/hypervisor-types` 和 `GET /api/v1/hypervisor-types/{id}` 在所有环境中均可匿名访问，也支持 `HEAD`。
+其余 `/api/**` 接口要求认证。
+用户接口在需要当前用户时通过 `@CurrentSecurityContext(expression = "authentication.name")`
+取得应用用户 ID，再显式传给 Service 和 Actor 流程。
+
+`local` 环境允许匿名调用全部 `/iapi/**` 接口。业务所需的目标 `userId` 通过接口参数传入。
+以下本地请求查询 `test-user-003` 的清理进度。
+
+```shell
+curl 'http://localhost:9001/iapi/v1/users/test-user-003/cleanup'
+```
+
+其他环境（含默认 profile）由 OAuth2 Resource Server 保护 `/iapi/**`。服务客户端使用
+`client_credentials` 获取 access token，Resource Server 根据 `OIDC_ISSUER_URI` 校验 JWT。
+在这些环境运行内部接口的 HTTP 示例时，在私有环境文件 `http-client.private.env.json` 中设置
+`iapiAccessToken`，并为请求添加 `Authorization: Bearer {{iapiAccessToken}}`。
+
+本地调试时设置 `SPRING_PROFILES_ACTIVE=local`，或在 IDEA 的 Active profiles 中填写 `local`。
+访问受保护的用户接口时通过 `X-TEST-USERID` 指定当前用户，缺失、空白或去除首尾空白后超过 255 字符时返回 HTTP `401`。
+该方式只模拟用户身份，不额外授予角色。
+
+```shell
+curl 'http://localhost:8080/api/v1/leases' \
+  -H 'X-TEST-USERID: test-user-003'
+```
+
+`local` 的模拟用户身份保存在当前请求的认证上下文中，异步结果分派时可恢复。
+
+其他 profile（包括未显式指定 profile）的受保护用户接口也由 OAuth2 Resource Server 校验 Bearer JWT，
+使用认证后的 `authentication.name` 作为当前用户 ID。
+
+```shell
+curl 'http://localhost:8080/api/v1/leases' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+当前用户接口使用 `/api/v1/me/instances`、`/api/v1/me/shares`，
+替代原来的 `/api/v1/users/{userId}/...`。租约和体验券列表按当前用户查询。
+通过用户接口创建实例和租约时，Controller 将 `authentication.name` 写入参数对象的 `userId`（租约为 `instance.userId`）。客户端可以省略该字段，传入的值会被忽略。用户接口的资源查询和变更使用认证用户检查归属，
+访问其他用户的资源沿用资源不存在的业务错误。
+内部实例接口 `/iapi/v1/instances` 和租约接口 `/iapi/v1/leases` 在创建、查询和变更时均从必填查询参数 `userId` 取得资源所有者。
+内部服务发放体验券时从请求体读取持券人的 `userId`，查询或禁用体验券时通过 `userId` 查询参数指定持券人。
+
+## API 文档
+
+应用接入 [springdoc-openapi](https://springdoc.org/)，启动后按默认端口 `9001` 访问：
+
+- Swagger UI：<http://localhost:9001/swagger-ui.html>
+- 用户接口文档：<http://localhost:9001/v3/api-docs/api>，包含 `/api/**`。
+- 内部接口文档：<http://localhost:9001/v3/api-docs/iapi>，包含 `/iapi/**`。
+- 全部接口文档：<http://localhost:9001/v3/api-docs>。
+
+Swagger UI 默认选择 `api` 分组，可通过页面上的分组下拉框切换为 `iapi`。
+文档页面和文档 JSON 可以直接访问。
+
+`local` 环境的 `iapi` 分组可直接使用 **Try it out**。其他环境在 **Authorize** 中通过
+`serviceBearer` 填写服务客户端的 access token。
+`api` 分组在 `local` 环境使用 `testUserId` 填写测试用户 ID，其他环境使用 `bearerAuth` 填写用户 access token。
+**Try it out** 会按所选接口发送相应凭据。清理接口的 `userId` 另填在路径参数中。

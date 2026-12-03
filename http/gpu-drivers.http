@@ -1,0 +1,69 @@
+# local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
+# 新建库先执行 sql/hardware-types.sql 和 sql/hypervisors.sql，再执行 sql/openstack.sql。
+# 已有库先执行 sql/migrations/add-gpu-driver.sql，再执行 add-gpu-type-driver-id.sql 和 rename-image-gpu-driver-id.sql。
+# 镜像接口还需要执行 sql/migrations/add-image-created-at.sql。
+# 更新应用后，对已有库执行 sql/migrations/remove-image-gpu-driver-installed.sql。
+@baseUrl = http://localhost:8080
+@gpuDriverId = replace-with-created-driver-id
+@regionId = Test-SH-01
+@osImageId = replace-with-glance-image-id
+
+### 新增 GPU 驱动配置；name、version 必填，二者组合唯一，id 由服务端生成
+POST {{baseUrl}}/iapi/v1/gpu-drivers
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "NVIDIA Linux Driver",
+  "vendorName": "NVIDIA",
+  "version": "550.90.07",
+  "description": "GPU 驱动配置示例"
+}
+
+### 查询 GPU 驱动配置列表
+GET {{baseUrl}}/iapi/v1/gpu-drivers
+Accept: application/json
+
+### 查询 GPU 驱动配置详情；将 gpuDriverId 替换为创建响应中的 id
+GET {{baseUrl}}/iapi/v1/gpu-drivers/{{gpuDriverId}}
+Accept: application/json
+
+### 更新 GPU 驱动配置；提交完整配置，可省略的字段为 vendorName、description
+PUT {{baseUrl}}/iapi/v1/gpu-drivers/{{gpuDriverId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "NVIDIA Linux Driver",
+  "vendorName": "NVIDIA",
+  "version": "550.90.07",
+  "description": "更新后的 GPU 驱动配置示例"
+}
+
+### 创建关联驱动的 GPU 类型
+# gpuDriverId 可省略。PUT 更新 GPU 类型时，省略该字段或传 null 会解除关联。
+POST {{baseUrl}}/iapi/v1/gpu-types
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "示例 GPU 类型",
+  "gpuDriverId": "{{gpuDriverId}}"
+}
+
+### 创建关联驱动的镜像配置
+# 创建和 PUT 更新镜像时可传 gpuDriverId。PUT 省略该字段或传 null 会解除关联。
+# 响应中的 createdAt 由服务端记录，表示镜像配置的创建时间。
+POST {{baseUrl}}/iapi/v1/images
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "示例 GPU 镜像",
+  "gpuDriverId": "{{gpuDriverId}}",
+  "osImageId": "{{osImageId}}",
+  "regionId": "{{regionId}}"
+}
+
+### 删除 GPU 驱动配置，先解除 GPU 类型和镜像的引用
+DELETE {{baseUrl}}/iapi/v1/gpu-drivers/{{gpuDriverId}}

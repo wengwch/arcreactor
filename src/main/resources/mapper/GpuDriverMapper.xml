@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.mapper.GpuDriverMapper">
+    <resultMap id="entity" type="cn.veryai.arcreactor.entity.GpuDriverEntity">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="vendor_name" property="vendorName"/>
+        <result column="version" property="version"/>
+        <result column="description" property="description"/>
+    </resultMap>
+
+    <sql id="columns">id, name, vendor_name, version, description</sql>
+
+    <insert id="insert">
+        INSERT INTO gpu_driver (<include refid="columns"/>)
+        VALUES (#{id}, #{name}, #{vendorName}, #{version}, #{description})
+    </insert>
+
+    <select id="findById" resultMap="entity">
+        SELECT <include refid="columns"/> FROM gpu_driver WHERE id = #{id}
+    </select>
+
+    <select id="findAll" resultMap="entity">
+        SELECT <include refid="columns"/> FROM gpu_driver ORDER BY name, version, id
+    </select>
+
+    <update id="update">
+        UPDATE gpu_driver SET
+            name = #{name},
+            vendor_name = #{vendorName},
+            version = #{version},
+            description = #{description}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM gpu_driver WHERE id = #{id}
+    </delete>
+</mapper>

@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.actor.fip.projection.mybatis.FloatingIpProjectionMapper">
+    <update id="updateState">
+        UPDATE floating_ip
+        SET status = #{status,jdbcType=VARCHAR},
+            port_mask = COALESCE(#{portMask,jdbcType=LONGVARCHAR}, port_mask),
+            resource_version = #{version,jdbcType=BIGINT}
+        WHERE id = #{identity.floatingIpId,jdbcType=VARCHAR}
+          AND resource_version &lt; #{version,jdbcType=BIGINT}
+    </update>
+
+    <sql id="newerForwarding">
+        WHERE floating_ip_id = #{event.identity.floatingIpId,jdbcType=VARCHAR}
+          AND claim_id = #{event.claimId,jdbcType=VARCHAR}
+          AND resource_version &lt; #{version,jdbcType=BIGINT}
+    </sql>
+
+    <!-- A claim ID can be reused after the actor's retention window. A new create resets its lifecycle.
+         Assign the version last so every guard observes the previous version. -->
+    <insert id="upsertForwardingCreated">
+        INSERT INTO port_forwarding (
+          floating_ip_id, region_id, os_floating_ip_id, claim_id, instance_id, user_id, os_project_id, kind,
+          floating_ip, domain, os_internal_port_id, fixed_ip, internal_port, external_port,
+          os_tcp_forwarding_id, os_udp_forwarding_id, phase, failure_message,
+          resource_version, created_at, updated_at, deleted_at)
+        VALUES (
+          #{event.identity.floatingIpId,jdbcType=VARCHAR},
+          #{event.identity.regionId,jdbcType=VARCHAR},
+          #{event.identity.osFloatingIpId,jdbcType=VARCHAR},
+          #{event.claimId,jdbcType=VARCHAR},
+          #{event.spec.instanceId,jdbcType=VARCHAR},
+          #{event.spec.userId,jdbcType=VARCHAR},
+          #{event.spec.osProjectId,jdbcType=VARCHAR},
+          #{event.spec.kind,jdbcType=VARCHAR},
+          #{event.identity.floatingIp,jdbcType=VARCHAR},
+          #{event.identity.domain,jdbcType=VARCHAR},
+          #{event.spec.osInternalPortId,jdbcType=VARCHAR},
+          #{event.spec.fixedIp,jdbcType=VARCHAR},
+          #{event.spec.internalPort,jdbcType=INTEGER},
+          NULL, NULL, NULL, 'CREATING', NULL,
+          #{version,jdbcType=BIGINT}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, NULL)
+        ON DUPLICATE KEY UPDATE
+          instance_id = IF(resource_version &lt; VALUES(resource_version), VALUES(instance_id), instance_id),
+          user_id = IF(resource_version &lt; VALUES(resource_version), VALUES(user_id), user_id),
+          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
+          kind = IF(resource_version &lt; VALUES(resource_version), VALUES(kind), kind),
+          floating_ip = IF(resource_version &lt; VALUES(resource_version), VALUES(floating_ip), floating_ip),
+          domain = IF(resource_version &lt; VALUES(resource_version), VALUES(domain), domain),
+          os_internal_port_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_internal_port_id), os_internal_port_id),
+          fixed_ip = IF(resource_version &lt; VALUES(resource_version), VALUES(fixed_ip), fixed_ip),
+          internal_port = IF(resource_version &lt; VALUES(resource_version), VALUES(internal_port), internal_port),
+          external_port = IF(resource_version &lt; VALUES(resource_version), VALUES(external_port), external_port),
+          os_tcp_forwarding_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_tcp_forwarding_id), os_tcp_forwarding_id),
+          os_udp_forwarding_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_udp_forwarding_id), os_udp_forwarding_id),
+          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
+          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
+          created_at = IF(resource_version &lt; VALUES(resource_version), VALUES(created_at), created_at),
+          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
+          deleted_at = IF(resource_version &lt; VALUES(resource_version), VALUES(deleted_at), deleted_at),
+          resource_version = GREATEST(resource_version, VALUES(resource_version))
+    </insert>
+
+    <update id="updateForwardingAllocated">
+        UPDATE port_forwarding SET
+          external_port = #{event.externalPort,jdbcType=INTEGER},
+          phase = 'CREATING',
+          failure_message = NULL,
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          resource_version = #{version,jdbcType=BIGINT}
+        <include refid="newerForwarding"/>
+    </update>
+
+    <update id="updateForwardingReady">
+        UPDATE port_forwarding SET
+          floating_ip = #{event.resources.floatingIpAddress,jdbcType=VARCHAR},
+          domain = #{event.resources.domain,jdbcType=VARCHAR},
+          external_port = #{event.resources.externalPort,jdbcType=INTEGER},
+          os_tcp_forwarding_id = #{event.resources.osTcpForwardingId,jdbcType=VARCHAR},
+          os_udp_forwarding_id = #{event.resources.osUdpForwardingId,jdbcType=VARCHAR},
+          phase = 'READY',
+          failure_message = NULL,
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          resource_version = #{version,jdbcType=BIGINT}
+        <include refid="newerForwarding"/>
+    </update>
+
+    <update id="updateForwardingCreationFailed">
+        UPDATE port_forwarding SET
+          phase = 'FAILED',
+          failure_message = #{event.failure,jdbcType=LONGVARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          resource_version = #{version,jdbcType=BIGINT}
+        <include refid="newerForwarding"/>
+    </update>
+
+    <update id="updateForwardingDeletionStarted">
+        UPDATE port_forwarding SET
+          phase = 'DELETING',
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          resource_version = #{version,jdbcType=BIGINT}
+        <include refid="newerForwarding"/>
+    </update>
+
+    <update id="updateForwardingDeletionFailed">
+        UPDATE port_forwarding SET
+          phase = 'DELETE_FAILED',
+          failure_message = #{event.failure,jdbcType=LONGVARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          resource_version = #{version,jdbcType=BIGINT}
+        <include refid="newerForwarding"/>
+    </update>
+
+    <!-- Deleting an unknown claim also creates a terminal row. Existing rows retain their mapping details. -->
+    <insert id="upsertForwardingDeleted">
+        INSERT INTO port_forwarding (
+          floating_ip_id, region_id, os_floating_ip_id, claim_id, floating_ip, domain, phase,
+          resource_version, created_at, updated_at, deleted_at)
+        VALUES (
+          #{event.identity.floatingIpId,jdbcType=VARCHAR},
+          #{event.identity.regionId,jdbcType=VARCHAR},
+          #{event.identity.osFloatingIpId,jdbcType=VARCHAR},
+          #{event.claimId,jdbcType=VARCHAR},
+          #{event.identity.floatingIp,jdbcType=VARCHAR},
+          #{event.identity.domain,jdbcType=VARCHAR},
+          'DELETED', #{version,jdbcType=BIGINT},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{deletedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
+          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
+          deleted_at = IF(resource_version &lt; VALUES(resource_version), VALUES(deleted_at), deleted_at),
+          resource_version = GREATEST(resource_version, VALUES(resource_version))
+    </insert>
+
+    <select id="findForwardingVersion" resultType="java.lang.Long">
+        SELECT resource_version
+        FROM port_forwarding
+        WHERE floating_ip_id = #{identity.floatingIpId,jdbcType=VARCHAR}
+          AND claim_id = #{claimId,jdbcType=VARCHAR}
+    </select>
+</mapper>

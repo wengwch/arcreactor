@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.actor.instance.projection.mybatis.InstanceProjectionMapper">
+
+    <!-- Equal or older journal sequence numbers must not overwrite newer projection state. -->
+    <sql id="newerWorkflow">
+        WHERE instance_id = #{instanceId} AND workflow_version &lt; #{version}
+    </sql>
+
+    <insert id="upsertCreated">
+        INSERT INTO instance_view (
+          instance_id,
+          request_id,
+          name,
+          description,
+          user_id,
+          cluster_id,
+          region_id,
+          image_category_id,
+          image_id,
+          image_name,
+          os_image_id,
+          os_flavor_id,
+          flavor_id,
+          cpu_name,
+          gpu_name,
+          hypervisor_type,
+          vcpus,
+          memory_gb,
+          disk_gb,
+          gpu_count,
+          share_id,
+          segmentation_id,
+          ssh_username,
+          ssh_passwd,
+          jupyter_token,
+          phase,
+          workflow_version,
+          created_at,
+          updated_at)
+        VALUES (
+          #{instanceId},
+          #{requestId},
+          #{spec.name,jdbcType=VARCHAR},
+          #{spec.metadata.description,jdbcType=LONGVARCHAR},
+          #{spec.share.userId,jdbcType=VARCHAR},
+          #{spec.clusterId,jdbcType=VARCHAR},
+          #{spec.region,jdbcType=VARCHAR},
+          #{spec.image.imageCategoryId,jdbcType=VARCHAR},
+          #{spec.image.imageId,jdbcType=VARCHAR},
+          #{spec.image.imageName,jdbcType=VARCHAR},
+          #{spec.osImageId,jdbcType=VARCHAR},
+          #{spec.osFlavorId,jdbcType=VARCHAR},
+          #{spec.flavor.flavorId,jdbcType=VARCHAR},
+          #{spec.flavor.cpuName,jdbcType=VARCHAR},
+          #{spec.flavor.gpuName,jdbcType=VARCHAR},
+          #{spec.hypervisorType,jdbcType=VARCHAR},
+          #{spec.vcpus,jdbcType=INTEGER},
+          #{spec.memoryGb,jdbcType=BIGINT},
+          #{spec.diskGb,jdbcType=BIGINT},
+          #{spec.gpuCount,jdbcType=INTEGER},
+          NULL,
+          #{spec.network.segmentationId,jdbcType=INTEGER},
+          #{spec.cloudInit.username,jdbcType=VARCHAR},
+          #{spec.cloudInit.password,jdbcType=LONGVARCHAR},
+          #{spec.cloudInit.jupyterToken,jdbcType=LONGVARCHAR},
+          #{phase},
+          #{version},
+          #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+        ON DUPLICATE KEY UPDATE
+          request_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(request_id), request_id),
+          name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(name), name),
+          description = IF(workflow_version &lt; VALUES(workflow_version), VALUES(description), description),
+          user_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(user_id), user_id),
+          cluster_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(cluster_id), cluster_id),
+          region_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(region_id), region_id),
+          image_category_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(image_category_id), image_category_id),
+          image_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(image_id), image_id),
+          image_name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(image_name), image_name),
+          os_image_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(os_image_id), os_image_id),
+          os_flavor_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(os_flavor_id), os_flavor_id),
+          flavor_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(flavor_id), flavor_id),
+          cpu_name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(cpu_name), cpu_name),
+          gpu_name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(gpu_name), gpu_name),
+          hypervisor_type = IF(workflow_version &lt; VALUES(workflow_version), VALUES(hypervisor_type), hypervisor_type),
+          vcpus = IF(workflow_version &lt; VALUES(workflow_version), VALUES(vcpus), vcpus),
+          memory_gb = IF(workflow_version &lt; VALUES(workflow_version), VALUES(memory_gb), memory_gb),
+          disk_gb = IF(workflow_version &lt; VALUES(workflow_version), VALUES(disk_gb), disk_gb),
+          gpu_count = IF(workflow_version &lt; VALUES(workflow_version), VALUES(gpu_count), gpu_count),
+          share_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(share_id), share_id),
+          segmentation_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(segmentation_id), segmentation_id),
+          ssh_username = IF(workflow_version &lt; VALUES(workflow_version), VALUES(ssh_username), ssh_username),
+          ssh_passwd = IF(workflow_version &lt; VALUES(workflow_version), VALUES(ssh_passwd), ssh_passwd),
+          jupyter_token = IF(workflow_version &lt; VALUES(workflow_version), VALUES(jupyter_token), jupyter_token),
+          phase = IF(workflow_version &lt; VALUES(workflow_version), VALUES(phase), phase),
+          created_at = IF(workflow_version &lt; VALUES(workflow_version), VALUES(created_at), created_at),
+          updated_at = IF(workflow_version &lt; VALUES(workflow_version), VALUES(updated_at), updated_at),
+          workflow_version = GREATEST(workflow_version, VALUES(workflow_version))
+    </insert>
+
+    <!-- Resolve events that carried only the OpenStack ID, including while rebuilding the read model. -->
+    <update id="backfillImage">
+        UPDATE instance_view AS v
+        JOIN image AS i ON i.region_id = v.region_id AND i.os_image_id = v.os_image_id
+        LEFT JOIN image AS other ON other.region_id = i.region_id AND other.os_image_id = i.os_image_id AND other.id != i.id
+        LEFT JOIN image_category AS c ON c.id = i.image_category_id
+        SET v.image_category_id = i.image_category_id,
+            v.image_id = i.id,
+            v.image_name = COALESCE(NULLIF(CONCAT_WS(' ',
+              COALESCE(NULLIF(TRIM(i.distro), ''), NULLIF(TRIM(c.distro), '')),
+              COALESCE(NULLIF(TRIM(i.version), ''), NULLIF(TRIM(c.version), ''))), ''), i.name)
+        WHERE v.instance_id = #{instanceId} AND v.workflow_version = #{version}
+          AND v.image_id IS NULL AND other.id IS NULL
+    </update>
+
+    <update id="backfillFlavor">
+        UPDATE instance_view AS v
+        JOIN flavor AS f ON f.region_id = v.region_id AND f.os_flavor_id = v.os_flavor_id
+        LEFT JOIN flavor AS other ON other.region_id = f.region_id AND other.os_flavor_id = f.os_flavor_id AND other.id != f.id
+        LEFT JOIN cpu_type AS cpu ON cpu.id = f.cpu_type
+        LEFT JOIN gpu_type AS gpu ON gpu.id = f.gpu_type AND COALESCE(v.gpu_count, f.gpus) > 0
+        SET v.flavor_id = f.id, v.cpu_name = cpu.name, v.gpu_name = gpu.name
+        WHERE v.instance_id = #{instanceId} AND v.workflow_version = #{version}
+          AND v.flavor_id IS NULL AND other.id IS NULL
+    </update>
+
+    <update id="updatePhase">
+        UPDATE instance_view SET
+          phase = #{phase},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateVersion">
+        UPDATE instance_view SET
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateConnection">
+        UPDATE instance_view SET
+          <if test="internalPort == 22">
+              ssh_port = #{resources.externalPort},
+              ssh_ip = #{resources.floatingIp,jdbcType=VARCHAR},
+              ssh_domain = #{resources.domain,jdbcType=VARCHAR},
+          </if>
+          <if test="internalPort == 8888">
+              jupyter_port = #{resources.externalPort},
+              jupyter_ip = #{resources.floatingIp,jdbcType=VARCHAR},
+              jupyter_domain = #{resources.domain,jdbcType=VARCHAR},
+          </if>
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateDeleted">
+        UPDATE instance_view SET
+          phase = #{phase},
+          deleted_at = #{deletedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateScheduling">
+        UPDATE instance_view SET
+          phase = #{phase},
+          reservation_id = #{reservationId,jdbcType=VARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateHypervisor">
+        UPDATE instance_view SET
+          phase = #{phase},
+          hypervisor_id = #{hypervisorId,jdbcType=VARCHAR},
+          hostname = #{hostname,jdbcType=VARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateDependencies">
+        UPDATE instance_view SET
+          phase = #{phase},
+          os_project_id = #{dependencies.osProjectId,jdbcType=VARCHAR},
+          share_id = #{dependencies.share.shareId,jdbcType=VARCHAR},
+          os_parent_network_id = #{dependencies.network.osParentNetworkId,jdbcType=VARCHAR},
+          os_parent_subnet_id = #{dependencies.network.osParentSubnetId,jdbcType=VARCHAR},
+          os_sub_network_id = #{dependencies.network.osSubNetworkId,jdbcType=VARCHAR},
+          os_sub_subnet_id = #{dependencies.network.osSubSubnetId,jdbcType=VARCHAR},
+          os_sub_floating_network_id = #{dependencies.network.osSubFloatingNetworkId,jdbcType=VARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateSecurityGroup">
+        UPDATE instance_view SET
+          phase = #{phase},
+          os_security_group_id = #{osSecurityGroupId,jdbcType=VARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateNetwork">
+        UPDATE instance_view SET
+          phase = #{phase},
+          os_parent_port_id = #{network.osParentPortId,jdbcType=VARCHAR},
+          parent_mac_address = #{network.parentMacAddress,jdbcType=VARCHAR},
+          parent_fixed_ip = #{network.parentFixedIp,jdbcType=VARCHAR},
+          os_sub_port_id = #{network.osSubPortId,jdbcType=VARCHAR},
+          sub_fixed_ip = #{network.subFixedIp,jdbcType=VARCHAR},
+          os_sub_floating_ip_id = #{network.osSubFloatingIpId,jdbcType=VARCHAR},
+          sub_floating_ip_address = #{network.subFloatingIpAddress,jdbcType=VARCHAR},
+          os_trunk_id = #{network.osTrunkId,jdbcType=VARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateNovaServer">
+        UPDATE instance_view SET
+          phase = #{phase},
+          os_nova_server_id = #{osServerId,jdbcType=VARCHAR},
+          nova_status = #{novaStatus,jdbcType=VARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateServerOperation">
+        UPDATE instance_view SET
+          phase = #{phase},
+          <if test="novaStatus != null">
+              nova_status = #{novaStatus,jdbcType=VARCHAR},
+          </if>
+          <if test="osImageId != null and osImageId != ''">
+              <choose>
+                  <when test="operation.image != null">
+                      image_category_id = #{operation.image.imageCategoryId,jdbcType=VARCHAR},
+                      image_id = #{operation.image.imageId,jdbcType=VARCHAR},
+                      image_name = #{operation.image.imageName,jdbcType=VARCHAR},
+                  </when>
+                  <otherwise>
+                      image_category_id = IF(os_image_id = #{osImageId}, image_category_id, NULL),
+                      image_id = IF(os_image_id = #{osImageId}, image_id, NULL),
+                      image_name = IF(os_image_id = #{osImageId}, image_name, NULL),
+                  </otherwise>
+              </choose>
+              os_image_id = #{osImageId,jdbcType=VARCHAR},
+          </if>
+          failure_code = #{failureCode,jdbcType=VARCHAR},
+          failure_message = #{operation.failure,jdbcType=LONGVARCHAR},
+          failed_at = CASE
+              WHEN #{phase} = 'ACTIVE' THEN NULL
+              WHEN #{phase} = 'FAILED' THEN COALESCE(failed_at, #{failedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+              ELSE failed_at
+          END,
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateNovaDeletion">
+        UPDATE instance_view SET
+          phase = #{phase},
+          os_nova_server_id = #{osServerId,jdbcType=VARCHAR},
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+    <update id="updateFailure">
+        UPDATE instance_view SET
+          phase = #{phase},
+          failure_code = #{failureCode,jdbcType=VARCHAR},
+          failure_message = #{failureMessage,jdbcType=LONGVARCHAR},
+          failed_at = CASE
+              WHEN #{phase} = 'ACTIVE' THEN NULL
+              ELSE COALESCE(failed_at, #{failedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+          END,
+          updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+          workflow_version = #{version}
+        <include refid="newerWorkflow"/>
+    </update>
+
+</mapper>

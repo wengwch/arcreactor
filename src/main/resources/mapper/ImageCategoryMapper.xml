@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.mapper.ImageCategoryMapper">
+    <resultMap id="entity" type="cn.veryai.arcreactor.entity.ImageCategoryEntity">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="distro" property="distro"/>
+        <result column="version" property="version"/>
+        <result column="enabled" property="enabled"/>
+        <result column="default_user" property="defaultUser"/>
+        <result column="cloud_init_template_suffix" property="cloudInitTemplateSuffix"/>
+        <result column="hypervisor_types" property="hypervisorTypes"
+                typeHandler="cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler"/>
+        <result column="user_whitelist" property="userWhitelist"
+                typeHandler="cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler"/>
+    </resultMap>
+
+    <sql id="columns">id, name, distro, version, enabled, default_user, cloud_init_template_suffix, hypervisor_types, user_whitelist</sql>
+
+    <insert id="insert">
+        INSERT INTO image_category (<include refid="columns"/>)
+        VALUES (#{id}, #{name}, #{distro}, #{version}, #{enabled}, #{defaultUser}, #{cloudInitTemplateSuffix},
+                #{hypervisorTypes,jdbcType=VARCHAR,typeHandler=cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler},
+                #{userWhitelist,jdbcType=VARCHAR,typeHandler=cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler})
+    </insert>
+
+    <select id="findById" resultMap="entity">
+        SELECT <include refid="columns"/> FROM image_category WHERE id = #{id}
+    </select>
+
+    <select id="findByHypervisorTypeId" resultMap="entity">
+        SELECT <include refid="columns"/>
+        FROM image_category
+        WHERE hypervisor_types IS NULL OR hypervisor_types = ''
+            OR FIND_IN_SET(#{hypervisorTypeId}, hypervisor_types) > 0
+        ORDER BY name, id
+    </select>
+
+    <select id="existsByHypervisorTypeId" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM image_category
+            WHERE FIND_IN_SET(#{hypervisorTypeId}, hypervisor_types) > 0
+        )
+    </select>
+
+    <update id="update">
+        UPDATE image_category SET
+            name = #{name},
+            distro = #{distro},
+            version = #{version},
+            enabled = #{enabled},
+            default_user = #{defaultUser},
+            cloud_init_template_suffix = #{cloudInitTemplateSuffix},
+            hypervisor_types = #{hypervisorTypes,jdbcType=VARCHAR,typeHandler=cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler},
+            user_whitelist = #{userWhitelist,jdbcType=VARCHAR,typeHandler=cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM image_category WHERE id = #{id}
+    </delete>
+</mapper>

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.mapper.TrialVoucherMapper">
+    <resultMap id="entity" type="cn.veryai.arcreactor.entity.TrialVoucherEntity">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="description" property="description"/>
+        <result column="gpu_type" property="gpuType"/>
+        <result column="hours" property="hours"/>
+        <result column="created_at" property="createdAt" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
+        <result column="expires_at" property="expiresAt" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
+        <result column="status" property="status"/>
+        <result column="user_id" property="userId"/>
+        <result column="locked_order_id" property="lockedOrderId"/>
+        <result column="locked_hours" property="lockedHours"/>
+        <result column="locked_at" property="lockedAt" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
+        <result column="used_at" property="usedAt" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <!-- Expiry affects unused vouchers only; an existing lock remains valid until settlement. -->
+    <sql id="columns">
+        id, name, description, gpu_type, hours, created_at, expires_at,
+        CASE WHEN status = 'AVAILABLE' AND expires_at &lt;= CURRENT_TIMESTAMP(6)
+             THEN 'EXPIRED' ELSE status END AS status,
+        user_id, locked_order_id, locked_hours, locked_at, used_at
+    </sql>
+
+    <insert id="insert">
+        INSERT INTO trial_voucher
+            (id, name, description, gpu_type, hours, created_at, expires_at, status, user_id)
+        VALUES (#{id}, #{name}, #{description}, #{gpuType}, #{hours},
+            #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+            #{expiresAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{status}, #{userId})
+    </insert>
+
+    <select id="findById" resultMap="entity">
+        SELECT <include refid="columns"/> FROM trial_voucher WHERE id = #{id}
+    </select>
+
+    <select id="findByIdForUpdate" resultMap="entity">
+        SELECT <include refid="columns"/> FROM trial_voucher WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="findByUser" resultMap="entity">
+        SELECT <include refid="columns"/> FROM trial_voucher
+        WHERE user_id = #{userId}
+        ORDER BY created_at DESC, id
+    </select>
+
+    <update id="lock">
+        UPDATE trial_voucher
+        SET status = 'LOCKED', locked_order_id = #{orderId}, locked_hours = #{hours},
+            locked_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{id} AND user_id = #{userId} AND gpu_type = #{gpuType}
+          AND status = 'AVAILABLE' AND locked_order_id IS NULL
+          AND hours &gt;= #{hours} AND expires_at &gt; CURRENT_TIMESTAMP(6)
+    </update>
+
+    <update id="markUsed">
+        UPDATE trial_voucher
+        SET status = 'USED', used_at = CURRENT_TIMESTAMP(6)
+        WHERE id = #{id} AND locked_order_id = #{orderId} AND status = 'LOCKED'
+    </update>
+
+    <update id="disable">
+        UPDATE trial_voucher SET status = 'DISABLED'
+        WHERE id = #{id} AND status = 'AVAILABLE' AND locked_order_id IS NULL
+          AND expires_at &gt; CURRENT_TIMESTAMP(6)
+    </update>
+</mapper>
