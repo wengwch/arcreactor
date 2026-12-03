@@ -33,9 +33,9 @@ public class InternalUserCleanupController {
 
     @Operation(
         summary = "查询资源清理进度",
-        description = "查询指定用户资源清理任务的阶段、剩余资源数量和失败信息。")
+        description = "从异步更新的用户资源投影查询清理阶段、剩余资源数量和失败信息。")
     @GetMapping
-    public CompletionStage<UserCleanupView> get(
+    public UserCleanupView get(
             @PathVariable("userId") String userId) {
         return userCleanupService.getCleanup(userId);
     }

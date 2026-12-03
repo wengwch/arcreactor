@@ -5,7 +5,6 @@ import cn.veryai.arcreactor.actor.fip.model.ForwardingKind;
 import cn.veryai.arcreactor.actor.hypervisor.HypervisorPlacement;
 import java.io.Serializable;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -134,22 +133,6 @@ public record InstanceWorkflowState(
                 network, dependencies, securityGroupPreparation,
                 novaDeletionAccepted, remainingHypervisors, nextActiveQos, nextPendingQos, osImageId, image, serverOperation,
                 failedAt, deletedAt);
-    }
-
-    public List<InstanceForwardingState> visibleForwardings() {
-        if (forwardingStates.isEmpty()) return List.of();
-        List<InstanceForwardingState> result = new ArrayList<>(forwardingStates.size());
-        List<Integer> initialPorts = spec.forwarding().internalPorts();
-        for (int port : initialPorts) {
-            InstanceForwardingState forwarding = forwardingByInternalPort(port);
-            if (forwarding != null && forwarding.resources() != null) result.add(forwarding);
-        }
-        forwardingStates.values().stream()
-                .filter(forwarding -> forwarding.resources() != null)
-                .filter(forwarding -> !initialPorts.contains(forwarding.internalPort()))
-                .sorted(Comparator.comparing(InstanceForwardingState::claimId))
-                .forEach(result::add);
-        return List.copyOf(result);
     }
 
     public List<InstanceForwardingState> currentUserForwardings() {

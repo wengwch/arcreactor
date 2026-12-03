@@ -1,13 +1,15 @@
 package cn.veryai.arcreactor.web.api;
 
+import cn.veryai.arcreactor.entity.InstanceViewEntity;
 import cn.veryai.arcreactor.entity.PortForwardingEntity;
+import cn.veryai.arcreactor.service.InstanceQueryService;
 import cn.veryai.arcreactor.service.InstanceService;
 import cn.veryai.arcreactor.vo.CreateInstanceResult;
-import cn.veryai.arcreactor.vo.InstanceView;
 import cn.veryai.arcreactor.vo.InstanceMutationResult;
 import cn.veryai.arcreactor.vo.RespWrapper;
 import cn.veryai.arcreactor.web.params.CreateInstanceParam;
 import cn.veryai.arcreactor.web.params.CreateUserForwardingParam;
+import cn.veryai.arcreactor.web.params.QueryUserInstancesParam;
 import cn.veryai.arcreactor.web.params.UpdateInstanceQosParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,10 +20,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.CurrentSecurityContext;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -34,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class InstanceController {
     private final InstanceService instanceService;
+    private final InstanceQueryService instanceQueryService;
 
     @Operation(
         summary = "创建实例",
@@ -47,24 +51,32 @@ public class InstanceController {
         return instanceService.create(param);
     }
 
+    @Operation(summary = "查询实例列表", description = "查询当前用户的实例，支持按区域和实例阶段筛选。")
+    @GetMapping
+    public List<InstanceViewEntity> listInstances(
+            @CurrentSecurityContext(expression = "authentication.name") String userId,
+            @Valid @ModelAttribute QueryUserInstancesParam param) {
+        return instanceQueryService.list(userId, param.getRegionId(), param.getPhase());
+    }
+
     @Operation(
         summary = "查询实例详情",
-        description = "查询当前用户实例的生命周期状态、连接信息和已确认资源。")
+        description = "从实例投影读取当前用户实例的资源配置、连接信息和生命周期状态。")
     @GetMapping("/{instanceId}")
-    public CompletionStage<InstanceView> getInstance(
+    public InstanceViewEntity getInstance(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("instanceId") String instanceId) {
-        return instanceService.get(userId, instanceId);
+        return instanceQueryService.get(userId, instanceId);
     }
 
     @Operation(
         summary = "查询实例端口转发",
         description = "查询实例的端口转发记录，包括创建、失败和删除等生命周期状态。")
     @GetMapping("/{instanceId}/forwardings")
-    public CompletionStage<List<PortForwardingEntity>> getForwardings(
+    public List<PortForwardingEntity> getForwardings(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("instanceId") String instanceId) {
-        return instanceService.getForwardings(userId, instanceId);
+        return instanceQueryService.getForwardings(userId, instanceId);
     }
 
     @Operation(

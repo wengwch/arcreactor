@@ -79,17 +79,18 @@ Cookie: SESSION=MWQ0ZDIyODMtMDM2Ny00YzBjLTk4Y2QtMTFkOTFmMzQzNmYw
   "regionId": "{{regionId}}"
 }
 
-### 5. 查询实例创建状态和公网端口映射
-# network 返回端口 QoS 资源和速率；QoS 操作记录通过第 10b/10c 项查询，响应不再包含 qosUpdate。
-# osSecurityGroupId 为实例专属安全组，安全组就绪后才创建父子端口和转发。
-# forwardings 按 internalPort 区分 22 和 8888，每项都有自己的 floatingIp/externalPort，以及创建时保存的可空 domain。
-# 创建中可能只出现一条映射；映射创建成功后还需要等待 Nova 和实例内服务启动。
-# SSH: ssh -p <22 对应的 externalPort> <创建响应中的 username>@<22 对应的 floatingIp>
-# 在 PROVISIONING 阶段，每轮先查询 Nova，返回 ACTIVE 后探测 internalPort=22 对应的 floatingIp:externalPort。
-# SSH 连通性检查通过、资源预留确认后才进入 ACTIVE；未连通时继续定时检查，不代表 JupyterLab 已就绪。
-# Jupyter: http://<8888 对应的 floatingIp>:<8888 对应的 externalPort>/lab?token=<jupyterToken>
+### 5. 查询实例创建状态和 SSH、Jupyter 连接信息
+# 通过数据库投影查看 phase、failureCode 和 failureMessage。HTTP 202 后，实例首次投影前可能返回业务 code=404。
+# SSH 使用 sshUsername、sshPort，主机名优先取 sshDomain，为空时取 sshIP。
+# Jupyter 使用 jupyterDomain 或 jupyterIP、jupyterPort 和 jupyterToken。
+# 通过第 13 项查看每条端口转发的状态，通过第 10b/10c 项查看 QoS 操作记录。
 GET {{baseUrl}}/api/v1/instances/{{instanceId}}
 X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 5a. 内部服务查询指定用户的实例详情
+# 父子端口和限速字段位于 result 顶层，workflowVersion 为投影版本。
+GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}?userId={{userId}}
 Accept: application/json
 
 ### 6. 内部服务删除运行中或创建失败的实例
@@ -102,7 +103,7 @@ DELETE {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}?userId={{userId}}
 Accept: application/json
 
 ### 7. 为 ACTIVE 实例创建用户端口转发
-# 返回 HTTP 202，result.operationId 对应端口转发查询中的 claimId；通过第 14 项查询 FIP 状态和公网映射。
+# 返回 HTTP 202，result.operationId 对应端口转发查询中的 claimId；通过第 13 项查询 FIP 状态和公网映射。
 # internalPort 为实例内部服务端口；公网端口由浮动 IP Actor 分配，同时创建 TCP/UDP 转发和对应安全组放行。
 # 创建实例时生成的 22/8888 等映射属于 SYSTEM，此接口创建 USER 类型。
 # 类型、浮动 IP 和公网端口不由请求指定；已有系统/用户转发占用的内部端口不能重复创建。
@@ -116,10 +117,10 @@ Accept: application/json
 }
 
 ### 8. 删除用户端口转发
-# 将上方创建结果的 operationId 或第 14 项中 USER 记录的 claimId 填写到 claimId 变量。
+# 将上方创建结果的 operationId 或第 13 项中 USER 记录的 claimId 填写到 claimId 变量。
 # 仅允许 USER 转发；SYSTEM 转发不支持单独删除，删除整个实例时统一清理。
 # ACTIVE 实例中，重复删除进行中的 claim 或当前状态中不存在的 claimId 均幂等返回 HTTP 202。
-# 返回 HTTP 202 表示已受理；第 14 项的 DELETED 表示 FIP 规则已删除，实例 Actor 随后清理安全组规则。
+# 返回 HTTP 202 表示已受理；第 13 项的 DELETED 表示 FIP 规则已删除，实例 Actor 随后清理安全组规则。
 DELETE {{baseUrl}}/api/v1/instances/{{instanceId}}/forwardings/{{claimId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
@@ -171,14 +172,15 @@ Accept: application/json
 
 ### 10b. 内部服务查询实例 QoS 历史记录
 # HTTP 200，result 为数组；按 createdAt 倒序、operationId 升序，无记录时为 []。
-# 核对实例归属后读取 instance_qos_record，包含 CANCELLED、EXPIRED 等全部阶段。
+# 按 userId 和 instanceId 在 instance_view 核对归属后读取 instance_qos_record，包含 CANCELLED、EXPIRED 等全部阶段。
+# 该用户的实例记录尚未投影或不存在时返回业务 code=404。
 # 新更新的 UPDATING/FAILED 状态按受理返回的 operationId 在历史中查询。
 # pending=true 表示 service 仍需处理请求或确认结果，定时任务会继续对账。
 GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/qos/history?userId={{userId}}
 Accept: application/json
 
 ### 10c. 内部服务查询实例当前 QoS 记录
-# HTTP 200，result 为 instance_current_qos 记录；无当前记录时为 null。
+# 通过 instance_view 核对实例归属后返回 HTTP 200，result 为 instance_current_qos 记录，无当前记录时为 null。
 # 返回当前表的九个字段，包含 switchedAt/replacedQosId；速率与过期失败信息通过 operationId 匹配历史记录。
 # 当前记录指向最后成功生效的 QoS；新请求受理或失败不会切换，首次更新尚未成功时为 null。
 # 两个查询接口读取 service 维护的数据表；Actor 完成与 service 对账之间可能短暂返回旧状态。
@@ -190,26 +192,24 @@ Accept: application/json
 # result 为数组，按 createdAt 降序、instanceId 升序；无分页，默认包含所有阶段（含 DELETED）。
 # QoS 字段返回父子端口当前速率，操作记录见第 10b/10c 项。
 # 初始 QoS 字段由 service 扫描 ACTIVE 实例补齐，可能晚于其他实例字段。
-# 端口转发见第 14 项，时间默认携带 +08:00。
-GET {{baseUrl}}/api/v1/me/instances
+# 端口转发见第 13 项，时间默认携带 +08:00。
+GET {{baseUrl}}/api/v1/instances
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 12. 按区域和阶段筛选用户实例
 # regionId、phase 均可省略；phase 使用精确枚举名称，例如 ACTIVE、FAILED、DELETED。
-GET {{baseUrl}}/api/v1/me/instances?regionId={{regionId}}&phase=ACTIVE
+GET {{baseUrl}}/api/v1/instances?regionId={{regionId}}&phase=ACTIVE
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 13. 查询该用户的单个实例（数据库读模型）
-# 按当前认证用户和 instanceId 查询；记录尚未投影、不存在或属于其他用户时返回业务 code=404。
-# 查询结果只来自 instance_view，当前 Actor 状态和已确认转发映射仍可使用第 5 项接口查询。
-GET {{baseUrl}}/api/v1/me/instances/{{instanceId}}
-X-TEST-USERID: {{userId}}
+### 12a. 内部服务按区域和阶段查询指定用户的实例
+# userId 必填，省略 regionId 和 phase 可查询该用户的全部实例。
+GET {{internalBaseUrl}}/iapi/v1/instances?userId={{userId}}&regionId={{regionId}}&phase=ACTIVE
 Accept: application/json
 
-### 14. 查询实例的全部端口转发（数据库读模型）
-# 核对实例归属后查询 port_forwarding。HTTP 202 后可能需要等待异步投影。
+### 13. 查询实例的全部端口转发（数据库读模型）
+# 通过 instance_view 核对实例归属后查询 port_forwarding。HTTP 202 后可能需要等待异步投影。
 # 包含 SYSTEM、USER 和所有阶段（含 FAILED、DELETED）；无匹配记录时 result 为 []。
 # claimId 对应创建/删除接口返回的 operationId，删除 USER 转发时将它填写到 claimId 变量。
 # phase 表示 FIP 规则状态；READY、DELETED 不代表实例安全组的放行或清理步骤已完成。
@@ -217,7 +217,11 @@ GET {{baseUrl}}/api/v1/instances/{{instanceId}}/forwardings
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 15. 硬重启实例
+### 13a. 内部服务查询指定用户的实例端口转发
+GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/forwardings?userId={{userId}}
+Accept: application/json
+
+### 14. 硬重启实例
 # 要求 ACTIVE 且无进行中的管理操作；也允许重试重启/重建失败的实例。
 # 返回 HTTP 202 和 result.operationId。通过第 5 项查看实例 phase，重启中为 REBOOTING。
 # Nova 恢复 ACTIVE、任务结束且 SSH 可连通后，实例恢复 ACTIVE。失败原因见 failureCode 和 failureMessage。
@@ -225,7 +229,7 @@ POST {{baseUrl}}/api/v1/instances/{{instanceId}}/reboot
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 16. 使用实例当前镜像重建系统盘
+### 15. 使用实例当前镜像重建系统盘
 # 镜像取自实例视图的 osImageId，直接发送下方无请求体的 POST 即可。
 # 返回 HTTP 202 和 result.operationId。通过第 5 项查看实例 phase，重建中为 REBUILDING，完成后为 ACTIVE。
 # 受理结果不确定时先查询；恢复过程不自动重复发送重启或重建请求。

@@ -67,7 +67,7 @@ Pekko 1.7.0 会捕获该异常并输出告警，虚拟线程执行器仍会创�
 `GET /api/v1/hypervisor-types` 和 `GET /api/v1/hypervisor-types/{id}` 在所有环境中均可匿名访问，也支持 `HEAD`。
 其余 `/api/**` 接口要求认证。
 用户接口在需要当前用户时通过 `@CurrentSecurityContext(expression = "authentication.name")`
-取得应用用户 ID，再显式传给 Service 和 Actor 流程。
+取得应用用户 ID，再将其传给负责查询或变更的 Service。
 
 `local` 环境允许匿名调用全部 `/iapi/**` 接口。业务所需的目标 `userId` 通过接口参数传入。
 以下本地请求查询 `test-user-003` 的清理进度。
@@ -100,11 +100,14 @@ curl 'http://localhost:8080/api/v1/leases' \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
-当前用户接口使用 `/api/v1/me/instances`、`/api/v1/me/shares`，
-替代原来的 `/api/v1/users/{userId}/...`。租约和体验券列表按当前用户查询。
+当前用户通过 `/api/v1/instances` 查询和管理实例，通过 `/api/v1/shares` 访问共享存储。
+公开接口按当前用户从数据库读取实例、共享存储、租约和订单。刚提交的异步操作会在投影更新后反映到查询结果中。体验券列表也按当前用户查询。
 通过用户接口创建实例和租约时，Controller 将 `authentication.name` 写入参数对象的 `userId`（租约为 `instance.userId`）。客户端可以省略该字段，传入的值会被忽略。用户接口的资源查询和变更使用认证用户检查归属，
 访问其他用户的资源沿用资源不存在的业务错误。
 内部实例接口 `/iapi/v1/instances` 和租约接口 `/iapi/v1/leases` 在创建、查询和变更时均从必填查询参数 `userId` 取得资源所有者。
+内部服务通过 `POST /iapi/v1/shares?userId={userId}` 创建指定用户的共享存储，使用响应中的 `shareId` 调用 `GET /iapi/v1/shares/{shareId}?userId={userId}` 查询详情。
+内部查询也直接读取数据库。实例列表、详情和端口转发与对应用户接口共用数据来源和响应字段。
+内部 QoS 历史和当前记录先按 `userId` 核对实例归属，再读取对应的 QoS 表。
 内部服务发放体验券时从请求体读取持券人的 `userId`，查询或禁用体验券时通过 `userId` 查询参数指定持券人。
 
 ## API 文档

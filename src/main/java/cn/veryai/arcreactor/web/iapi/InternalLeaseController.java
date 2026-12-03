@@ -43,7 +43,7 @@ public class InternalLeaseController {
 
     @Operation(summary = "查询租约详情")
     @GetMapping("/{leaseId}")
-    public CompletionStage<LeaseView> getLease(
+    public LeaseView getLease(
             @RequestParam("userId") String userId, @PathVariable("leaseId") String leaseId) {
         return leaseService.get(userId, leaseId);
     }

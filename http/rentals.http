@@ -49,7 +49,9 @@ Accept: application/json
   "autoRenew": true
 }
 
-### 查询租约 Actor 状态
+### 查询租约详情
+# 读取 lease_view。创建后若投影尚未写入，返回业务 code=404，可稍后再次查询。
+# 内部服务通过 GET {{baseUrl}}/iapi/v1/leases/{{leaseId}}?userId={{userId}} 查询同一条记录。
 # ACTIVE 表示当前租期已开始；currentPeriod 包含计费起止时间及 orderId。
 # lastPeriodEndsAt 保留最近租期的结束时间，作为续租起点；pendingSettlement 保存待结算订单。
 # phase=RENEWING 表示续租已受理；先检查实例并结算旧单，再检查实例、创建 pendingRenewal。
@@ -125,7 +127,7 @@ Accept: application/json
 
 ### 查询订单；orderId 来自 currentPeriod、pendingRenewal 或 pendingSettlement
 # RENEWING 期间尚未分配新一期 orderId，有 pendingSettlement 时先查询旧单；进入 WAITING_LOCK 后才有 pendingRenewal.orderId。
-# 已分配的新订单 ID 在 CreateOrder 前查询仍返回资源不存在。
+# 查询读取 order_view。订单创建事件完成投影前，详情返回业务 code=404。
 # LOCKING / DEDUCTING 表示冻结或扣款未确认；SETTLED 表示结算完成，INSUFFICIENT_FUNDS 表示余额不足。
 # 订单 trialVoucher 非空表示首期券支付，后续钱包订单为 null；租约顶层 trialVoucher 仍保留初始信息。
 # REJECTED 为券业务拒绝，error 保存具体原因。

@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.repo;
 
+import cn.veryai.arcreactor.actor.fip.model.FloatingIpState.Status;
 import cn.veryai.arcreactor.entity.FloatingIpEntity;
 import cn.veryai.arcreactor.mapper.FloatingIpMapper;
 import java.util.List;
@@ -17,6 +18,10 @@ public class FloatingIpRepo {
 
     public FloatingIpEntity findById(String id) {
         return mapper.findById(id);
+    }
+
+    public Status findStatus(String id) {
+        return mapper.findStatus(id);
     }
 
     public List<FloatingIpEntity> findByRegionId(String regionId) {

@@ -28,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.openstack4j.model.network.NetFloatingIP;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -158,9 +159,13 @@ public class FloatingIpService {
     }
 
     public Status getStatus(String id) {
-        FloatingIpState state = awaitResult(floatingIpForwardings.getState(id), ErrorCode.FLOATING_IP_STATUS_QUERY_FAILED);
-        if (state.identity() == null) requireFloatingIp(id);
-        return state.status();
+        try {
+            Status status = floatingIpRepo.findStatus(id);
+            if (status == null) throw new BaseException(ErrorCode.FLOATING_IP_NOT_FOUND);
+            return status;
+        } catch (DataAccessException exception) {
+            throw new BaseException(ErrorCode.FLOATING_IP_STATUS_QUERY_FAILED, exception);
+        }
     }
 
     private FloatingIpEntity requireFloatingIp(String id) {

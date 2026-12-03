@@ -281,17 +281,17 @@ LeaseSuspended 写入 SUSPENDED，清空当前租期和购买字段，保留结�
 LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当前租期和购买待办，SettlementRequested 写入结算金额。查询按当前租期及两个待办是否为空计算 settled。
 
 投影使用 workflow_version 检查事件顺序并去重，字段更新与 offset 在同一事务提交，不调用 Actor。
-RentalViewRepo 通过 MyBatis 查询用户列表、到期租约和订单租期；LeaseView 从查询字段组装租期、待办和 settled。
-单条租约直接询问 Actor，列表是最终一致的投影数据。订单详情先查询 Actor 核对归属并取得资金状态，再在阻塞执行器读取投影的租期。
+公开租约列表和详情按登录用户查询 `lease_view`，内部租约接口按指定的 `userId` 查询同一张表。LeaseView 根据记录组装租期、待办和 settled。
+公开订单详情按登录用户和订单 ID 查询 `order_view`，同一条记录提供资金状态和租期。租约和订单查询都反映已完成的投影进度。
 `GET /api/v1/orders/{orderId}` 返回 `periodStartsAt`（起租时间）、`periodEndsAt`（约定到期时间）和 `periodActualEndsAt`（实际结束时间）。各字段在对应租约事件完成投影后可见。
-订单尚未创建时查询仍返回资源不存在。
+详情记录尚未投影或属于其他用户时返回业务 `code = 404`。
 
 建表使用 [sql/rentals.sql](../sql/rentals.sql)，金额列统一为 `DECIMAL(19,2)`，单位为元。
 已有数据库部署前执行 [订单租期字段迁移](../sql/migrations/add-order-period-times.sql)，脚本同步补齐当前仍保存在租约视图中的租期。
 历史订单需保留 `order_view`，重建并重放租约投影以补齐起止时间；租期只存在于租约事件中，仅重放订单投影无法补齐历史租期。
 升级时接着执行[订单实际结束时间迁移](../sql/migrations/add-order-period-actual-end.sql)。旧结算事件缺少实际截止时间，该字段保留为空。
 体验券还需执行 [sql/trial-vouchers.sql](../sql/trial-vouchers.sql)。已有租约和订单视图先执行一次 [体验券支付字段迁移](../sql/migrations/add-trial-voucher-payment.sql)，新建库无需该 ALTER 脚本。
-租约和订单事件及投影均保存 `trialVoucher` 的绑定字段，租约额外保存永久的 `trialOrderId`。租约顶层券信息表示初始选券，当前支付方式须根据订单绑定判断；后续钱包订单的 `trialVoucher=null`。租约列表与单条 Actor 查询返回相同支付信息和待购买方案；钱包历史事件未携带券字段时按 null 处理。
+租约和订单事件及投影均保存 `trialVoucher` 的绑定字段，租约额外保存永久的 `trialOrderId`。租约顶层券信息表示初始选券，当前支付方式须根据订单绑定判断；后续钱包订单的 `trialVoucher=null`。租约列表与详情返回相同的支付信息和待购买方案。钱包历史事件未携带券字段时按 null 处理。
 当前为开发阶段，不提供旧分单位数据及历史事件的兼容转换。
 
 ## HTTP 接口
@@ -301,7 +301,7 @@ RentalViewRepo 通过 MyBatis 查询用户列表、到期租约和订单租期�
 | 用途 | 用户接口 | 内部接口 |
 | --- | --- | --- |
 | 创建租约，返回 lease 和首次创建凭据 | `POST /api/v1/leases` | `POST /iapi/v1/leases` |
-| 查询租约 Actor 状态 | `GET /api/v1/leases/{leaseId}` | `GET /iapi/v1/leases/{leaseId}` |
+| 查询租约详情 | `GET /api/v1/leases/{leaseId}` | `GET /iapi/v1/leases/{leaseId}` |
 | 查询用户租约列表 | `GET /api/v1/leases` | `GET /iapi/v1/leases` |
 | 查询冻结、扣款、错误状态和订单租期起止时间 | `GET /api/v1/orders/{orderId}` | — |
 | 修改下期方案 | `PUT /api/v1/leases/{leaseId}/renewal-plan` | `PUT /iapi/v1/leases/{leaseId}/renewal-plan` |

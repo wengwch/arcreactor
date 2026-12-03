@@ -1,3 +1,11 @@
+CREATE TABLE IF NOT EXISTS user_resource_cleanup (
+  user_id VARBINARY(1020) NOT NULL PRIMARY KEY COMMENT 'Exact UTF-8 user ID',
+  phase VARCHAR(16) NOT NULL CHECK (CAST(phase AS BINARY) IN ('NETWORKS', 'SHARES', 'PROJECTS', 'COMPLETED', 'FAILED')),
+  failed_resource_id VARCHAR(255),
+  failure_message TEXT,
+  resource_version BIGINT NOT NULL
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS user_cluster_project (
   user_id VARCHAR(255) NOT NULL,
   cluster_id VARCHAR(255) NOT NULL,

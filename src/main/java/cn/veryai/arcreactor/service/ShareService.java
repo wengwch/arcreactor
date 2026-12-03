@@ -8,6 +8,7 @@ import cn.veryai.arcreactor.actor.user.reply.ShareReply;
 import cn.veryai.arcreactor.entity.RegionEntity;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
+import cn.veryai.arcreactor.mapper.ShareViewMapper;
 import cn.veryai.arcreactor.repo.OpenstackClusterRepo;
 import cn.veryai.arcreactor.repo.RegionRepo;
 import cn.veryai.arcreactor.vo.ShareView;
@@ -36,6 +37,7 @@ public class ShareService {
     private final UserResources userResources;
     private final RegionRepo regionRepo;
     private final OpenstackClusterRepo clusterRepo;
+    private final ShareViewMapper shareViewMapper;
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CompletionStage<ShareView> create(String userId, CreateShareParam param) {
@@ -61,13 +63,13 @@ public class ShareService {
                 });
     }
 
-    public CompletionStage<ShareView> get(String userId, String shareId) {
+    @Transactional(readOnly = true)
+    public ShareView get(String userId, String shareId) {
         requireId(userId);
         requireId(shareId);
-        return userResources.getShare(userId, shareId).handle((reply, error) -> {
-            if (error != null) throw operationFailure(error);
-            return view(userId, reply);
-        });
+        ShareView share = shareViewMapper.findByUserAndId(userId, shareId);
+        if (share == null) throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
+        return share;
     }
 
     private String prepareProject(String userId, String clusterId) {

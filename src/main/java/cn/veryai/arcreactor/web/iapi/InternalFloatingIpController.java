@@ -65,7 +65,7 @@ public class InternalFloatingIpController {
 
     @Operation(
         summary = "查询浮动 IP 状态",
-        description = "查询指定浮动 IP 当前的生命周期状态。")
+        description = "查询登记表中已投影的浮动 IP 生命周期状态，包括已销毁状态。")
     @GetMapping("/{id}/status")
     public Status getStatus(@PathVariable("id") String id) {
         return floatingIpService.getStatus(id);

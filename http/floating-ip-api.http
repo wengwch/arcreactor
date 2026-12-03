@@ -20,7 +20,7 @@
 @baseUrl = http://localhost:9001
 @regionId = Test-SH-01
 @extNetId = 2e2d09dd-7f09-4d69-866d-4d4b06062383
-@floatingIpId = fd43ca18-37e1-4c42-8f90-7cea12ca3edf
+@floatingIpId = a833ddfc-f9fd-41f3-af6f-b6415827700b
 
 ### 创建用于端口转发的浮动 IP，返回 HTTP 201 和浮动 IP 记录
 # 默认 initOpenstack=true，在 OpenStack 中分配地址，不绑定实例端口。
@@ -76,8 +76,8 @@ PUT {{baseUrl}}/iapi/v1/floating-ips/{{floatingIpId}}/disable
 DELETE {{baseUrl}}/iapi/v1/floating-ips/{{floatingIpId}}
 
 ### 查询浮动 IP 当前状态，返回 HTTP 200
-# 直接查询 Actor，成功响应的 result 为 DISABLED、ENABLED、DESTROYING 或 DESTROYED，例如 "result": "DESTROYING"。
-# 销毁后轮询：DESTROYED 表示已确认删除；DESTROYING 表示当前销毁仍在处理；恢复为 DISABLED 表示本次未成功，可再次调用销毁接口。
-# 已登记但 Actor 尚未启用时返回 DISABLED；Actor 未初始化且无登记记录时返回业务错误 11804，查询失败返回 11810。
+# 读取 floating_ip.status，成功响应的 result 为 DISABLED、ENABLED、DESTROYING 或 DESTROYED。
+# 销毁请求受理后可能暂时读到旧状态，可继续轮询。DESTROYED 表示已确认删除，已观察到 DESTROYING 后回到 DISABLED 表示销毁失败。
+# 新登记记录的初始状态为 DISABLED。无登记记录时返回业务错误 11804，查询失败返回 11810。
 GET {{baseUrl}}/iapi/v1/floating-ips/{{floatingIpId}}/status
 Accept: application/json

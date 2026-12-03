@@ -2,7 +2,7 @@ package cn.veryai.arcreactor.mapper;
 
 import cn.veryai.arcreactor.entity.LeaseDueEntry;
 import cn.veryai.arcreactor.entity.LeaseViewEntity;
-import cn.veryai.arcreactor.entity.OrderPeriodEntry;
+import cn.veryai.arcreactor.entity.OrderViewEntity;
 import java.time.Instant;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
@@ -17,5 +17,7 @@ public interface RentalViewMapper {
 
     List<LeaseViewEntity> findLeasesByUser(@Param("userId") String userId);
 
-    OrderPeriodEntry findOrderPeriod(@Param("userId") String userId, @Param("orderId") String orderId);
+    LeaseViewEntity findLeaseByUserAndId(@Param("userId") String userId, @Param("leaseId") String leaseId);
+
+    OrderViewEntity findOrderByUserAndId(@Param("userId") String userId, @Param("orderId") String orderId);
 }

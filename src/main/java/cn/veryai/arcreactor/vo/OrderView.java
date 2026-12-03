@@ -2,19 +2,20 @@ package cn.veryai.arcreactor.vo;
 
 import cn.veryai.arcreactor.actor.order.model.OrderState;
 import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
-import cn.veryai.arcreactor.entity.OrderPeriodEntry;
+import cn.veryai.arcreactor.entity.OrderViewEntity;
 import java.math.BigDecimal;
 import java.time.Instant;
 
-/** Current order state and its asynchronously projected rental period. */
+/** Projected order state and its rental period. */
 public record OrderView(String orderId, String userId, String leaseId, BigDecimal amount,
         OrderState.Phase phase, BigDecimal deductAmount, String error, TrialVoucherPayment trialVoucher,
         Instant periodStartsAt, Instant periodEndsAt, Instant periodActualEndsAt) {
 
-    public static OrderView from(OrderState state, OrderPeriodEntry period) {
-        return new OrderView(state.orderId(), state.userId(), state.leaseId(), state.amount(), state.phase(),
-                state.deductAmount(), state.error(), state.trialVoucher(),
-                period == null ? null : period.periodStartsAt(), period == null ? null : period.periodEndsAt(),
-                period == null ? null : period.periodActualEndsAt());
+    public static OrderView from(OrderViewEntity order) {
+        TrialVoucherPayment voucher = order.getTrialVoucherId() == null ? null
+                : new TrialVoucherPayment(order.getTrialVoucherId(), order.getGpuType(), order.getTrialHours());
+        return new OrderView(order.getOrderId(), order.getUserId(), order.getLeaseId(), order.getAmount(),
+                order.getPhase(), order.getDeductAmount(), order.getError(), voucher, order.getPeriodStartsAt(),
+                order.getPeriodEndsAt(), order.getPeriodActualEndsAt());
     }
 }

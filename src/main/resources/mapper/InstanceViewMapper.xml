@@ -95,7 +95,7 @@
     <select id="findByUser" resultMap="entity">
         SELECT <include refid="columns"/>
         FROM instance_view
-        WHERE user_id = #{userId}
+        WHERE user_id = CAST(#{userId} AS BINARY)
         <if test="regionId != null">
           AND region_id = #{regionId}
         </if>
@@ -105,21 +105,16 @@
         ORDER BY created_at DESC, instance_id ASC
     </select>
 
+    <sql id="ownedInstance">
+        FROM instance_view
+        WHERE user_id = CAST(#{userId} AS BINARY) AND instance_id = CAST(#{instanceId} AS BINARY)
+    </sql>
+
     <select id="findByUserAndId" resultMap="entity">
-        SELECT <include refid="columns"/>
-        FROM instance_view
-        WHERE user_id = #{userId} AND instance_id = #{instanceId}
+        SELECT <include refid="columns"/> <include refid="ownedInstance"/>
     </select>
 
-    <select id="findImage" resultType="cn.veryai.arcreactor.actor.instance.model.InstanceImage">
-        SELECT image_category_id AS imageCategoryId, image_id AS imageId, image_name AS imageName
-        FROM instance_view
-        WHERE instance_id = #{instanceId} AND os_image_id = #{osImageId} AND image_id IS NOT NULL
-    </select>
-
-    <select id="findFlavor" resultType="cn.veryai.arcreactor.actor.instance.model.InstanceFlavor">
-        SELECT flavor_id AS flavorId, cpu_name AS cpuName, gpu_name AS gpuName
-        FROM instance_view
-        WHERE instance_id = #{instanceId} AND os_flavor_id = #{osFlavorId} AND flavor_id IS NOT NULL
+    <select id="existsByUserAndId" resultType="boolean">
+        SELECT EXISTS (SELECT 1 <include refid="ownedInstance"/>)
     </select>
 </mapper>

@@ -14,6 +14,7 @@
 # @name getUserCleanupBefore
 # 成功返回 HTTP 200，包装为 {"code":200,"result":{...}}。
 # 尚未发起过清理时 phase=IDLE；首次查询没有资源的新用户也返回 IDLE，不返回 404。
+# IDLE 时也会统计已投影的网络、Share 和项目。
 # result 包含 userId、phase、currentResourceId、remainingNetworks、remainingShares、remainingProjects、failureMessage。
 GET {{baseUrl}}/iapi/v1/users/{{userId}}/cleanup
 Accept: application/json
@@ -30,7 +31,7 @@ Accept: application/json
 # @name getUserCleanupProgress
 # 成功返回 HTTP 200、code=200；phase=FAILED 也通过 result 表达，不是 HTTP 错误。
 # NETWORKS 阶段的 currentResourceId 是 regionId，SHARES 阶段是 shareId，PROJECTS 阶段是 clusterId。
-# remainingNetworks、remainingShares、remainingProjects 表示 Actor 中当前保留的资源数量。
+# GET 读取异步投影，POST 后可能短暂看到上一次状态。删除确认事件投影后，对应的 remaining 数量减少。
 # 本轮清理完成时 remainingNetworks、remainingShares、remainingProjects 均为 0，currentResourceId 和 failureMessage 为 null。
 # FAILED 时查看 currentResourceId 和 failureMessage；已删除资源不会恢复，剩余资源等待手动重试。
 GET {{baseUrl}}/iapi/v1/users/{{userId}}/cleanup

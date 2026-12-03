@@ -9,6 +9,10 @@
           AND status != 'DESTROYED'
     </select>
 
+    <select id="findStatus" resultType="cn.veryai.arcreactor.actor.fip.model.FloatingIpState$Status">
+        SELECT status FROM floating_ip WHERE id = CAST(#{id,jdbcType=VARCHAR} AS BINARY)
+    </select>
+
     <select id="findByRegionId" resultType="cn.veryai.arcreactor.entity.FloatingIpEntity">
         SELECT id, name, description, region_id, ext_net_id, os_ext_net_id,
                os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask, resource_version

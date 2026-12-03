@@ -48,7 +48,7 @@ public class LeaseController {
         summary = "查询租约详情",
         description = "查询当前用户租约的生命周期状态、租期、续租方案及待处理订单。")
     @GetMapping("/{leaseId}")
-    public CompletionStage<LeaseView> getLease(
+    public LeaseView getLease(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("leaseId") String leaseId) {
         return leaseService.get(userId, leaseId);

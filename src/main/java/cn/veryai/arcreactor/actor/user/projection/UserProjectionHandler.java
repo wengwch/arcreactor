@@ -5,6 +5,7 @@ import cn.veryai.arcreactor.actor.user.UserActor;
 import cn.veryai.arcreactor.actor.user.event.NetworkStateChanged;
 import cn.veryai.arcreactor.actor.user.event.ProjectStateChanged;
 import cn.veryai.arcreactor.actor.user.event.ShareStateChanged;
+import cn.veryai.arcreactor.actor.user.event.UserCleanupStateChanged;
 import cn.veryai.arcreactor.actor.user.event.UserEvent;
 import cn.veryai.arcreactor.actor.user.event.UserNetworkDeleted;
 import cn.veryai.arcreactor.actor.user.event.UserProjectDeleted;
@@ -19,7 +20,7 @@ import java.time.Instant;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
 import org.apache.pekko.projection.jdbc.javadsl.JdbcHandler;
 
-/** Projects every project, share and network state with journal sequence number guards. */
+/** Projects user resources and cleanup progress with journal sequence number guards. */
 public final class UserProjectionHandler
     extends JdbcHandler<EventEnvelope<UserEvent>, JdbcProjectionSession> {
 
@@ -31,7 +32,9 @@ public final class UserProjectionHandler
     long version = envelope.sequenceNr();
     Instant timestamp = Instant.ofEpochMilli(envelope.timestamp());
 
-    if (event instanceof ProjectStateChanged(UserProjectState project)) {
+    if (event instanceof UserCleanupStateChanged changed) {
+      mapper.upsertCleanup(userId, changed.cleanup(), version);
+    } else if (event instanceof ProjectStateChanged(UserProjectState project)) {
       mapper.upsertProject(userId, project, version, timestamp);
     } else if (event instanceof ShareStateChanged(UserShareState share)) {
       upsertShare(mapper, userId, share, version, timestamp);

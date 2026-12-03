@@ -32,9 +32,6 @@ import cn.veryai.arcreactor.entity.GpuTypeEntity;
 import cn.veryai.arcreactor.entity.HypervisorTypeEntity;
 import cn.veryai.arcreactor.entity.ImageCategoryEntity;
 import cn.veryai.arcreactor.entity.ImageEntity;
-import cn.veryai.arcreactor.entity.InstanceCurrentQosEntity;
-import cn.veryai.arcreactor.entity.InstanceQosRecordEntity;
-import cn.veryai.arcreactor.entity.PortForwardingEntity;
 import cn.veryai.arcreactor.entity.RegionEntity;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
@@ -45,14 +42,10 @@ import cn.veryai.arcreactor.repo.GpuTypeRepo;
 import cn.veryai.arcreactor.repo.HypervisorTypeRepo;
 import cn.veryai.arcreactor.repo.ImageCategoryRepo;
 import cn.veryai.arcreactor.repo.ImageRepo;
-import cn.veryai.arcreactor.repo.InstanceQosRepo;
-import cn.veryai.arcreactor.repo.InstanceViewRepo;
 import cn.veryai.arcreactor.repo.OpenstackClusterRepo;
-import cn.veryai.arcreactor.repo.PortForwardingRepo;
 import cn.veryai.arcreactor.repo.RegionRepo;
 import cn.veryai.arcreactor.util.RandomGenerator;
 import cn.veryai.arcreactor.vo.CreateInstanceResult;
-import cn.veryai.arcreactor.vo.InstanceView;
 import cn.veryai.arcreactor.vo.InstanceMutationResult;
 import cn.veryai.arcreactor.web.params.CreateInstanceParam;
 import cn.veryai.arcreactor.web.params.CreateUserForwardingParam;
@@ -64,12 +57,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
-import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -96,9 +87,6 @@ public class InstanceService {
     private final ImageCategoryRepo imageCategoryRepo;
     private final HypervisorTypeRepo hypervisorTypeRepo;
     private final FloatingIpRepo floatingIpRepo;
-    private final PortForwardingRepo portForwardingRepo;
-    private final InstanceQosRepo instanceQosRepo;
-    private final InstanceViewRepo instanceViewRepo;
     private final InstanceQosService instanceQosService;
     private final InstanceCreationProperties creationProperties;
     private final CloudInitRenderer cloudInitRenderer;
@@ -146,20 +134,6 @@ public class InstanceService {
                 defaults.forwarding(), defaults.network(), defaults.cloudInit(), hypervisorType.getId(), param.getHostname());
     }
 
-    public CompletionStage<InstanceView> get(String userId, String instanceId) {
-        return getState(userId, instanceId).thenCompose(state -> {
-            InstanceImage image = state.image();
-            InstanceFlavor flavor = state.spec().flavor();
-            if (image != null && flavor != null) return CompletableFuture.completedFuture(InstanceView.from(state));
-            // Older events only have OpenStack IDs. Read the matching backfilled catalog details.
-            return CompletableFuture.supplyAsync(() -> {
-                var viewImage = image != null ? image : instanceViewRepo.findImage(instanceId, state.osImageId());
-                var viewFlavor = flavor != null ? flavor : instanceViewRepo.findFlavor(instanceId, state.spec().osFlavorId());
-                return InstanceView.from(state, viewImage, viewFlavor);
-            }, pekkoRuntime.getBlockingExecutor());
-        });
-    }
-
     private CompletionStage<InstanceWorkflowState> getState(String userId, String instanceId) {
         return AskPattern.<WorkflowCommand, InstanceWorkflowState>ask(
                         pekkoRuntime.instanceActor(instanceId),
@@ -196,18 +170,6 @@ public class InstanceService {
                 }));
     }
 
-    public CompletionStage<List<PortForwardingEntity>> getForwardings(String userId, String instanceId) {
-        return queryOwnedInstance(userId, instanceId, () -> portForwardingRepo.findByInstanceId(instanceId));
-    }
-
-    public CompletionStage<List<InstanceQosRecordEntity>> getQosHistory(String userId, String instanceId) {
-        return queryOwnedInstance(userId, instanceId, () -> instanceQosRepo.findHistoryByInstanceId(instanceId));
-    }
-
-    public CompletionStage<InstanceCurrentQosEntity> getCurrentQos(String userId, String instanceId) {
-        return queryOwnedInstance(userId, instanceId, () -> instanceQosRepo.findCurrentByInstanceId(instanceId));
-    }
-
     public CompletionStage<InstanceMutationResult> createForwarding(String userId, String instanceId,
             CreateUserForwardingParam param) {
         return submitMutation(userId, instanceId,
@@ -233,11 +195,6 @@ public class InstanceService {
     private CompletionStage<InstanceMutationResult> submitMutation(String userId, String instanceId,
             Function<ActorRef<InstanceMutationReply>, WorkflowCommand> command) {
         return getState(userId, instanceId).thenCompose(ignored -> askMutation(instanceId, command));
-    }
-
-    private <T> CompletionStage<T> queryOwnedInstance(String userId, String instanceId, Supplier<T> query) {
-        return getState(userId, instanceId).thenCompose(ignored ->
-                CompletableFuture.supplyAsync(query, pekkoRuntime.getBlockingExecutor()));
     }
 
     private CompletionStage<InstanceMutationResult> askMutation(String instanceId,

@@ -11,9 +11,6 @@ import cn.veryai.arcreactor.actor.lease.command.ResumeLease;
 import cn.veryai.arcreactor.actor.lease.command.TerminateLease;
 import cn.veryai.arcreactor.actor.lease.model.LeaseState;
 import cn.veryai.arcreactor.actor.lease.reply.LeaseReply;
-import cn.veryai.arcreactor.actor.order.command.GetOrderState;
-import cn.veryai.arcreactor.actor.order.command.OrderCommand;
-import cn.veryai.arcreactor.actor.order.model.OrderState;
 import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
 import cn.veryai.arcreactor.actor.instance.model.InstanceSpec;
 import cn.veryai.arcreactor.exceptions.BaseException;
@@ -107,8 +104,10 @@ public class LeaseService {
         return new TrialVoucherPayment(param.trialVoucherId(), type.getGpuType(), param.hours());
     }
 
-    public CompletionStage<LeaseView> get(String userId, String leaseId) {
-        return getOwnedState(userId, leaseId).thenApply(LeaseView::from);
+    public LeaseView get(String userId, String leaseId) {
+        var lease = rentalViewRepo.findLeaseByUserAndId(userId, leaseId);
+        if (lease == null) throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
+        return LeaseView.from(lease);
     }
 
     public List<LeaseView> list(String userId) {
@@ -136,15 +135,10 @@ public class LeaseService {
         return submitMutation(userId, leaseId, TerminateLease::new);
     }
 
-    public CompletionStage<OrderView> getOrder(String userId, String orderId) {
-        return AskPattern.<OrderCommand, OrderState>ask(pekkoRuntime.orderActor(orderId), GetOrderState::new,
-                pekkoRuntime.getConfig().getAskTimeout(), pekkoRuntime.getActorSystem().scheduler())
-                .thenApplyAsync(state -> {
-                    if (!state.initialized() || !Objects.equals(userId, state.userId())) {
-                        throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
-                    }
-                    return OrderView.from(state, rentalViewRepo.findOrderPeriod(userId, orderId));
-                }, pekkoRuntime.getBlockingExecutor());
+    public OrderView getOrder(String userId, String orderId) {
+        var order = rentalViewRepo.findOrderByUserAndId(userId, orderId);
+        if (order == null) throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
+        return OrderView.from(order);
     }
 
     private CompletionStage<LeaseState> getState(String leaseId) {

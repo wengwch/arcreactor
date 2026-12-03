@@ -149,11 +149,9 @@ Actor 仍处于启用、销毁中状态或 `usedPorts` 非空时直接拒绝销�
 销毁期间禁止启用和创建转发，claim 查询及删除返回 `IN_PROGRESS`；销毁成功后返回 `DELETED`。
 仍处于销毁中时，外部重复请求被拒绝且不能重新启用；失败事件持久化后恢复禁用状态，允许再次请求销毁。
 Actor 在销毁结果尚未持久化时重启，恢复到 `DESTROYING` 后继续删除地址，不恢复转发创建或删除；已记录失败的销毁由调用方重试。
-`GetFloatingIpState` 通过 `FloatingIpForwardings.getState(id)` 查询 Actor 当前的 `FloatingIpState`，不依赖数据库投影进度。
-`GET /iapi/v1/floating-ips/{id}/status` 返回 HTTP `200`，统一响应体的 `result` 是 `DISABLED`、`ENABLED`、`DESTROYING` 或 `DESTROYED`。
-销毁受理后可轮询该接口：`DESTROYING` 表示当前销毁仍在处理，`DESTROYED` 表示已确认删除，回到 `DISABLED` 表示本次销毁未成功，可再次调用销毁接口。
-已提交登记但尚未启用的 Actor 返回 `DISABLED`；Actor 未初始化且无登记记录时返回业务错误 `11804`，状态查询失败返回 `11810`。
-读模型随后将登记记录标记为 `status=DESTROYED`，从业务查询和候选列表中排除；数据库保留记录和版本号，防止旧事件重放时恢复已销毁的地址。
+`GET /iapi/v1/floating-ips/{id}/status` 读取 `floating_ip.status`，成功时返回 HTTP `200`。响应的 `result` 为 `DISABLED`、`ENABLED`、`DESTROYING` 或 `DESTROYED`。
+新登记记录的初始值为 `DISABLED`。启用、禁用或销毁请求受理后，查询可能暂时返回上一次投影的状态。销毁后可继续轮询，直到读到 `DESTROYED`。如果已观察到 `DESTROYING`，随后回到 `DISABLED` 表示销毁失败。
+无登记记录时返回业务错误 `11804`，状态查询失败返回 `11810`。销毁后数据库保留登记记录和版本号，状态接口仍可查询该记录，资源候选列表会排除它。
 Actor 直接按区域和浮动 IP ID 启动并恢复日志，不使用 `withStash` 等待启用。
 禁用时提交新 claim 立即返回 `REJECTED`；相同 claim 的重复提交返回已有状态，查询和清理已有 claim 正常进行。
 从未启用的 Actor 没有 claim，查询或协调返回 `NOT_FOUND`，删除按无资源处理并立即完成。
@@ -206,8 +204,7 @@ YAML 中的默认值与 Java 配置类保持一致；环境变量仍可覆盖，
 `InstanceService` 完成参数和本地资源校验后，构造包含原始 Share、网络规格的 `InstanceSpec`，
 通过 `PekkoRuntime.instanceActor(instanceId)` 直接 ask `CreateInstance`。
 依赖准备完成前，`ShareRequirement.shareId`、实例状态中的 `shareId` 及 `instance_view.share_id` 均为空，不使用占位 ID。
-查询同样向 Actor 发送 `GetInstanceState`，将返回状态转换成 `InstanceView`；
-创建和查询均使用 `cloud.ask-timeout`。
+创建请求等待 Actor 受理时使用 `cloud.ask-timeout`。用户及内部实例查询直接读取数据库投影。
 InstanceActor 持久化 `InstanceCreationRequested` 和 `SchedulingStarted`，进入 `SCHEDULING` 并立即回复受理；
 `SchedulingStarted` 保存 `reservationId`，其值继续使用 `instanceId`，调度、预留及恢复直接读取状态中的同一 ID。
 此阶段仅根据区域、宿主机类型和 CPU、内存、磁盘、GPU 规格查询、排序候选宿主机，不发送资源预留命令。
@@ -254,7 +251,7 @@ Runtime 的 `Config` 读取该配置并传入 `InstanceWorkflowSettings.maxResou
 同规格创建命令直接复用已有 `READY` 资源，只有回复 `IN_PROGRESS` 的资源才继续查询。恢复时系统 Share 同样按用户和区域轮询。
 项目、网络或 Share 已失败时，新的同规格创建命令会重新发起对应资源的创建。
 当前 `pekko.cluster.sharding.remember-entities = off`，应用启动不会主动唤醒所有历史实例。
-实例收到消息（例如 `InstanceService.get(userId, instanceId)`）后才恢复，准备器的创建和查询消息会唤醒对应 UserActor。
+实例 Actor 在收到面向该实例的工作流消息后恢复，准备器的创建和查询消息会唤醒对应 UserActor。
 这些资源由 UserActor 持久化管理：`projects` 以 OpenStack `clusterId` 为 key，
 同一用户在同一集群的多个区域复用一个项目；用户网络按 `regionId` 复用。
 Share 状态按逻辑 `shareId` 保存。UserActor 按区域和应用类型复用 Share，每个用户在每个区域最多创建一个 `SYSTEM` Share 和一个 `USER` Share。
@@ -295,19 +292,21 @@ Actor 立即回复 `IN_PROGRESS`，再执行幂等创建。旧一轮回调被忽
 网络资源 ID 在整个网络就绪时一次持久化。调用失败后，流程不自动回滚，可能留下部分已创建的远端资源。后续重试由同规格创建请求触发。
 
 Share 的应用类型由 `ShareKind` 区分。`SYSTEM` 用于实例依赖，`USER` 由用户通过 API 创建。两者都属于对应的 UserActor。
-用户 Share 通过以下接口创建和查询：
+用户接口从认证身份取得所有者，内部接口通过必填查询参数 `userId` 指定所有者。两组接口共用创建请求体和响应结构。
 
-```http
-POST /api/v1/me/shares
-Content-Type: application/json
+| 操作 | 用户接口 | 内部接口 |
+| --- | --- | --- |
+| 创建共享存储 | `POST /api/v1/shares` | `POST /iapi/v1/shares?userId={userId}` |
+| 查询共享存储详情 | `GET /api/v1/shares/{shareId}` | `GET /iapi/v1/shares/{shareId}?userId={userId}` |
 
+创建时提交以下 JSON 请求体。
+
+```json
 {
   "regionId": "<区域 ID>",
   "size": 100,
   "shareType": "<Manila CEPHFS Share Type>"
 }
-
-GET /api/v1/me/shares/{shareId}
 ```
 
 创建接口固定使用 `USER` 类型和 `CEPHFS` 协议，`size` 为正整数，单位为 GiB。
@@ -315,6 +314,7 @@ GET /api/v1/me/shares/{shareId}
 在同一区域重复提交相同规格时，接口返回同一 `USER` Share 的 ID。已有 Share 的规格与请求不一致时，UserActor 拒绝创建。
 接口先准备该区域所属集群的用户项目，再提交 Share 创建命令，受理后返回 HTTP `202`；
 Share 的实际创建和访问授权异步进行，使用返回的逻辑 `shareId` 查询进度。
+查询接口按所有者 ID 和 `shareId` 读取 `user_region_share`。记录尚未投影、不存在或属于其他用户时，查询返回业务 `code = 404`。
 用户 Share 独立保存，实例创建继续复用该用户在区域内的系统 Share。
 创建与查询返回 `ShareView`，包含 `shareId`、`userId`、`regionId`、`kind`、`phase`、规格、
 `osShareId`、`exportLocationPath` 和失败原因；不返回 `accessKey`。查询成功使用 HTTP `200`。
@@ -624,7 +624,7 @@ Trunk 创建遇到 409 时重新查询，存在即复用；准备流程不检查
 `NetworkRequirement.osSubFloatingNetworkId`，重启后继续使用同一网络。
 分配时指定子端口 ID 和固定 IP，在描述中写入实例操作标识供追踪，后续查询不依赖描述；取得浮动 IP 的 ID 和地址后继续准备 Trunk，
 整条网络创建链成功后持久化 `NetworkPrepared`。
-`InstanceView.network` 返回 `osSubFloatingIpId`、`subFloatingIpAddress`，`instance_view` 同步保存
+实例详情的顶层字段 `osSubFloatingNetworkId`、`osSubFloatingIpId`、`subFloatingIpAddress` 对应 `instance_view` 的
 `os_sub_floating_network_id`、`os_sub_floating_ip_id`、`sub_floating_ip_address`。
 该地址属于实例网络资源，父端口的 22、8888 转发继续使用原有候选浮动 IP。
 网络准备不设置等待截止时间，当前步骤成功后才执行下一步。
@@ -806,8 +806,8 @@ Actor 持久化受理请求后，接口即返回 HTTP `202 Accepted`；项目、
 实例安全组、网络、端口转发和 Nova 创建都在工作流中异步执行。等待 Actor 受理期间使用 Spring MVC 异步响应。
 `INSTANCE_CREATE_REQUEST_TIMEOUT` 默认为 30 秒，只需覆盖 Actor 受理等待时间
 （`cloud.ask-timeout` 默认 3 秒），不再覆盖依赖准备时间。
-受理后的依赖准备失败通过 `GET /api/v1/instances/{instanceId}`、`InstanceService.get(userId, instanceId)` 和 `instance_view` 的
-`phase`、`failureCode` / `failure_code`、`failureMessage` / `failure_message` 查询，已创建的用户级资源继续保留。
+受理后的依赖准备失败可通过 `GET /api/v1/instances/{instanceId}` 查询。投影更新后，响应中的
+`phase`、`failureCode` 和 `failureMessage` 会反映失败状态和原因。已创建的用户级资源继续保留。
 响应沿用全局 `RespWrapper`，`result` 包含：
 
 ```json
@@ -829,15 +829,15 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 
 ## 查询用户实例
 
-用户实例查询直接读取数据库 `instance_view`，按认证身份的 `authentication.name` 限定范围。
-单条读模型记录尚未建立或不属于当前用户时返回业务 `code = 404`。
-实例 Actor 查询及变更操作依据 Actor 中保存的用户身份检查归属；端口转发与 QoS 查询先由 Actor
-确认归属，再通过阻塞执行器读取数据库，不依赖实例列表的投影进度。
+用户接口从认证身份的 `authentication.name` 取得用户 ID，内部接口通过必填查询参数 `userId` 指定所有者。
+两者均在 `instance_view` 中限定实例归属，返回相同结构。查询详情或端口转发时，该用户的实例记录尚未投影或不存在会返回业务 `code = 404`。
+投影异步更新，创建或变更请求返回 HTTP `202` 后，列表、详情和转发记录可能稍后才反映这次操作。
 
-| 接口 | 参数与结果 |
-| --- | --- |
-| `GET /api/v1/me/instances` | 可选 `regionId`、`phase`，返回实例列表 |
-| `GET /api/v1/me/instances/{instanceId}` | 返回该用户的单个实例；记录不存在或不属于该用户时返回业务 `code = 404` |
+| 用户接口 | 内部接口 | 参数与结果 |
+| --- | --- | --- |
+| `GET /api/v1/instances` | `GET /iapi/v1/instances?userId={userId}` | 从 `instance_view` 查询该用户的实例列表，可按 `regionId`、`phase` 筛选 |
+| `GET /api/v1/instances/{instanceId}` | `GET /iapi/v1/instances/{instanceId}?userId={userId}` | 从 `instance_view` 查询单个实例的详情和连接信息 |
+| `GET /api/v1/instances/{instanceId}/forwardings` | `GET /iapi/v1/instances/{instanceId}/forwardings?userId={userId}` | 从 `port_forwarding` 查询该实例的端口转发记录 |
 
 `phase` 使用 `InstancePhase` 的枚举名称，例如 `ACTIVE`、`FAILED`、`DELETE_FAILED`、`DELETED`，大小写须一致。
 省略 `phase` 时包含所有阶段，包括已删除的记录。列表按 `created_at DESC, instance_id ASC` 排序，
@@ -845,10 +845,13 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 
 响应沿用 `RespWrapper`，字段按 `instance_view` 列名转为 camelCase，包含名称、描述、用户、区域、
 资源规格、实例阶段、已投影的资源 ID、限速值、失败信息和 `workflowVersion`。
+从旧版用户或内部实例详情迁移时，读取 `workflowVersion` 取代 `version`，
+并改从顶层读取 `osParentPortId`、`parentMaxKbps` 等网络字段。实例详情提供逻辑 `shareId`，
+对应的 Manila `osShareId` 可从共享存储详情读取。原先使用内嵌 `forwardings` 的客户端应调用端口转发接口，其结果包含各次尝试及删除历史。
 列表和详情均返回 `hostname`，直接读取事件投影写入的 `instance_view.hostname`；宿主机事件尚未投影时为 `null`。
-用户实例列表、详情及 Actor 查询均返回 `imageCategoryId`、`imageId`、`imageName` 和 `osImageId`。
+列表和详情均返回 `imageCategoryId`、`imageId`、`imageName` 和 `osImageId`。
 `imageName` 由选中镜像的发行版和版本用空格连接，例如 `ubuntu 24.04`。缺少的部分取自分类，两项都缺失时使用镜像名称。删除实例后仍可查询该快照。
-用户实例列表、详情和 Actor 查询也返回本地规格 ID `flavorId`，以及规格引用的 CPU 和 GPU 类型名称 `cpuName`、`gpuName`。
+本地规格 ID 见 `flavorId`，规格引用的 CPU 和 GPU 类型名称见 `cpuName`、`gpuName`。
 名称在创建实例或受理租约时保存。零 GPU 规格的 `gpuName` 为 `null`，缺少硬件类型记录时对应名称也为 `null`。
 列表和详情均包含以下连接字段。账号凭据来自实例创建规格，公网地址和端口在对应转发确认创建时更新。
 
@@ -910,17 +913,13 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
 }
 ```
 
-此查询读取已完成的投影，创建或变更接口返回 HTTP `202` 后，新记录和新状态可能尚未可见。
-接口直接返回投影保存的连接信息，不触发 Actor 查询，也不额外读取 `port_forwarding`；Share 访问凭据不包含在响应中。
-`GET /api/v1/instances/{instanceId}` 继续提供 Actor 当前状态及已确认的端口转发映射。
-响应不再包含 `qosUpdate`，`network` 中仍包含端口 QoS 资源和速率，内部服务可通过历史和当前记录接口查询 QoS 操作记录。
-返回的 `InstanceView.hostname` 直接读取 `InstanceWorkflowState.hostname`，表示当前候选宿主机的实际名称；
-尚未选定候选时为 `null`，不使用创建请求中的 hostname 筛选条件，也不额外查询宿主机记录。
-`InstanceView` 同样返回上述连接字段，读取实例创建规格和 Actor 保存的最后确认的浮动 IP、域名和公网端口。
+按上例访问 SSH 可执行 `ssh -p 10000 clouduser@gateway.example.com`，密码取自 `sshPasswd`。
+JupyterLab 的示例地址为 `http://gateway.example.com:10001/lab?token=<jupyterToken>`。
+`ACTIVE` 表示 SSH 连通性检查已通过且资源预留已确认。JupyterLab 和其他 cloud-init 服务可能仍在启动。
 
 ## 查询端口转发
 
-`GET /api/v1/instances/{instanceId}/forwardings` 先核对实例归属，再查询 `port_forwarding`。
+用户及内部端口转发查询都通过 `instance_view` 核对实例归属后读取 `port_forwarding`。
 返回该实例的全部 `SYSTEM`、`USER` 转发记录，包括创建中、失败和已删除的记录，
 按 `createdAt DESC, floatingIpId ASC, claimId ASC` 排序；没有已投影的匹配记录时返回 `[]`。
 响应字段按表结构平铺，包含 `claimId`、`floatingIpId`、`kind`、`internalPort`、`externalPort`、
@@ -929,57 +928,6 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
 同一 claim 在不同候选浮动 IP 上的尝试按 `(floatingIpId, claimId)` 分别返回。
 该查询读取异步投影，HTTP `202` 返回后可能暂时没有记录；`phase` 表示 FIP 规则状态，
 实例安全组的放行或清理步骤由实例 Actor 继续执行，FIP 的 `READY`、`DELETED` 不代表这些步骤已完成。
-
-创建后轮询 `GET /api/v1/instances/{instanceId}`。接口查询 Actor 的当前状态，返回创建阶段、
-失败信息、SSH/Jupyter 连接信息、专属 `osSecurityGroupId` 及 `forwardings` 列表；Share 访问凭据不包含在响应中。
-不存在的实例按全局响应约定返回业务 `code = 404`。
-以下仅展示相关字段，地址和端口为示例：
-
-```json
-{
-  "code": 200,
-  "result": {
-    "instanceId": "实例 UUID",
-    "phase": "ACTIVE",
-    "sshPort": 10000,
-    "sshUsername": "clouduser",
-    "sshPasswd": "创建时的登录密码",
-    "sshIP": "203.0.113.10",
-    "sshDomain": "gateway.example.com",
-    "jupyterIP": "203.0.113.10",
-    "jupyterDomain": "gateway.example.com",
-    "jupyterToken": "创建时的 Jupyter token",
-    "jupyterPort": 10001,
-    "osSecurityGroupId": "实例专属安全组 UUID",
-    "network": {
-      "osParentPortId": "父端口 UUID",
-      "parentQos": {
-        "osPolicyId": "父端口 QoS policy UUID",
-        "osIngressRuleId": "父端口入站带宽规则 UUID",
-        "osEgressRuleId": "父端口出站带宽规则 UUID"
-      },
-      "osSubPortId": "子端口 UUID",
-      "subQos": {
-        "osPolicyId": "子端口 QoS policy UUID",
-        "osIngressRuleId": "子端口入站带宽规则 UUID",
-        "osEgressRuleId": "子端口出站带宽规则 UUID"
-      }
-    },
-    "forwardings": [
-      {"internalPort": 22, "floatingIp": "203.0.113.10", "domain": "gateway.example.com", "externalPort": 10000, "kind": "SYSTEM"},
-      {"internalPort": 8888, "floatingIp": "203.0.113.10", "domain": "gateway.example.com", "externalPort": 10001, "kind": "SYSTEM"}
-    ]
-  }
-}
-```
-
-实际每条映射还包含 `claimId`、`floatingIpId`、`osFloatingIpId`、`osTcpForwardingId` 和 `osUdpForwardingId`。
-`floatingIpId` 是本系统登记的浮动 IP ID，用于 Actor 路由；`osFloatingIpId` 是对应的 OpenStack 资源 ID。
-`domain` 保存该转发创建时浮动 IP 的可选域名；未配置时为空，系统和用户转发均保存并返回此字段。
-示例中的 SSH 客户端使用 `sshDomain` 连接，命令为 `ssh -p 10000 clouduser@gateway.example.com`，密码为 `sshPasswd`。若 `sshDomain` 为空，主机名取 `sshIP`。
-JupyterLab 同理，示例地址为 `http://gateway.example.com:10001/lab?token=<jupyterToken>`。若 `jupyterDomain` 为空，主机名取 `jupyterIP`。
-创建过程中列表可能为空或仅有一条记录；转发就绪先于 Nova 启动。
-`ACTIVE` 表示 SSH 转发已通过连通性检查且资源预留已确认，仍不代表 cloud-init 全部完成或 JupyterLab 已就绪。
 
 ## 实例重启与重建
 
@@ -1037,7 +985,6 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 用户转发占用时拒绝创建。FIP claim 就绪后，工作流校验转发结果，补齐该内部端口的 TCP/UDP IPv4 入站规则，再将用户转发标记为 `READY`。
 通过 `GET /api/v1/instances/{instanceId}/forwardings` 按 `claimId` 查找转发记录，
 可见 FIP 的 `CREATING`、`READY`、`FAILED`、`DELETING`、`DELETE_FAILED`、`DELETED` 及资源和失败信息。
-顶层 `forwardings` 选取 `resources` 非空的转发，由 `InstanceForwardingView` 将状态中的标识、内部端口、类型与资源字段组装为平铺响应。
 内部服务通过 `GET /iapi/v1/instances/{instanceId}/qos/history?userId={userId}` 和 `GET /iapi/v1/instances/{instanceId}/qos/current?userId={userId}` 查询 QoS 操作记录。
 实例 Actor 保存当前转发状态，用于恢复尚未完成的操作；
 已删除转发的完整历史通过 `port_forwarding` 查询。
@@ -1092,7 +1039,7 @@ Actor 内部更新阶段使用 `UPDATING`、`READY`、`FAILED`，数据库中的
 `pendingQos` 保存进行中的意图及完成后尚未确认的结果，包括成功和失败。service 提交数据库事务后发送
 `AcknowledgeInstanceQos(operationId, version)`，Actor 持久化 `InstanceQosAcknowledged` 后才清空匹配的结果；重复或过时确认不会清除新结果。
 `inProgressQos()` 只选择 `UPDATING`，供请求、回调和恢复使用；`pendingQos` 非空时始终阻止新的更新、删除、重启、重建等管理操作，避免结果落库前被覆盖。
-这些内部字段不映射到对外的 `InstanceView`；远端部分失败仍不会自动回滚，实例查询仍返回最后确认的端口资源和速率。
+远端部分失败时，已完成的操作不会自动回滚。实例查询返回最后确认的端口资源和速率。
 
 ### QoS 历史、当前记录和定时过期重置
 
@@ -1106,7 +1053,8 @@ service 先读取 Actor 状态并处理上一次未确认结果，再登记待�
 | `instance_current_qos` | 每个实例最后成功生效的 QoS，保存 `operation_id`、`expires_at`、阶段、`switched_at`、`replaced_qos_id` 和日志版本；具体端口参数关联历史表读取 |
 | `instance_view` 的 QoS 字段 | service 保存最后确认的父子端口 policy、规则和速率，使用独立 `qos_version` 防止旧结果覆盖新资源；实例整体 `workflow_version` 仍由实例投影维护 |
 
-两个内部查询接口先通过实例 Actor 核对归属，再按实例 ID 读取数据表，成功时返回 HTTP `200`。
+两个内部查询接口先通过 `instance_view` 核对 `userId` 和实例 ID，再按实例 ID 读取 QoS 表。
+若该用户的实例记录尚未投影或不存在，返回业务 `code = 404`。归属校验通过后，查询成功返回 HTTP `200`。
 
 | 接口 | 数据来源 | `result` |
 | --- | --- | --- |
@@ -1129,7 +1077,7 @@ OpenStack 返回成功后，Actor 持久化结果的 `completedAt` 和被替换�
 service 在同一事务中将新记录改为 `READY`、使用结果完成时间保存 `switchedAt`，仅取消 `replacedQosId` 对应的旧记录，再切换当前记录并更新实例 QoS 字段。
 旧记录的 `cancelledAt` 与新记录的 `switchedAt` 使用同一个结果时间；对账重试不会重新读取当前时间，后续重置也不会覆盖原切换字段。
 旧记录即使已到截止时间、但尚未完成重置，也在替换成功时标记为 `CANCELLED`。
-当前表只出现 `READY`、`EXPIRING`、`EXPIRY_FAILED`，直到替换成功、过期重置成功或实例清理才切换/移除；已确认资源仍通过实例查询的 `network` 查看。
+当前表只出现 `READY`、`EXPIRING`、`EXPIRY_FAILED`，直到替换成功、过期重置成功或实例清理才切换/移除。实例详情的 `osParentQosPolicyId`、`parentMaxKbps` 等字段展示已确认的端口资源和速率。
 历史记录的 `createdAt` 是 service 登记请求的时间，当前记录的 `createdAt` 是本次切换时间。后续退款可按切换字段确定替换关系和时间，本次不接入退款流程。
 普通更新和显式失败重试生成新的 `operationId`；同一已登记请求的恢复重发沿用原 ID，定时重置沿用到期记录 ID。空请求和入库前校验失败不产生记录，已登记请求的结果写回原记录。
 `EXPIRED` 只表示重置已成功完成，时间到达本身不会写入该状态。
@@ -1183,14 +1131,15 @@ QoS 表由 service 直接维护，不通过重放实例投影重建；Actor 事�
 | 接口 | 请求 | 成功响应 |
 | --- | --- | --- |
 | `POST /iapi/v1/users/{userId}/cleanup` | 无请求体 | 清理意图持久化后返回 HTTP `202` 和当前清理状态 |
-| `GET /iapi/v1/users/{userId}/cleanup` | 无请求体 | HTTP `200`，查询 Actor 中已持久化的清理阶段、当前资源、剩余资源数量和失败信息 |
+| `GET /iapi/v1/users/{userId}/cleanup` | 无请求体 | HTTP `200`，从用户资源读模型查询清理阶段、当前资源、剩余数量和失败信息 |
 
 以上为内部管理接口，`userId` 通过路径指定，使用应用用户 ID，不是 OpenStack Project ID。
 `local` 环境可匿名调用，其他环境由调用服务使用 `client_credentials` 获取的 access token 通过[接口认证](running.md#接口认证)。
 
 成功响应的 `result` 包含 `userId`、`phase`、`currentResourceId`、`remainingNetworks`、
 `remainingShares`、`remainingProjects` 和 `failureMessage`。
-尚未发起清理时返回 `IDLE`。任一项目、Share 或网络仍处于 `CREATING` 时，POST 拒绝受理，
+清理进度表中没有该用户的记录时，GET 返回 `IDLE`，仍会统计该用户已有的资源。POST 受理后，GET 在投影消费相应事件后显示新进度。
+任一项目、Share 或网络仍处于 `CREATING` 时，POST 拒绝受理，
 不记录清理意图；资源均为 `READY` 或 `FAILED` 时才允许开始。清理进行中及清理 `FAILED` 时，
 `CreateProject`、`CreateShare`、`CreateNetwork` 均被拒绝，直到清理完成后才恢复创建。
 拒绝沿用全局业务错误包装，以 HTTP `200` 返回业务 `code = 409`。
@@ -1223,7 +1172,7 @@ ask 和底层 HTTP 的通信超时不代表清理已撤销，调用方应通过 
 
 ## 用户资源读模型
 
-`UserProjection` 同时处理项目、Share 和网络事件。用户从事件持久化 ID `User|<userId>`
+`UserProjection` 同时处理清理、项目、Share 和网络事件。用户从事件持久化 ID `User|<userId>`
 解析；Share 按 `(user_id, share_id)` 唯一保存，网络和路由仍按 `(user_id, region_id)` 唯一保存。
 `user_region_share.share_kind` 保存 `SYSTEM` 或 `USER`，`share_type` 继续保存 Manila 类型。
 UserActor 串行处理同一用户的创建命令，保证每个区域的两种 Share 各自最多创建一个。
@@ -1231,6 +1180,7 @@ UserActor 串行处理同一用户的创建命令，保证每个区域的两种 
 
 | 表 | 事件 | 保存内容 |
 | --- | --- | --- |
+| `user_resource_cleanup` | `UserCleanupStateChanged` | 清理阶段、失败资源 ID、失败原因和用户事件序号 |
 | `user_cluster_project` | `ProjectStateChanged` | 项目名称、OpenStack 项目 ID、状态和失败原因 |
 | `user_region_share` | `ShareStateChanged` | Share 应用类型、规格、名称、描述、访问用户名、Manila ID、导出路径、授权规则 ID、access key、状态和失败原因 |
 | `user_region_network` | `NetworkStateChanged` | 请求的网段、DNS、网关，以及项目、LOCAL 网络、用户网络和子网 ID、状态和失败原因 |
@@ -1261,7 +1211,9 @@ router 表中的 `phase` 表示整个用户网络流程，不表示 Neutron 路�
 每条 DELETE 均要求 `resource_version` 小于删除事件的日志序号，避免旧删除事件移除更新的记录。
 同一 User 的日志按序消费；网络、路由的删除与投影 offset 在同一 JDBC 事务提交，
 Share、项目同样沿用当前 exactly-once 投影事务。
-清理阶段保存在 Actor 中，API 直接查询 Actor；资源投影会在消费到删除事件后移除对应记录。
+清理进度 GET 在同一数据库快照中读取清理阶段，并分别统计网络、Share 和项目表中该用户的行数。
+运行中的 `currentResourceId` 按 Actor 的字符串排序取当前阶段最小的资源 ID，失败时取事件记录的资源 ID。
+删除确认事件会移除资源行，重试事件会清空上一轮失败信息。完成后重新创建的资源也计入剩余数量。
 
 项目和三个区域资源表均使用事件日志序号 `resource_version` 防止旧事件或重复事件覆盖最新状态。
 Project、网络和 Share 的创建、就绪、失败事件通过 upsert 写入资源状态；即使就绪或失败事件先于创建事件
@@ -1274,7 +1226,8 @@ Project、网络和 Share 的创建、就绪、失败事件通过 upsert 写入�
 执行 `sql/read-model.sql` 初始化读模型表。`user-resources` 投影消费 User 事件更新读模型，
 查询结果在投影追上事件日志后完整可见。
 对于含有旧生成列 `system_region_id` 的 `user_region_share` 表，先停止所有旧版用户资源投影，再执行
-`sql/migrations/drop-share-system-region-id.sql` 移除旧唯一索引和生成列，然后启动新版投影。已有 Share 行及投影偏移量均保留。
+`sql/migrations/drop-share-system-region-id.sql` 移除旧唯一索引和生成列。该脚本保留已有 Share 行及投影偏移量。
+
 已有 `instance_view` 表需执行 `sql/migrations/add-instance-subport-floating-ip.sql` 增加子端口浮动 IP 字段。
 QoS 资源记录对应 `os_parent_qos_policy_id`、`os_parent_qos_ingress_rule_id`、`os_parent_qos_egress_rule_id`
 及同名 `os_sub_qos_*` 字段；已有表先使用 `sql/migrations/add-instance-port-qos.sql` 增加这六个字段，
@@ -1395,7 +1348,7 @@ QoS 更新与过期重置的请求、完成、失败和确认事件只推进实�
 `sql/migrations/remove-instance-user-forwardings.sql`、`sql/migrations/remove-instance-qos-update.sql` 删除旧列；新库不再创建这两列。
 QoS 删列迁移保留已有速率、独立 QoS 表、事件日志和投影偏移量，无需重建实例读模型。
 缺少 hostname 列时先执行 `sql/migrations/add-instance-hostname.sql`；脚本只加列，不回填历史名称，已消费的宿主机事件不会自动重新投影。
-已有库若缺少 `instance_view.image_id`，先执行 `sql/migrations/add-instance-image-catalog.sql` 增加镜像字段。迁移和旧事件重放均按区域和 OpenStack 镜像 ID 匹配当前目录，仅在匹配唯一时回填镜像信息。旧 Actor 查询读取同一实例、同一 OpenStack 镜像的回填结果，无匹配或多匹配时三个新字段为空。
+已有库若缺少镜像目录字段，需按 `sql/read-model.sql` 补齐 `instance_view` 表结构。实例列表和详情均读取该表中的 `image_category_id`、`image_id`、`image_name`。历史记录中尚未回填的字段返回 `null`。
 部署前执行 `sql/migrations/rename-image-category-id.sql`，将 `image` 和 `instance_view` 的 `category_id` 原地改名为 `image_category_id`。实例和租约的历史事件及快照仍可读取原有的 `categoryId`。
 已有库通过 `sql/migrations/add-instance-flavor-details.sql` 增加规格字段。迁移和旧创建事件重放均按实例区域和 `os_flavor_id` 匹配当前目录，只有唯一匹配时才回填本地规格 ID 和硬件名称。
 缺少 SSH/Jupyter 连接字段时先执行 `sql/migrations/add-instance-connection-fields.sql`；脚本只加列，历史记录的账号凭据和 IP 为 `null`、端口为 `0`。

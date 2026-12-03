@@ -1,4 +1,5 @@
-# 本文件用于 local profile；X-TEST-USERID 指定当前用户。其他环境使用 Authorization: Bearer <JWT>。
+# local 环境通过 X-TEST-USERID 指定用户接口的当前用户。其他环境使用用户的 Bearer token。
+# 内部接口通过查询参数 userId 指定所有者。local 可匿名调用，其他环境添加 Authorization: Bearer {{iapiAccessToken}}。
 # 用户 Share API。首次创建会申请真实的 Manila Share，业务类型固定为 USER，协议为 CEPHFS。
 # regionId 是本地已启用区域的业务 ID；shareType 是该区域可用的 Manila 后端类型名称或 ID。
 # 同一用户在每个区域最多各有一份 USER 和 SYSTEM Share，后者由实例依赖流程创建。
@@ -6,16 +7,18 @@
 # 同一区域重复提交相同规格会复用原 shareId，已有 Share 的规格不同时返回业务 code=409。
 # 新建用户项目最多等待30秒，超时返回业务 code=504；Share 本身由 Actor 异步创建，不等待就绪。
 @baseUrl = http://localhost:8080
+@internalBaseUrl = http://localhost:9001
 @userId = test-user-002
 @regionId = Test-SH-01
 @shareId = {{createUserShare.response.body.$.result.shareId}}
+@internalShareId = {{createInternalUserShare.response.body.$.result.shareId}}
 @shareType = cephfs
 
 ### 创建用户 Share
 # @name createUserShare
 # HTTP 202 表示 Share 创建意图已持久化，返回包装为 {"code":200,"result":{...}}。
 # 已有 Share 处于 FAILED 时，重复提交相同规格会沿用原 shareId 重试。
-POST {{baseUrl}}/api/v1/me/shares
+POST {{baseUrl}}/api/v1/shares
 X-TEST-USERID: {{userId}}
 Content-Type: application/json
 Accept: application/json
@@ -29,6 +32,23 @@ Accept: application/json
 ### 查询创建进度
 # phase 为 CREATING、READY 或 FAILED；就绪后包含 osShareId 和 exportLocationPath，不返回 accessKey。
 # shareId 为应用中的逻辑 ID，不是 Manila Share ID。查询不存在的 ID 返回业务 code=404。
-GET {{baseUrl}}/api/v1/me/shares/{{shareId}}
+# 查询读取当前用户的异步投影。刚创建时可能暂时返回业务 code=404，可稍后重试。其他用户的 shareId 也返回 code=404。
+GET {{baseUrl}}/api/v1/shares/{{shareId}}
 X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 内部服务为指定用户创建 Share
+# @name createInternalUserShare
+POST {{internalBaseUrl}}/iapi/v1/shares?userId={{userId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "regionId": "{{regionId}}",
+  "size": 10,
+  "shareType": "{{shareType}}"
+}
+
+### 内部服务查询上一步创建的 Share
+GET {{internalBaseUrl}}/iapi/v1/shares/{{internalShareId}}?userId={{userId}}
 Accept: application/json

@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name = "用户共享存储", description = "创建并查询当前用户的共享存储。")
 @RestController
-@RequestMapping("/api/v1/me/shares")
+@RequestMapping("/api/v1/shares")
 @RequiredArgsConstructor
 public class ShareController {
     private final ShareService shareService;
@@ -38,9 +38,9 @@ public class ShareController {
 
     @Operation(
         summary = "查询共享存储详情",
-        description = "查询当前用户共享存储的创建状态、容量和挂载路径。")
+        description = "查询当前用户共享存储的创建状态、容量和挂载路径。状态随事件投影异步更新。")
     @GetMapping("/{shareId}")
-    public CompletionStage<ShareView> get(
+    public ShareView get(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("shareId") String shareId) {
         return shareService.get(userId, shareId);

@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.actor.user.projection.mybatis;
 
+import cn.veryai.arcreactor.actor.user.model.UserCleanupState;
 import cn.veryai.arcreactor.actor.user.model.UserNetworkState;
 import cn.veryai.arcreactor.actor.user.model.UserProjectState;
 import cn.veryai.arcreactor.actor.user.model.UserShareState;
@@ -9,6 +10,11 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface UserProjectionMapper {
+  int upsertCleanup(
+      @Param("userId") String userId,
+      @Param("cleanup") UserCleanupState cleanup,
+      @Param("version") long version);
+
   int upsertProject(
       @Param("userId") String userId,
       @Param("project") UserProjectState project,

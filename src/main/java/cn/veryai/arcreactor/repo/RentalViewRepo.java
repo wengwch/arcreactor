@@ -2,7 +2,7 @@ package cn.veryai.arcreactor.repo;
 
 import cn.veryai.arcreactor.entity.LeaseDueEntry;
 import cn.veryai.arcreactor.entity.LeaseViewEntity;
-import cn.veryai.arcreactor.entity.OrderPeriodEntry;
+import cn.veryai.arcreactor.entity.OrderViewEntity;
 import cn.veryai.arcreactor.mapper.RentalViewMapper;
 import java.time.Instant;
 import java.util.List;
@@ -23,7 +23,11 @@ public class RentalViewRepo {
         return mapper.findLeasesByUser(userId);
     }
 
-    public OrderPeriodEntry findOrderPeriod(String userId, String orderId) {
-        return mapper.findOrderPeriod(userId, orderId);
+    public LeaseViewEntity findLeaseByUserAndId(String userId, String leaseId) {
+        return mapper.findLeaseByUserAndId(userId, leaseId);
+    }
+
+    public OrderViewEntity findOrderByUserAndId(String userId, String orderId) {
+        return mapper.findOrderByUserAndId(userId, orderId);
     }
 }

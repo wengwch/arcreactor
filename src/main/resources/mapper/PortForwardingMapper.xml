@@ -33,7 +33,7 @@
                os_tcp_forwarding_id, os_udp_forwarding_id, phase, failure_message,
                resource_version, created_at, updated_at, deleted_at
         FROM port_forwarding
-        WHERE instance_id = #{instanceId}
+        WHERE instance_id = CAST(#{instanceId} AS BINARY)
         ORDER BY created_at DESC, floating_ip_id ASC, claim_id ASC
     </select>
 </mapper>
