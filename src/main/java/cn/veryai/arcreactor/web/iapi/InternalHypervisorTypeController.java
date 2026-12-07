@@ -6,6 +6,7 @@ import cn.veryai.arcreactor.web.params.SaveHypervisorTypeParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -40,7 +41,11 @@ public class InternalHypervisorTypeController {
         description = "查询宿主机类型列表，按配置的排序值、名称和 ID 排序。")
     @GetMapping
     public List<HypervisorTypeEntity> list() {
-        return service.list();
+        return service.list().stream()
+                .sorted(Comparator.comparingInt(HypervisorTypeEntity::getOrderIdx)
+                        .thenComparing(HypervisorTypeEntity::getName)
+                        .thenComparing(HypervisorTypeEntity::getId))
+                .toList();
     }
 
     @Operation(

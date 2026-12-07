@@ -34,23 +34,21 @@ VALUES ('demo-gpu-t4', 'NVIDIA T4 16 GB', 'NVIDIA', NULL, 'T4', NULL,
         16, 'REPLACE_WITH_NOVA_T4_ALIAS')
 ON DUPLICATE KEY UPDATE id = gpu_type.id;
 
-INSERT INTO hypervisor_type (id, name, description, vcpu_spec, gpu_spec, cpu_type, ram_type, disk_type,
-                             gpu_type, gpu_total, numa_node_cnt, socket_cnt, vcpu_unit, ram_unit, disk_unit,
+INSERT INTO hypervisor_type (id, name, description, cpu_type_id, ram_type_id, disk_type_id,
+                             gpu_type_id, vcpu_unit, ram_unit, disk_unit,
                              enabled, privately,
                              original_hourly_pay_price, original_daily_pay_price,
                              original_weekly_pay_price, original_monthly_pay_price,
                              discount_hourly_pay_price, discount_daily_pay_price,
                              discount_weekly_pay_price, discount_monthly_pay_price)
 VALUES ('demo-hv-general', 'General purpose host', 'Example CPU-only host specification.',
-        '2 sockets x 32 cores', NULL,
-        'demo-cpu-32c', 'demo-ram-ddr4-32g', 'demo-disk-ssd', NULL, 0,
-        2, 2, 4, 16, 100, TRUE, FALSE,
+        'demo-cpu-32c', 'demo-ram-ddr4-32g', 'demo-disk-ssd', NULL,
+        4, 16, 100, TRUE, FALSE,
         1.000000, 24.000000, 168.000000, 720.000000,
         0.800000, 19.200000, 134.400000, 576.000000),
-       ('demo-hv-t4', 'T4 GPU host', 'Example host with four T4 GPUs.',
-        '2 sockets x 64 cores', '4 x NVIDIA T4 16 GB',
-        'demo-cpu-64c', 'demo-ram-ddr4-64g', 'demo-disk-nvme', 'demo-gpu-t4', 4,
-        2, 2, 8, 32, 100, TRUE, FALSE,
+       ('demo-hv-t4', 'T4 GPU host', 'Example T4 GPU host specification.',
+        'demo-cpu-64c', 'demo-ram-ddr4-64g', 'demo-disk-nvme', 'demo-gpu-t4',
+        8, 32, 100, TRUE, FALSE,
         4.000000, 96.000000, 672.000000, 2880.000000,
         3.200000, 76.800000, 537.600000, 2304.000000)
 ON DUPLICATE KEY UPDATE id = hypervisor_type.id;
@@ -91,18 +89,18 @@ ON DUPLICATE KEY UPDATE id = image.id;
 -- flavor.ram follows FlavorService's stored GB value (Nova RAM / 1024).
 -- vram is total GPU memory in GB: gpu_type.vram multiplied by gpus.
 INSERT INTO flavor (id, name, description, vcpus, ram, disk, gpus, vram,
-                    hypervisor_type, cpu_type, ram_type, disk_type, gpu_type,
+                    numa_node_cnt, socket_cnt, hypervisor_type, cpu_type_id, ram_type_id, disk_type_id, gpu_type_id,
                     region_id, enabled, os_flavor_id)
 VALUES ('demo-flavor-small', 'demo.c4.r16', 'Example general purpose flavor.',
-        4, 16, 100, 0, 0, 'demo-hv-general', 'demo-cpu-32c',
+        4, 16, 100, 0, 0, 2, 2, 'demo-hv-general', 'demo-cpu-32c',
         'demo-ram-ddr4-32g', 'demo-disk-ssd', NULL,
         'demo-region', FALSE, 'REPLACE_WITH_SMALL_NOVA_FLAVOR_ID'),
        ('demo-flavor-medium', 'demo.c8.r32', 'Example larger general purpose flavor.',
-        8, 32, 200, 0, 0, 'demo-hv-general', 'demo-cpu-32c',
+        8, 32, 200, 0, 0, 2, 2, 'demo-hv-general', 'demo-cpu-32c',
         'demo-ram-ddr4-32g', 'demo-disk-ssd', NULL,
         'demo-region', FALSE, 'REPLACE_WITH_MEDIUM_NOVA_FLAVOR_ID'),
        ('demo-flavor-t4', 'demo.t4.c8.r32', 'Example single-GPU flavor.',
-        8, 32, 100, 1, 16, 'demo-hv-t4', 'demo-cpu-64c',
+        8, 32, 100, 1, 16, 2, 2, 'demo-hv-t4', 'demo-cpu-64c',
         'demo-ram-ddr4-64g', 'demo-disk-nvme', 'demo-gpu-t4',
         'demo-region', FALSE, 'REPLACE_WITH_T4_NOVA_FLAVOR_ID')
 ON DUPLICATE KEY UPDATE id = flavor.id;

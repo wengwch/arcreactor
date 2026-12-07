@@ -31,6 +31,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 public class SecurityConfig {
 
   private static final Map<String, Set<HttpMethod>> PUBLIC_METHODS_BY_PATH = Map.of(
+      "/api/v1/gpu-types", Set.of(HttpMethod.GET, HttpMethod.HEAD),
       "/api/v1/hypervisor-types", Set.of(HttpMethod.GET, HttpMethod.HEAD),
       "/api/v1/hypervisor-types/{id}", Set.of(HttpMethod.GET, HttpMethod.HEAD),
       "/api/v1/regions", Set.of(HttpMethod.GET, HttpMethod.HEAD),

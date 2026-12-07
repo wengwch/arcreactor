@@ -3,7 +3,6 @@ package cn.veryai.arcreactor.service;
 import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.entity.FlavorEntity;
 import cn.veryai.arcreactor.entity.GpuTypeEntity;
-import cn.veryai.arcreactor.entity.HypervisorTypeEntity;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.repo.FlavorRepo;
@@ -60,22 +59,20 @@ public class FlavorService {
     if (regionRepo.findById(param.getRegionId()) == null) {
       throw new BaseException(ErrorCode.REGION_NOT_FOUND);
     }
-    HypervisorTypeEntity hypervisorTypeEntity =
-        hypervisorTypeRepo.findById(param.getHypervisorType());
-    if (hypervisorTypeEntity == null) {
+    if (hypervisorTypeRepo.findById(param.getHypervisorType()) == null) {
       throw new BaseException(ErrorCode.HYPERVISOR_TYPE_NOT_FOUND);
     }
-    if (cpuTypeRepo.findById(param.getCpuType()) == null) {
+    if (cpuTypeRepo.findById(param.getCpuTypeId()) == null) {
       throw new BaseException(ErrorCode.CPU_TYPE_NOT_FOUND);
     }
-    if (ramTypeRepo.findById(param.getRamType()) == null) {
+    if (ramTypeRepo.findById(param.getRamTypeId()) == null) {
       throw new BaseException(ErrorCode.RAM_TYPE_NOT_FOUND);
     }
-    if (diskTypeRepo.findById(param.getDiskType()) == null) {
+    if (diskTypeRepo.findById(param.getDiskTypeId()) == null) {
       throw new BaseException(ErrorCode.DISK_TYPE_NOT_FOUND);
     }
-    if (StringUtils.isNotBlank(param.getGpuType())
-        && gpuTypeRepo.findById(param.getGpuType()) == null) {
+    if (StringUtils.isNotBlank(param.getGpuTypeId())
+        && gpuTypeRepo.findById(param.getGpuTypeId()) == null) {
       throw new BaseException(ErrorCode.GPU_TYPE_NOT_FOUND);
     }
 
@@ -97,21 +94,23 @@ public class FlavorService {
     flavorEntity.setName(flavor.getName());
     flavorEntity.setDescription(param.getDescription());
     flavorEntity.setVcpus(flavor.getVcpus());
+    flavorEntity.setNumaNodeCnt(param.getNumaNodeCnt());
+    flavorEntity.setSocketCnt(param.getSocketCnt());
     // Nova reports RAM in MB; application memory uses GB (1024 MB).
     flavorEntity.setRam(flavor.getRam() / 1024);
     flavorEntity.setDisk(flavor.getDisk());
 
     flavorEntity.setHypervisorType(param.getHypervisorType());
-    flavorEntity.setCpuType(param.getCpuType());
-    flavorEntity.setRamType(param.getRamType());
-    flavorEntity.setDiskType(param.getDiskType());
+    flavorEntity.setCpuTypeId(param.getCpuTypeId());
+    flavorEntity.setRamTypeId(param.getRamTypeId());
+    flavorEntity.setDiskTypeId(param.getDiskTypeId());
     flavorEntity.setRegionId(param.getRegionId());
     flavorEntity.setEnabled(param.isEnabled());
 
-    if (StringUtils.isNotBlank(param.getGpuType())) {
-      flavorEntity.setGpuType(param.getGpuType());
+    if (StringUtils.isNotBlank(param.getGpuTypeId())) {
+      flavorEntity.setGpuTypeId(param.getGpuTypeId());
       flavorEntity.setGpus(param.getGpus());
-      GpuTypeEntity gpuType = gpuTypeRepo.findById(param.getGpuType());
+      GpuTypeEntity gpuType = gpuTypeRepo.findById(param.getGpuTypeId());
       flavorEntity.setVram(gpuType.getVram() * flavorEntity.getGpus());
       Map<String, String> metadata = new HashMap<>();
       metadata.put(
@@ -120,8 +119,8 @@ public class FlavorService {
       metadata.put("hw:cpu_policy", "dedicated");
       metadata.put("hw:mem_page_size", "1GB");
       metadata.put("hw:cpu_thread_policy", "prefer");
-      metadata.put("hw:numa_nodes", String.valueOf(hypervisorTypeEntity.getNumaNodeCnt()));
-      metadata.put("hw:cpu_sockets", String.valueOf(hypervisorTypeEntity.getSocketCnt()));
+      metadata.put("hw:numa_nodes", String.valueOf(flavorEntity.getNumaNodeCnt()));
+      metadata.put("hw:cpu_sockets", String.valueOf(flavorEntity.getSocketCnt()));
       openStackClient.updateFlavorMetaData(
           flavorEntity.getRegionId(), flavorEntity.getOsFlavorId(), metadata);
     }

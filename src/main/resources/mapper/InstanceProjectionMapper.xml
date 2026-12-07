@@ -120,8 +120,8 @@
         UPDATE instance_view AS v
         JOIN flavor AS f ON f.region_id = v.region_id AND f.os_flavor_id = v.os_flavor_id
         LEFT JOIN flavor AS other ON other.region_id = f.region_id AND other.os_flavor_id = f.os_flavor_id AND other.id != f.id
-        LEFT JOIN cpu_type AS cpu ON cpu.id = f.cpu_type
-        LEFT JOIN gpu_type AS gpu ON gpu.id = f.gpu_type AND COALESCE(v.gpu_count, f.gpus) > 0
+        LEFT JOIN cpu_type AS cpu ON cpu.id = f.cpu_type_id
+        LEFT JOIN gpu_type AS gpu ON gpu.id = f.gpu_type_id AND COALESCE(v.gpu_count, f.gpus) > 0
         SET v.flavor_id = f.id, v.cpu_name = cpu.name, v.gpu_name = gpu.name
         WHERE v.instance_id = #{instanceId} AND v.workflow_version = #{version}
           AND v.flavor_id IS NULL AND other.id IS NULL

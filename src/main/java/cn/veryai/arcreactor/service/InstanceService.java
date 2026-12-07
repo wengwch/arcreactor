@@ -120,8 +120,8 @@ public class InstanceService {
         validateImageCategoryAccess(category, hypervisorType.getId(), userId);
         validateResources(region, flavor, hypervisorType);
 
-        GpuTypeEntity gpuType = flavor.getGpus() > 0 && StringUtils.isNotBlank(flavor.getGpuType())
-                ? gpuTypeRepo.findById(flavor.getGpuType()) : null;
+        GpuTypeEntity gpuType = flavor.getGpus() > 0 && StringUtils.isNotBlank(flavor.getGpuTypeId())
+                ? gpuTypeRepo.findById(flavor.getGpuTypeId()) : null;
         String gpuDriverId = gpuType == null ? null : gpuType.getGpuDriverId();
         ImageEntity image = selectImage(category.getId(), region.getId(), gpuDriverId);
 
@@ -287,8 +287,8 @@ public class InstanceService {
     }
 
     private InstanceFlavor catalogFlavor(FlavorEntity flavor, GpuTypeEntity gpuType) {
-        CpuTypeEntity cpu = StringUtils.isNotBlank(flavor.getCpuType())
-                ? cpuTypeRepo.findById(flavor.getCpuType()) : null;
+        CpuTypeEntity cpu = StringUtils.isNotBlank(flavor.getCpuTypeId())
+                ? cpuTypeRepo.findById(flavor.getCpuTypeId()) : null;
         return new InstanceFlavor(flavor.getId(), cpu == null ? null : cpu.getName(),
                 gpuType == null ? null : gpuType.getName());
     }

@@ -10,6 +10,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -23,6 +24,11 @@ public class CpuTypeService {
 
     public List<CpuTypeEntity> list() {
         return repo.findAll();
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public CpuTypeEntity findById(String id) {
+        return repo.findCachedById(id);
     }
 
     public CpuTypeEntity get(String id) {

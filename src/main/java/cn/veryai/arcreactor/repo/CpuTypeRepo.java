@@ -2,23 +2,26 @@ package cn.veryai.arcreactor.repo;
 
 import cn.veryai.arcreactor.entity.CpuTypeEntity;
 import cn.veryai.arcreactor.mapper.CpuTypeMapper;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
-
-/** Data access boundary for CpuType; cache reads and invalidate writes here when caching is introduced. */
 @Repository
 @RequiredArgsConstructor
 public class CpuTypeRepo {
     private final CpuTypeMapper mapper;
+    private final HardwareTypeCache<CpuTypeEntity> displayCache = new HardwareTypeCache<>();
 
     public int insert(CpuTypeEntity entity) {
-        return mapper.insert(entity);
+        return displayCache.invalidateAfterWrite(mapper.insert(entity));
     }
 
     public CpuTypeEntity findById(String id) {
         return mapper.findById(id);
+    }
+
+    public CpuTypeEntity findCachedById(String id) {
+        return displayCache.get(id, mapper::findById);
     }
 
     public List<CpuTypeEntity> findAll() {
@@ -26,10 +29,10 @@ public class CpuTypeRepo {
     }
 
     public int update(CpuTypeEntity entity) {
-        return mapper.update(entity);
+        return displayCache.invalidateAfterWrite(mapper.update(entity));
     }
 
     public int deleteById(String id) {
-        return mapper.deleteById(id);
+        return displayCache.invalidateAfterWrite(mapper.deleteById(id));
     }
 }

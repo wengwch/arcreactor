@@ -14,17 +14,10 @@ public class HypervisorTypeEntity {
     private String description;
     private int orderIdx;
 
-    private String vcpuSpec;
-    private String gpuSpec;
-
-    private String cpuType;
-    private String ramType;
-    private String diskType;
-    private String gpuType;
-    private int gpuTotal;
-
-    private int numaNodeCnt = 2;
-    private int socketCnt = 2;
+    private String cpuTypeId;
+    private String ramTypeId;
+    private String diskTypeId;
+    private String gpuTypeId;
 
     private int vcpuUnit;
     /** 内存分配单元，单位 GB。 */

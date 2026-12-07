@@ -95,13 +95,13 @@ public class LeaseService {
         if (param.trialVoucherId() == null) return null;
         var type = hypervisorTypeRepo.findById(spec.hypervisorType());
         var flavor = flavorRepo.findById(param.instance().getFlavorId());
-        if (spec.gpuCount() <= 0 || type == null || type.getGpuType() == null || type.getGpuType().isBlank()
-                || flavor == null || !Objects.equals(type.getGpuType(), flavor.getGpuType())) {
+        if (spec.gpuCount() <= 0 || type == null || type.getGpuTypeId() == null || type.getGpuTypeId().isBlank()
+                || flavor == null || !Objects.equals(type.getGpuTypeId(), flavor.getGpuTypeId())) {
             throw new BaseException(ErrorCode.TRIAL_VOUCHER_GPU_TYPE_MISMATCH);
         }
         trialVoucherService.validateForLease(spec.share().userId(), param.trialVoucherId(),
-                type.getGpuType(), param.hours());
-        return new TrialVoucherPayment(param.trialVoucherId(), type.getGpuType(), param.hours());
+                type.getGpuTypeId(), param.hours());
+        return new TrialVoucherPayment(param.trialVoucherId(), type.getGpuTypeId(), param.hours());
     }
 
     public LeaseView get(String userId, String leaseId) {

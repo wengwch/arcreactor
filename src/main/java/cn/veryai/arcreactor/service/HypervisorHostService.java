@@ -52,6 +52,10 @@ public class HypervisorHostService {
     return hypervisorHostRepo.findAll();
   }
 
+  public List<HypervisorHostEntity> listGpuAvailability() {
+    return hypervisorHostRepo.findAllGpuAvailability();
+  }
+
   public HypervisorHostEntity get(String id) {
     HypervisorHostEntity entity = hypervisorHostRepo.findById(id);
     if (entity == null) {

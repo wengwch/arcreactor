@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.web.params;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.*;
 import lombok.Data;
 
@@ -13,19 +14,17 @@ public class SaveHypervisorTypeParam {
     private String description;
     private int orderIdx;
     @Size(max = 255)
-    private String vcpuSpec;
+    @JsonAlias("cpuType")
+    private String cpuTypeId;
     @Size(max = 255)
-    private String gpuSpec;
+    @JsonAlias("ramType")
+    private String ramTypeId;
     @Size(max = 255)
-    private String cpuType;
+    @JsonAlias("diskType")
+    private String diskTypeId;
     @Size(max = 255)
-    private String ramType;
-    @Size(max = 255)
-    private String diskType;
-    @Size(max = 255)
-    private String gpuType;
-    @PositiveOrZero
-    private int gpuTotal;
+    @JsonAlias("gpuType")
+    private String gpuTypeId;
     @PositiveOrZero
     private int vcpuUnit;
     /** 内存分配单元，单位 GB。 */

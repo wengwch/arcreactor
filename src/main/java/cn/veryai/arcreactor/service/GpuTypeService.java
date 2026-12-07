@@ -11,6 +11,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -25,6 +26,11 @@ public class GpuTypeService {
 
     public List<GpuTypeEntity> list() {
         return repo.findAll();
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public GpuTypeEntity findById(String id) {
+        return repo.findCachedById(id);
     }
 
     public GpuTypeEntity get(String id) {

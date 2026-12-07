@@ -31,7 +31,7 @@ Java 属性和接口 JSON 使用字符串集合，数据库在 `image_category.h
 已有数据库在执行 `sql/migrations/add-image-category-config.sql` 后，执行 `sql/migrations/store-image-category-sets-as-strings.sql`，
 将原宿主机类型关联和 JSON 用户白名单转换为字符串；新库直接使用当前建表 SQL。
 类型未获允许时返回 `11725`，用户未获允许时返回 `11726`。
-服务端按分类 ID 读取镜像，再筛选所选区域内已启用且配置了 OpenStack 镜像 ID 的镜像。GPU 实例按规格的 `gpuType` 查找驱动 ID，
+服务端按分类 ID 读取镜像，再筛选所选区域内已启用且配置了 OpenStack 镜像 ID 的镜像。GPU 实例按规格的 `gpuTypeId` 查找驱动 ID，
 优先选择 `gpuDriverId` 匹配的镜像，再回退到 `gpuDriverId` 为 `null` 的通用镜像。非 GPU 实例和未配置驱动的 GPU 实例只使用通用镜像。
 同优先级选创建时间最新的镜像。创建时间为空的镜像在同优先级内排最后，时间相同则按名称、ID 升序选择。
 此规则也适用于新租约创建实例。

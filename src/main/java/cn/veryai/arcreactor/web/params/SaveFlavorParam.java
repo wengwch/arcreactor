@@ -1,7 +1,9 @@
 package cn.veryai.arcreactor.web.params;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -14,6 +16,12 @@ public class SaveFlavorParam {
     private String description;
     @PositiveOrZero
     private int vcpus;
+    @NotNull
+    @Positive
+    private Integer numaNodeCnt;
+    @NotNull
+    @Positive
+    private Integer socketCnt;
     /** 内存容量，单位 GB。 */
     @PositiveOrZero
     private int ram;
@@ -25,13 +33,17 @@ public class SaveFlavorParam {
     @Size(max = 255)
     private String hypervisorType;
     @Size(max = 255)
-    private String cpuType;
+    @JsonAlias("cpuType")
+    private String cpuTypeId;
     @Size(max = 255)
-    private String ramType;
+    @JsonAlias("ramType")
+    private String ramTypeId;
     @Size(max = 255)
-    private String diskType;
+    @JsonAlias("diskType")
+    private String diskTypeId;
     @Size(max = 255)
-    private String gpuType;
+    @JsonAlias("gpuType")
+    private String gpuTypeId;
     @NotBlank
     @Size(max = 255)
     private String regionId;

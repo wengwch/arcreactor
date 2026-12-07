@@ -6,15 +6,10 @@
         <result column="name" property="name"/>
         <result column="description" property="description"/>
         <result column="order_idx" property="orderIdx"/>
-        <result column="vcpu_spec" property="vcpuSpec"/>
-        <result column="gpu_spec" property="gpuSpec"/>
-        <result column="cpu_type" property="cpuType"/>
-        <result column="ram_type" property="ramType"/>
-        <result column="disk_type" property="diskType"/>
-        <result column="gpu_type" property="gpuType"/>
-        <result column="gpu_total" property="gpuTotal"/>
-        <result column="numa_node_cnt" property="numaNodeCnt"/>
-        <result column="socket_cnt" property="socketCnt"/>
+        <result column="cpu_type_id" property="cpuTypeId"/>
+        <result column="ram_type_id" property="ramTypeId"/>
+        <result column="disk_type_id" property="diskTypeId"/>
+        <result column="gpu_type_id" property="gpuTypeId"/>
         <result column="vcpu_unit" property="vcpuUnit"/>
         <result column="ram_unit" property="ramUnit"/>
         <result column="disk_unit" property="diskUnit"/>
@@ -30,11 +25,11 @@
         <result column="discount_monthly_pay_price" property="discountMonthlyPayPrice"/>
     </resultMap>
 
-    <sql id="columns">id, name, description, order_idx, vcpu_spec, gpu_spec, cpu_type, ram_type, disk_type, gpu_type, gpu_total, numa_node_cnt, socket_cnt, vcpu_unit, ram_unit, disk_unit, enabled, privately, original_hourly_pay_price, original_daily_pay_price, original_weekly_pay_price, original_monthly_pay_price, discount_hourly_pay_price, discount_daily_pay_price, discount_weekly_pay_price, discount_monthly_pay_price</sql>
+    <sql id="columns">id, name, description, order_idx, cpu_type_id, ram_type_id, disk_type_id, gpu_type_id, vcpu_unit, ram_unit, disk_unit, enabled, privately, original_hourly_pay_price, original_daily_pay_price, original_weekly_pay_price, original_monthly_pay_price, discount_hourly_pay_price, discount_daily_pay_price, discount_weekly_pay_price, discount_monthly_pay_price</sql>
 
     <insert id="insert">
         INSERT INTO hypervisor_type (<include refid="columns"/>)
-        VALUES (#{id}, #{name}, #{description}, #{orderIdx}, #{vcpuSpec}, #{gpuSpec}, #{cpuType}, #{ramType}, #{diskType}, #{gpuType}, #{gpuTotal}, #{numaNodeCnt}, #{socketCnt}, #{vcpuUnit}, #{ramUnit}, #{diskUnit}, #{enabled}, #{privately}, #{originalHourlyPayPrice}, #{originalDailyPayPrice}, #{originalWeeklyPayPrice}, #{originalMonthlyPayPrice}, #{discountHourlyPayPrice}, #{discountDailyPayPrice}, #{discountWeeklyPayPrice}, #{discountMonthlyPayPrice})
+        VALUES (#{id}, #{name}, #{description}, #{orderIdx}, #{cpuTypeId}, #{ramTypeId}, #{diskTypeId}, #{gpuTypeId}, #{vcpuUnit}, #{ramUnit}, #{diskUnit}, #{enabled}, #{privately}, #{originalHourlyPayPrice}, #{originalDailyPayPrice}, #{originalWeeklyPayPrice}, #{originalMonthlyPayPrice}, #{discountHourlyPayPrice}, #{discountDailyPayPrice}, #{discountWeeklyPayPrice}, #{discountMonthlyPayPrice})
     </insert>
 
     <select id="findById" resultMap="entity">
@@ -42,7 +37,7 @@
     </select>
 
     <select id="findAll" resultMap="entity">
-        SELECT <include refid="columns"/> FROM hypervisor_type ORDER BY order_idx, name, id
+        SELECT <include refid="columns"/> FROM hypervisor_type
     </select>
 
     <update id="update">
@@ -50,15 +45,10 @@
             name = #{name},
             description = #{description},
             order_idx = #{orderIdx},
-            vcpu_spec = #{vcpuSpec},
-            gpu_spec = #{gpuSpec},
-            cpu_type = #{cpuType},
-            ram_type = #{ramType},
-            disk_type = #{diskType},
-            gpu_type = #{gpuType},
-            gpu_total = #{gpuTotal},
-            numa_node_cnt = #{numaNodeCnt},
-            socket_cnt = #{socketCnt},
+            cpu_type_id = #{cpuTypeId},
+            ram_type_id = #{ramTypeId},
+            disk_type_id = #{diskTypeId},
+            gpu_type_id = #{gpuTypeId},
             vcpu_unit = #{vcpuUnit},
             ram_unit = #{ramUnit},
             disk_unit = #{diskUnit},

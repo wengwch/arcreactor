@@ -39,6 +39,10 @@ public class HypervisorHostRepo {
         return mapper.findAll();
     }
 
+    public List<HypervisorHostEntity> findAllGpuAvailability() {
+        return mapper.findAllGpuAvailability();
+    }
+
     public List<HypervisorHostEntity> findCandidates(
             int vcpus, long memoryGb, long diskGb, int gpuCount,
             String regionId, String hypervisorType, String hostname, int limit) {

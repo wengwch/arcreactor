@@ -50,8 +50,8 @@ Accept: application/json
 GET {{baseUrl}}/iapi/v1/images?regionId={{regionId}}&imageCategoryId={{imageCategoryId}}
 Accept: application/json
 
-### 3. 匿名查询宿主机类型，确认规格引用的类型存在且 enabled=true
-# 列表按 orderIdx 升序排列，相同值再按名称和 ID 升序排列。
+### 3. 匿名查询宿主机类型，确认列表中包含规格引用的类型
+# 接口仅返回 enabled=true 的类型，按 orderIdx 升序排列。
 GET {{baseUrl}}/api/service-a/api/v1/hypervisor-types
 Accept: application/json
 

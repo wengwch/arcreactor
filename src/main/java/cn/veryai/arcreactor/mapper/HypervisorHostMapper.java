@@ -21,6 +21,8 @@ public interface HypervisorHostMapper {
 
     List<HypervisorHostEntity> findAll();
 
+    List<HypervisorHostEntity> findAllGpuAvailability();
+
     List<HypervisorHostEntity> findCandidates(
             @Param("vcpus") int vcpus,
             @Param("memoryGb") long memoryGb,

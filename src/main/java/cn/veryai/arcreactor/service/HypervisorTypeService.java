@@ -90,20 +90,20 @@ public class HypervisorTypeService {
     }
 
     private void validate(HypervisorTypeEntity entity) {
-        if (entity.getCpuType() != null
-                && cpuTypeRepo.findById(entity.getCpuType()) == null) {
+        if (entity.getCpuTypeId() != null
+                && cpuTypeRepo.findById(entity.getCpuTypeId()) == null) {
             throw new BaseException(ErrorCode.CPU_TYPE_NOT_FOUND);
         }
-        if (entity.getRamType() != null
-                && ramTypeRepo.findById(entity.getRamType()) == null) {
+        if (entity.getRamTypeId() != null
+                && ramTypeRepo.findById(entity.getRamTypeId()) == null) {
             throw new BaseException(ErrorCode.RAM_TYPE_NOT_FOUND);
         }
-        if (entity.getDiskType() != null
-                && diskTypeRepo.findById(entity.getDiskType()) == null) {
+        if (entity.getDiskTypeId() != null
+                && diskTypeRepo.findById(entity.getDiskTypeId()) == null) {
             throw new BaseException(ErrorCode.DISK_TYPE_NOT_FOUND);
         }
-        if (entity.getGpuType() != null
-                && gpuTypeRepo.findById(entity.getGpuType()) == null) {
+        if (entity.getGpuTypeId() != null
+                && gpuTypeRepo.findById(entity.getGpuTypeId()) == null) {
             throw new BaseException(ErrorCode.GPU_TYPE_NOT_FOUND);
         }
     }
