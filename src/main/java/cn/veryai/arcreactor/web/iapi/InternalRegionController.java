@@ -7,6 +7,7 @@ import cn.veryai.arcreactor.web.params.SaveRegionParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -39,10 +40,16 @@ public class InternalRegionController {
 
     @Operation(
         summary = "查询区域列表",
-        description = "查询已配置的区域列表，支持按所属集群筛选。")
+        description = "查询已配置的区域，支持按所属集群筛选。按 orderIdx 升序排列。")
     @GetMapping
     public List<RegionEntity> list(@RequestParam(value = "clusterId", required = false) String clusterId) {
-        return service.list(clusterId);
+        if (clusterId != null) {
+            service.requireCluster(clusterId);
+        }
+        return service.list().stream()
+                .filter(region -> clusterId == null || clusterId.equals(region.getClusterId()))
+                .sorted(Comparator.comparingInt(RegionEntity::getOrderIdx))
+                .toList();
     }
 
     @Operation(

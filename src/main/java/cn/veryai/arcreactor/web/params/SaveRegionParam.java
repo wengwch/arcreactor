@@ -11,6 +11,7 @@ public class SaveRegionParam {
     @Size(max = 255)
     private String name;
     private String desc;
+    private int orderIdx;
     @NotBlank
     @Size(max = 255)
     private String clusterId;

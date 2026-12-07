@@ -9,6 +9,7 @@ public class RegionEntity {
   private String id;
   private String name;
   private String desc;
+  private int orderIdx;
   private String clusterId;
   private boolean enabled;
 }

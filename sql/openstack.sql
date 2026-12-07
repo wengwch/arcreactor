@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS region (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   description TEXT,
+  order_idx INT NOT NULL DEFAULT 0,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   PRIMARY KEY (id),
   INDEX idx_region_cluster (cluster_id),

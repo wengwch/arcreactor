@@ -22,10 +22,8 @@ public class RegionService {
     private final RegionRepo repo;
     private final OpenstackClusterRepo clusterRepo;
 
-    public List<RegionEntity> list(String clusterId) {
-        if (clusterId == null) return repo.findAll();
-        requireCluster(clusterId);
-        return repo.findByClusterId(clusterId);
+    public List<RegionEntity> list() {
+        return repo.findAll();
     }
 
     public RegionEntity get(String id) {
@@ -75,7 +73,7 @@ public class RegionService {
         }
     }
 
-    private void requireCluster(String clusterId) {
+    public void requireCluster(String clusterId) {
         if (clusterRepo.findById(clusterId) == null) {
             throw new BaseException(ErrorCode.OPENSTACK_CLUSTER_NOT_FOUND);
         }
@@ -86,6 +84,7 @@ public class RegionService {
         entity.setId(id);
         entity.setName(param.getName());
         entity.setDesc(param.getDesc());
+        entity.setOrderIdx(param.getOrderIdx());
         entity.setClusterId(param.getClusterId());
         entity.setEnabled(param.getEnabled());
         return entity;

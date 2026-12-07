@@ -64,7 +64,7 @@ Pekko 1.7.0 会捕获该异常并输出告警，虚拟线程执行器仍会创�
 
 ## 接口认证
 
-`GET /api/v1/hypervisor-types` 和 `GET /api/v1/hypervisor-types/{id}` 在所有环境中均可匿名访问，也支持 `HEAD`。
+`GET /api/v1/regions`、`GET /api/v1/regions/{id}`、`GET /api/v1/hypervisor-types` 和 `GET /api/v1/hypervisor-types/{id}` 在所有环境中均可匿名访问，也支持 `HEAD`。
 其余 `/api/**` 接口要求认证。
 用户接口在需要当前用户时通过 `@CurrentSecurityContext(expression = "authentication.name")`
 取得应用用户 ID，再将其传给负责查询或变更的 Service。

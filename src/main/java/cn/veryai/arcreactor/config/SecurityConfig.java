@@ -32,7 +32,9 @@ public class SecurityConfig {
 
   private static final Map<String, Set<HttpMethod>> PUBLIC_METHODS_BY_PATH = Map.of(
       "/api/v1/hypervisor-types", Set.of(HttpMethod.GET, HttpMethod.HEAD),
-      "/api/v1/hypervisor-types/{id}", Set.of(HttpMethod.GET, HttpMethod.HEAD));
+      "/api/v1/hypervisor-types/{id}", Set.of(HttpMethod.GET, HttpMethod.HEAD),
+      "/api/v1/regions", Set.of(HttpMethod.GET, HttpMethod.HEAD),
+      "/api/v1/regions/{id}", Set.of(HttpMethod.GET, HttpMethod.HEAD));
   private static final RequestMatcher INTERNAL_API = pathPattern("/iapi/**");
   private static final RequestMatcher API_DOCUMENTATION = anyOf(
       pathPattern("/v3/api-docs/**"), pathPattern("/v3/api-docs.yaml"),
