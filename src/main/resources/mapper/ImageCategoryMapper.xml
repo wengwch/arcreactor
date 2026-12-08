@@ -28,12 +28,8 @@
         SELECT <include refid="columns"/> FROM image_category WHERE id = #{id}
     </select>
 
-    <select id="findByHypervisorTypeId" resultMap="entity">
-        SELECT <include refid="columns"/>
-        FROM image_category
-        WHERE hypervisor_types IS NULL OR hypervisor_types = ''
-            OR FIND_IN_SET(#{hypervisorTypeId}, hypervisor_types) > 0
-        ORDER BY name, id
+    <select id="findAll" resultMap="entity">
+        SELECT <include refid="columns"/> FROM image_category ORDER BY name, id
     </select>
 
     <select id="existsByHypervisorTypeId" resultType="boolean">

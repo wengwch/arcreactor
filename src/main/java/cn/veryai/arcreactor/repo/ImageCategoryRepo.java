@@ -21,8 +21,8 @@ public class ImageCategoryRepo {
         return mapper.findById(id);
     }
 
-    public List<ImageCategoryEntity> findByHypervisorTypeId(String hypervisorTypeId) {
-        return mapper.findByHypervisorTypeId(hypervisorTypeId);
+    public List<ImageCategoryEntity> findAll() {
+        return mapper.findAll();
     }
 
     public boolean existsByHypervisorTypeId(String hypervisorTypeId) {

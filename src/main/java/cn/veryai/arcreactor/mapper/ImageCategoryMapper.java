@@ -12,7 +12,7 @@ public interface ImageCategoryMapper {
 
     ImageCategoryEntity findById(@Param("id") String id);
 
-    List<ImageCategoryEntity> findByHypervisorTypeId(@Param("hypervisorTypeId") String hypervisorTypeId);
+    List<ImageCategoryEntity> findAll();
 
     boolean existsByHypervisorTypeId(@Param("hypervisorTypeId") String hypervisorTypeId);
 

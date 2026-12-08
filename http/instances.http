@@ -35,9 +35,9 @@ GET {{baseUrl}}/api/v1/flavors?regionId={{regionId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 2. 按规格的宿主机类型 ID 查询镜像分类，选择已启用的分类，将其 id 填入 imageCategoryId
-# hypervisorTypes 和 userWhitelist 非空时，分别要求所选类型和当前用户的 ID 在集合中。
-# defaultUser 为 SSH 用户，cloudInitTemplateSuffix 留空使用默认模板，填 kylin 使用麒麟模板。
+### 2. 查询所选宿主机类型和当前用户可用的已启用镜像分类，将所选分类的 id 填入 imageCategoryId
+# 服务端按认证用户 ID 筛选，返回 userWhitelist 为空或包含当前用户 ID 的匹配分类。
+# 列表中的每个分类和按 id 查询的分类详情都只包含 id、name、distro 和 version。
 GET {{baseUrl}}/api/v1/image-categories?hypervisorTypeId={{hypervisorType}}
 X-TEST-USERID: {{userId}}
 Accept: application/json

@@ -21,8 +21,9 @@
 
 上例中除 `description`、`hostname` 外其余字段必填，各字段最多 255 个字符。`flavorId`、`imageCategoryId`、
 `hypervisorType` 是本地数据库中的 ID。区域、镜像分类、规格和宿主机类型必须启用。
-查询镜像分类列表使用 `GET /api/v1/image-categories?hypervisorTypeId={id}`。取所选规格的 `hypervisorType` 作为参数，缺失或空白时返回 HTTP 400。
-列表包含允许该宿主机类型的分类，以及未限制宿主机类型的分类。分类详情通过 `GET /api/v1/image-categories/{id}` 查询。
+查询镜像分类列表使用 `GET /api/v1/image-categories?hypervisorTypeId={id}`。`hypervisorTypeId` 取自所选规格的 `hypervisorType`，缺失或空白时返回 HTTP 400。
+列表和详情仅返回已启用的镜像分类。列表按所选宿主机类型和当前认证用户（`authentication.name`）筛选，`hypervisorTypes` 和 `userWhitelist` 各自为空时表示该项不限制。
+分类详情通过 `GET /api/v1/image-categories/{id}` 查询。分类已停用或不存在时，详情接口返回业务错误码 `10801`。列表中的每个分类和分类详情都只包含 `id`、`name`、`distro` 和 `version`。
 具体镜像的查询和维护统一使用内部接口 `/iapi/v1/images`，列表支持按 `regionId` 和 `imageCategoryId` 筛选。
 内部接口使用 `POST /iapi/v1/image-categories` 新增分类，使用 `PUT` 或 `DELETE /iapi/v1/image-categories/{id}` 修改或删除分类。
 镜像分类的 `hypervisorTypes` 和 `userWhitelist` 分别限制宿主机类型 ID 和实例所有者的用户 ID。每个集合为空时，该项不限制。

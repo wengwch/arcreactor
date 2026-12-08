@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -43,17 +45,20 @@ public class GlobalErrorHandler {
     return RespWrapper.failed(t.getCode(), message);
   }
 
-  @ResponseStatus(code = HttpStatus.BAD_REQUEST)
   @ExceptionHandler(
       value = {
         MethodArgumentNotValidException.class,
+        HandlerMethodValidationException.class,
         MissingServletRequestParameterException.class,
         HttpMessageNotReadableException.class,
         BindException.class,
       })
   @ResponseBody
-  public RespWrapper<Object, KVRecord> handleMethodArgumentNotValidException(
+  public ResponseEntity<RespWrapper<Object, ?>> handleMethodArgumentNotValidException(
       HttpServletRequest req, Exception ex) {
+    if (ex instanceof HandlerMethodValidationException validation && validation.isForReturnValue()) {
+      return ResponseEntity.internalServerError().body(handleException(req, ex));
+    }
 
     log.info(
         "bad request, remote host: {}, request uri: {}, msg: {}",
@@ -62,6 +67,11 @@ public class GlobalErrorHandler {
         ex.getMessage());
     List<KVRecord> errors = new ArrayList<>();
     switch (ex) {
+      case HandlerMethodValidationException validation ->
+          errors = validation.getParameterValidationResults().stream()
+              .flatMap(result -> result.getResolvableErrors().stream()
+                  .map(error -> new KVRecord(result.getMethodParameter().getParameterName(), error.getDefaultMessage())))
+              .toList();
       case MethodArgumentNotValidException methodArgumentNotValidException ->
           errors =
               methodArgumentNotValidException.getBindingResult().getFieldErrors().stream()
@@ -78,10 +88,10 @@ public class GlobalErrorHandler {
                   .collect(Collectors.toList());
       default -> {}
     }
-    return RespWrapper.failed(
+    return ResponseEntity.badRequest().body(RespWrapper.failed(
         ErrorCode.BAD_REQUEST.getCode(),
         messageService.getMessage(ErrorCode.BAD_REQUEST.getCode()),
-        errors);
+        errors));
   }
 
   @ResponseStatus(code = HttpStatus.INTERNAL_SERVER_ERROR)

@@ -24,8 +24,8 @@ public class ImageCategoryService {
     private final ImageCategoryRepo repo;
     private final HypervisorTypeRepo hypervisorTypeRepo;
 
-    public List<ImageCategoryEntity> list(String hypervisorTypeId) {
-        return repo.findByHypervisorTypeId(hypervisorTypeId);
+    public List<ImageCategoryEntity> list() {
+        return repo.findAll();
     }
 
     public ImageCategoryEntity get(String id) {
