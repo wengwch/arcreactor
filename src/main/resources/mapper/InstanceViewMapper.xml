@@ -114,6 +114,21 @@
         SELECT <include refid="columns"/> <include refid="ownedInstance"/>
     </select>
 
+    <select id="findByUserAndIds" resultMap="entity">
+        SELECT <include refid="columns"/>
+        FROM instance_view
+        WHERE user_id = CAST(#{userId} AS BINARY)
+        <choose>
+            <when test="instanceIds != null and !instanceIds.isEmpty()">
+                AND instance_id IN
+                <foreach collection="instanceIds" item="instanceId" open="(" separator="," close=")">
+                    CAST(#{instanceId} AS BINARY)
+                </foreach>
+            </when>
+            <otherwise>AND 1 = 0</otherwise>
+        </choose>
+    </select>
+
     <select id="existsByUserAndId" resultType="boolean">
         SELECT EXISTS (SELECT 1 <include refid="ownedInstance"/>)
     </select>

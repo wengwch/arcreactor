@@ -48,7 +48,7 @@
     <update id="updateStatus">
         UPDATE hypervisor_host
         SET hypervisor_status = #{status},
-            expected_maintenance_time = COALESCE(#{expectedMaintenanceTime,jdbcType=TIMESTAMP}, expected_maintenance_time),
+            expected_maintenance_time = COALESCE(#{expectedMaintenanceTime,javaType=java.time.Instant,jdbcType=TIMESTAMP}, expected_maintenance_time),
             updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
             resource_version = #{version}
         <include refid="newerResource"/>

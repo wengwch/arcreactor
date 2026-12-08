@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -50,6 +51,7 @@ public class GlobalErrorHandler {
         MethodArgumentNotValidException.class,
         HandlerMethodValidationException.class,
         MissingServletRequestParameterException.class,
+        MethodArgumentTypeMismatchException.class,
         HttpMessageNotReadableException.class,
         BindException.class,
       })

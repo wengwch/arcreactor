@@ -2,6 +2,8 @@
 # 其他环境的 /api 请求使用用户的 Bearer token，/iapi 请求使用 Authorization: Bearer {{iapiAccessToken}}。
 # 新建库执行 sql/rentals.sql 和 sql/trial-vouchers.sql。
 # 已有租约/订单视图执行 sql/migrations/add-trial-voucher-payment.sql，再创建券表。
+# 已有单 GPU 类型券表升级时执行 sql/migrations/add-trial-voucher-gpu-types.sql。
+# 已有券表含 chk_trial_voucher_locked_hours 约束时，执行 sql/migrations/drop-trial-voucher-locked-hours-check.sql。
 # 每个请求单独执行；创建租约会操作真实实例资源。
 @baseUrl = http://localhost:9001
 @userId = test-user-003
@@ -16,7 +18,8 @@
 @targetPeriodSeq = 2
 @expectedPlanRevision = 1
 
-### 内部服务为指定用户发放体验券。expiresAt 必须在未来，hours 为整券可申请的最大运行小时数
+### 内部服务为指定用户发放体验券。expiresAt 必须在未来，hours 为整券可申请的最大 GPU 小时数
+# gpuType 可填写一个或多个已配置的 GPU 类型 ID。省略此字段、传 null 或 [] 均适用于所有 GPU 类型。
 POST {{baseUrl}}/iapi/v1/trial-vouchers
 Content-Type: application/json
 Accept: application/json
@@ -24,10 +27,10 @@ Accept: application/json
 {
   "userId": "{{userId}}",
   "name": "T4 GPU 体验券",
-  "description": "最多体验 4 小时，单次使用，剩余时间不返还",
-  "gpuType": "{{gpuType}}",
+  "description": "额度为 4 个 GPU 小时，单次使用，剩余时间不返还",
+  "gpuType": ["{{gpuType}}"],
   "hours": 4,
-  "expiresAt": "2027-12-31T15:59:59Z"
+  "expiresAt": "2027-12-31 23:59:59"
 }
 
 ### 用户查询自己的体验券
@@ -48,10 +51,10 @@ Accept: application/json
 GET {{baseUrl}}/iapi/v1/trial-vouchers/{{voucherId}}?userId={{userId}}
 Accept: application/json
 
-### 首期使用体验券 2 小时，随后按正常 DAY × 1 钱包自动续租
-# 服务端核对用户、GPU 类型、有效期、状态、小时数，再由订单事务锁券。
+### 首期申请 3 个 GPU 小时，随后按正常 DAY × 1 钱包自动续租
+# 创建租约时校验申请的 GPU 小时数。首次锁券记录申请值，重试和核销按订单及 GPU 类型匹配。
 # 同一 requestId 重试返回原租约；不同订单不能使用已锁定或已核销的券。
-# plan 必填且表示正常方案；hours 仅控制首期，使用 2 小时也会核销整张 4 小时券。
+# plan 必填，表示正常方案。若规格为 2 张 GPU，申请 3 个 GPU 小时可在首期运行 2 小时，核销时消耗整张券。
 # 首期券订单金额为 0.00，不取价或调用钱包；后续订单按正常方案取价、冻结和扣款。
 # autoRenew=true 时首期结束后自动钱包续租；改为 false 则首期到期后自动删除实例。
 POST {{baseUrl}}/api/v1/leases
@@ -70,24 +73,24 @@ Accept: application/json
   },
   "plan": {"unit": "DAY", "quantity": 1},
   "trialVoucherId": "{{voucherId}}",
-  "hours": 2,
+  "hours": 3,
   "autoRenew": true
 }
 
 ### 查询租约；trialVoucher 保留初始选券，trialOrderId 永久绑定首期券订单
-# 初次 pendingRenewal.plan 为 HOUR × 2，renewalPlan 为 DAY × 1；列表查询也独立返回本次购买方案。
+# 若规格为 2 张 GPU，首期可运行 2 小时。租约返回的 renewalPlan 为 DAY × 1。
 # 后续钱包订单 trialVoucher=null，不能仅凭租约顶层仍有 trialVoucher 判断支付方式。
 GET {{baseUrl}}/api/v1/leases/{{leaseId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 查询订单；REJECTED 时通过 error 查看原因
-# 首期券订单使用 trialOrderId 查询；后续钱包订单使用 currentPeriod 或 pendingRenewal.orderId。
+# 将租约的 trialOrderId 填入 orderId，查询首期券订单。
 GET {{baseUrl}}/api/v1/orders/{{orderId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 修改正常续租方案；先确认没有 RENEWING 或 pendingRenewal，更新期号与版本变量
+### 修改正常续租方案，先按租约的 periodSeq 和 planRevision 更新期号与版本变量
 # 不改变首期已开始的券租期，只影响后续钱包购买。
 PUT {{baseUrl}}/api/v1/leases/{{leaseId}}/renewal-plan
 X-TEST-USERID: {{userId}}

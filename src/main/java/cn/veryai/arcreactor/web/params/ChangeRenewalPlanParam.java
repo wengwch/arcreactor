@@ -3,6 +3,16 @@ package cn.veryai.arcreactor.web.params;
 import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import lombok.Data;
 
-public record ChangeRenewalPlanParam(@Positive long targetPeriodSeq, @Positive long expectedPlanRevision,
-        @NotNull RentalPlan plan) {}
+@Data
+public class ChangeRenewalPlanParam {
+    @Positive
+    private long targetPeriodSeq;
+
+    @Positive
+    private long expectedPlanRevision;
+
+    @NotNull
+    private RentalPlan plan;
+}

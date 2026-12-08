@@ -241,7 +241,7 @@ public record InstanceWorkflowState(
     }
 
     public InstanceWorkflowState created(String nextRequestId, InstanceSpec nextSpec) {
-        return new InstanceWorkflowState(instanceId, nextSpec.share().userId(), nextRequestId,
+        return new InstanceWorkflowState(instanceId, nextSpec.userId(), nextRequestId,
                 InstancePhase.SCHEDULING, nextSpec,
                 hypervisorId, hostname, reservationId,
                 osNovaServerId, novaStatus, provisioningStartedAt,

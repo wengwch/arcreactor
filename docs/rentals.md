@@ -52,27 +52,28 @@ LOCKING / DEDUCTING → REJECTED（体验券业务拒绝，error 保存原因）
 ## 体验券
 
 体验券保存在本服务的 `trial_voucher` 表，包含 `id`、`name`、`description`、`gpuType`、`hours`、`createdAt`、`expiresAt`、`status`、`userId`。
-ID 与创建时间由服务生成，创建时校验 GPU 类型存在、小时数为正整数、过期时间在未来。状态包括 AVAILABLE、LOCKED、USED、DISABLED、EXPIRED；过期的未使用券在查询时显示 EXPIRED。
+发券时，省略 `gpuType`、传 `null` 或传 `[]` 都表示适用于所有 GPU 类型，查询时统一返回 `[]`。要限定类型，传入 GPU 类型 ID 数组，例如 `["gpu-a","gpu-b"]`。服务逐个校验类型存在，去重后以逗号分隔写入 `gpu_type`。单个 ID 不能包含逗号。
+ID 与创建时间由服务生成，创建时校验小时数为正整数、过期时间在未来。`expiresAt` 使用 `yyyy-MM-dd HH:mm:ss` 格式，按 `API_TIME_ZONE` 指定的时区解析，默认值为 `Asia/Shanghai`。状态包括 AVAILABLE、LOCKED、USED、DISABLED、EXPIRED，过期的未使用券在查询时显示 EXPIRED。
 
-创建租约必须传正常租赁方案 `plan`，可选传入 `trialVoucherId` 和 `hours`。选择体验券时，首期使用 HOUR × hours；后续续租或暂停后恢复使用正常方案，按钱包价格冻结和结算。未选择体验券时，首期也使用正常方案。
-小时数按实例运行时长计算，必须介于 1 和券的 hours 之间，不按 GPU 卡数相乘。券限定 GPU 类型，服务从实例规格和宿主机类型解析、核对真实 GPU 类型，不接受客户端自行指定支付用 GPU 类型。
-必须是持券用户且券可用、未过期。创建入口预校验后，订单执行锁券时再次在事务中校验，防止并发使用同一张券。
+创建租约必须传正常租赁方案 `plan`，可选传入 `trialVoucherId` 和 `hours`。`hours` 是本次申请的 GPU 小时数，取值从 1 到券面小时数。首期实际运行小时数等于 `hours` 除以实例规格中的 GPU 数量，结果向上取整。订单的 `trialVoucher.hours` 和券的 `lockedHours` 记录申请的 GPU 小时数。
+后续续租或暂停后恢复使用正常方案，按钱包价格冻结和结算。未选择体验券时，首期也使用正常方案。支付所用的 GPU 类型由服务端从实例规格和宿主机类型解析并核对。
+必须是持券用户且券可用、未过期。券指定了 GPU 类型时，实例的 GPU 类型必须在该集合中。申请的 GPU 小时数只在创建租约时校验。首次锁券在事务中核对券归属、GPU 类型、可用状态和有效期，再绑定订单。重复锁券和核销均须匹配首次绑定的订单和 `lockedGpuType`。
 
 ```text
 创建租约，保存正常 plan、trialVoucher 和首期 trialOrderId
 → 首期 CreateOrder(amount=0, trialVoucher非空) → 事务锁券 AVAILABLE → LOCKED
-→ PurchaseLocked → 创建实例并确认 ACTIVE → 首期运行 hours 小时
+→ PurchaseLocked → 创建实例并确认 ACTIVE → 首期运行 ceil(hours / gpuCount) 小时
 → 首期到期：
   autoRenew=true：SettleOrder(amount=0, deductAmount=0) → 整券 USED → 按正常方案钱包续租
   autoRenew=false：进入 TERMINATING，整券核销与实例删除独立推进
 ```
 
-例如 `plan={unit:DAY, quantity:1}`、`hours=2`、`autoRenew=true`，首期由体验券支付两小时，下一期按 DAY × 1 的钱包报价购买；首期的两小时不会覆盖或修改正常方案。
+例如用 2 张 GPU 的实例申请 3 个 GPU 小时，首期运行 2 小时。若正常方案为 DAY × 1 且 `autoRenew=true`，下一期按 1 天的钱包报价购买。
 
 仅首期券订单跳过取价、钱包冻结和钱包扣款，零金额不代表免费钱包订单。券在锁定后永久绑定订单 ID，不能改绑或释放给其他订单；单张券只能支付一个订单。
 提前退租、故障暂停和尚未交付实例时的零金额结算也核销整张券，剩余时长不返还。
 已成功锁定的同一订单重试，即使券已过期也返回原结果；核销同样幂等，核销后迟到的同订单锁券重试不会重新打开券。
-数据库异常保留原操作重试；明确的券归属、GPU 类型、时长、状态或绑定错误使订单进入 REJECTED，租约终止并推进资源清理，错误可从订单和租约查询。
+数据库异常保留原操作重试。明确的券归属、GPU 类型、状态或绑定错误使订单进入 REJECTED，租约终止并推进资源清理，错误可从订单和租约查询。
 
 `autoRenew` 沿用普通租约规则：开启时首期结束后自动按正常方案钱包续租，关闭时当前或已受理购买形成的租期到期自动删除实例。选券不限制修改续租方案、配置自动续租、renew 或 resume，这些命令仍受租约阶段和订单待办约束。
 故障进入 SUSPENDED 后仍结算核销原券；实例修复且结算完成后，显式 resume 按正常方案创建新的钱包订单，不再次使用该券。即使首期尚未交付、`periodSeq=0`，恢复购买也走钱包。
@@ -90,7 +91,7 @@ LeaseState 的阶段为 `NEW / WAITING_LOCK / PROVISIONING / ACTIVE / RENEWING /
 清空 currentPeriod 后仍保留，作为普通续租起点；暂停后的恢复不使用该时间。
 
 - `pendingRenewal`：首期、普通续租或恢复后的待购买租期，保存订单 ID、期号、方案、方案版本、报价金额和 startsAt，不再保存独立阶段。
-- `pendingRenewal.plan` 独立保存本次购买方案；首期选券时为 HOUR × hours，可能不同于正常的 `renewalPlan`。后续续租或恢复使用当时的正常方案。
+- `pendingRenewal.plan` 独立保存本次购买方案。首期选券时，其单位为 HOUR，数量为 `ceil(hours / gpuCount)`。后续续租或恢复使用当时的 `renewalPlan`。
 - `pendingRenewal.startsAt`：普通续租固定为上一期结束时间；首期和恢复时为空，冻结成功并确认实例 ACTIVE 后才确定新一期起点。
 - 钱包购买的 amount=0 表示尚未保存报价；体验券购买始终为零并直接创建订单，不请求报价。
 - `pendingSettlement`：待结算订单，保存订单 ID、已确认的原金额和固定消费金额。
@@ -233,7 +234,7 @@ SUSPENDED 不属于终止状态，settled=false；待结算完成后退租不会
 
 ## 方案、价格与配置
 
-创建时的 `plan` 始终是正常租赁方案，保存为 `renewalPlan`；体验券的 `hours` 仅决定首期时长。
+创建时的 `plan` 始终是正常租赁方案，保存为 `renewalPlan`。体验券的首期时长由申请的 GPU 小时数和实例 GPU 数量共同决定。
 当前租期方案保持不变，修改只影响下一期；首期使用体验券时也可在无待购买或续租待办后修改正常方案。
 `targetPeriodSeq` 必须为下一期，`expectedPlanRevision` 必须匹配当前方案版本。
 RENEWING 或存在 pendingRenewal 时不允许修改方案，相同方案也拒绝，保证本次续租使用受理时的方案和版本。
@@ -275,23 +276,29 @@ lease_view 保存当前租期、续租/结算待办、terminated_at 和 next_act
 订单投影尚未建立对应记录时，租约投影回滚并重试该事件，等待订单记录入库；租期字段写入不推进订单的 `workflow_version` 或改变资金阶段。
 RenewalStarted 写入 RENEWING，PeriodEnded 保留已受理的续租阶段；PurchaseRequested 写入 WAITING_LOCK，PurchaseLocked 写入 PROVISIONING。
 PurchasePriced 更新待购买金额；查询直接使用租约 phase，不另存购买子阶段。订单投影从 OrderCreated 开始建立。
-待购买期单独保存订单 ID、金额、起点、方案和方案版本，期号按 periodSeq + 1 组装。`pendingRenewal.plan` 从待购买字段还原，不能复用续租方案，否则会把首期券的小时方案显示成后续正常方案；购买期间这些字段不可修改。
+投影单独保存待购买期的订单 ID、金额、起点、方案和方案版本，首期券的小时方案可以与后续续租方案不同。
 结算完成只清空结算待办，保留 RENEWING；到期查询按 next_action_at 扫描，两个待办均为空的 RENEWING 也会被选中。
 LeaseSuspended 写入 SUSPENDED，清空当前租期和购买字段，保留结算及自动续租配置；结算完成后仍为 SUSPENDED。
 LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当前租期和购买待办，SettlementRequested 写入结算金额。查询按当前租期及两个待办是否为空计算 settled。
 
 投影使用 workflow_version 检查事件顺序并去重，字段更新与 offset 在同一事务提交，不调用 Actor。
-公开租约列表和详情按登录用户查询 `lease_view`，内部租约接口按指定的 `userId` 查询同一张表。LeaseView 根据记录组装租期、待办和 settled。
+公开租约列表和详情按登录用户查询 `lease_view`，内部租约接口按指定的 `userId` 查询同一张表。
+租约的 `createdAt` 来自 `LeaseCreated` 事件，保存在 `lease_view.created_at`。续租、结算和退租时均保留首次创建时间。
+公开列表中的每条租约和公开详情都保留租约的顶层字段，并在 `instance` 子对象中返回当前用户在 `instance_view` 中与租约 ID 相同的实例。实例投影尚未写入时，仍返回租约，`instance` 为 `null`。实例视图中的连接凭据 `sshPasswd` 和 `jupyterToken` 从租约查询结果中省略。
 公开订单详情按登录用户和订单 ID 查询 `order_view`，同一条记录提供资金状态和租期。租约和订单查询都反映已完成的投影进度。
 `GET /api/v1/orders/{orderId}` 返回 `periodStartsAt`（起租时间）、`periodEndsAt`（约定到期时间）和 `periodActualEndsAt`（实际结束时间）。各字段在对应租约事件完成投影后可见。
 详情记录尚未投影或属于其他用户时返回业务 `code = 404`。
 
 建表使用 [sql/rentals.sql](../sql/rentals.sql)，金额列统一为 `DECIMAL(19,2)`，单位为元。
+已有租约表在升级投影前执行[租约创建时间迁移](../sql/migrations/add-lease-created-at.sql)。脚本按租约首条事件的写入时间回填，精度与旧事件信封一致（毫秒）。如首条日志已清理，仅投影过创建事件的行可从该行的更新时间恢复创建时间，其他缺少来源的行保留 `null`。
+滚动升级期间由旧版投影写入的行，可在升级后重放租约创建事件，补齐仍为空的创建时间。
 已有数据库部署前执行 [订单租期字段迁移](../sql/migrations/add-order-period-times.sql)，脚本同步补齐当前仍保存在租约视图中的租期。
 历史订单需保留 `order_view`，重建并重放租约投影以补齐起止时间；租期只存在于租约事件中，仅重放订单投影无法补齐历史租期。
 升级时接着执行[订单实际结束时间迁移](../sql/migrations/add-order-period-actual-end.sql)。旧结算事件缺少实际截止时间，该字段保留为空。
 体验券还需执行 [sql/trial-vouchers.sql](../sql/trial-vouchers.sql)。已有租约和订单视图先执行一次 [体验券支付字段迁移](../sql/migrations/add-trial-voucher-payment.sql)，新建库无需该 ALTER 脚本。
-租约和订单事件及投影均保存 `trialVoucher` 的绑定字段，租约额外保存永久的 `trialOrderId`。租约顶层券信息表示初始选券，当前支付方式须根据订单绑定判断；后续钱包订单的 `trialVoucher=null`。租约列表与详情返回相同的支付信息和待购买方案。钱包历史事件未携带券字段时按 null 处理。
+已有单 GPU 类型券表应先确认历史 GPU 类型 ID 均不含逗号，再暂停体验券写入并执行[迁移脚本](../sql/migrations/add-trial-voucher-gpu-types.sql)。旧券保留原类型，已绑定订单的券同时保留其锁定类型。
+已有券表含 `chk_trial_voucher_locked_hours` 约束时，升级需执行[移除锁券小时数校验的迁移](../sql/migrations/drop-trial-voucher-locked-hours-check.sql)。
+租约和订单事件及投影均保存 `trialVoucher` 的绑定字段，租约额外保存永久的 `trialOrderId`。租约顶层券信息表示初始选券，当前支付方式须根据订单绑定判断；后续钱包订单的 `trialVoucher=null`。租约列表与详情均返回初始选券信息和续租方案 `renewalPlan`。钱包历史事件未携带券字段时按 null 处理。
 当前为开发阶段，不提供旧分单位数据及历史事件的兼容转换。
 
 ## HTTP 接口
@@ -310,10 +317,16 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 | 暂停结算完成且实例 ACTIVE 后，受理恢复购买 | — | `POST /iapi/v1/leases/{leaseId}/resume` |
 | 无进行中的续租和订单待办时退租并结算 | — | `POST /iapi/v1/leases/{leaseId}/terminate` |
 
-创建租约时，用户接口将 `authentication.name` 写入 `instance.userId`，内部接口写入查询参数中的 `userId`。客户端可以省略请求体中的该字段，传入的值会被忽略。
+创建租约时，服务端填充 `CreateLeaseParam.userId`。用户接口取 `authentication.name`，内部接口取查询参数 `userId`。租约和实例使用同一用户 ID，请求体可省略该字段。
 用户接口按当前认证用户查询租约和体验券列表。查询或变更单个租约、查询订单和体验券详情时也会核对资源归属。认证方式见 [接口认证](running.md#接口认证)。
 
-创建参数沿用 [实例接口](instances.md) 的 instance 对象，加 requestId、必填的正常方案 plan 和 autoRenew；首期可选用 trialVoucherId、hours 指定体验券和小时数。后续按正常方案钱包购买，autoRenew 决定到期自动续租还是终止删除。
+`GET /api/v1/leases` 可传 `startTime`、`endTime`，使用带 UTC 标记 `Z` 或时区偏移量的 ISO 8601 时间，例如 `2026-11-01T00:00:00Z` 或 `2026-11-01T08:00:00+08:00`。在查询字符串中，偏移量的 `+` 应编码为 `%2B`。列表按 `lease_view.updated_at` 筛选，范围为 `[startTime, endTime)`。省略 `endTime` 时取当前时间。将结束时间按 UTC 往前推一个日历年，即为最早允许的开始时间，也是 `startTime` 的默认值。指定的开始时间早于这一下限，或大于等于结束时间时，返回 `BAD_REQUEST`。结果按 `createdAt` 降序排列，缺少创建时间的历史租约排在最后。
+
+租约视图的顶层时间字段，以及订单和体验券的时间字段，均按 `API_TIME_ZONE` 展示，格式为 `yyyy-MM-dd HH:mm:ss`，精确到秒。
+
+可选参数 `phase` 按租约当前状态筛选。可重复传入，例如 `?phase=ACTIVE&phase=SUSPENDED` 返回时间区间内处于 `ACTIVE` 或 `SUSPENDED` 的租约。省略 `phase` 时返回区间内所有状态的租约。
+
+创建参数沿用 [实例接口](instances.md) 的 instance 对象，加 requestId、必填的正常方案 plan 和 autoRenew。首期可选用 trialVoucherId、hours 指定体验券和申请的 GPU 小时数。后续按正常方案钱包购买，autoRenew 决定到期自动续租还是终止删除。
 `instance.flavorId` 用于解析实例规格，`instance.hypervisorType` 用于取价。`instance.imageCategoryId` 指定镜像分类，服务端按实例区域选择可用镜像，并在租约受理时保存选定的镜像。付款后的实例创建和同一请求的重试都使用该选择。
 同一用户和 requestId 标识同一次创建，重复请求返回原租约，保留已有规格和配置；创建新租约需使用新的 requestId。
 控制器通过 LeaseService 直接提交业务命令，由 LeaseActor 串行判断是否受理，不根据列表投影预判。
@@ -323,6 +336,6 @@ RENEWING 即使两个待办都为空，修改方案仍返回 RENEWAL_PENDING，�
 响应数据在 `result` 中。创建成功返回 HTTP 202，result 包含 lease、username、password 和 jupyterToken，受理不代表实例已交付。
 修改方案、配置自动续租、续租、恢复和退租受理时返回 HTTP 202，拒绝时返回 HTTP 409；result 包含 accepted、error 和 lease。
 上述受理/拒绝响应的 code 均为 200，应根据 HTTP 状态和 result.accepted 判断是否受理。
-公开租约视图包含 pendingRenewal（含独立 plan、startsAt）、pendingSettlement、lastPeriodEndsAt、terminatedAt、settled、trialVoucher 和 trialOrderId，不包含 instanceSpec。
+租约视图通过 `phase` 和 `settled` 表示进度，`lastPeriodEndsAt` 表示最近租期的结束时间。使用体验券时，可用 `trialOrderId` 查询首期券订单。
 
 请求示例见 [http/rentals.http](../http/rentals.http)。

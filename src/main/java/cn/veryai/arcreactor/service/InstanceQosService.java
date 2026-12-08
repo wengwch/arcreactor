@@ -55,7 +55,7 @@ public class InstanceQosService {
             InstanceQosUpdate intent = new InstanceQosUpdate(UUID.randomUUID().toString(), Phase.UPDATING,
                     param.getParentPort() == null ? null : param.getParentPort().toLimit(),
                     param.getSubPort() == null ? null : param.getSubPort().toLimit(), null,
-                    param.getExpiresAt().toInstant(), state.version(), null, null);
+                    param.getExpiresAt(), state.version(), null, null);
             return database(() -> {
                 mapper.insertRequested(instanceId, intent, intent.expiresAt(), intent.version(), Instant.now());
                 return intent;
@@ -96,7 +96,7 @@ public class InstanceQosService {
             }).thenCompose(plan -> {
                 if (plan.request() != null) return submit(instanceId, intent(plan.request())).thenApply(ignored -> null);
                 InstanceCurrentQosEntity current = plan.current();
-                if (current == null || current.getExpiresAt().toInstant().isAfter(Instant.now())
+                if (current == null || current.getExpiresAt().isAfter(Instant.now())
                         || state.phase() != InstancePhase.ACTIVE || state.hasPendingOperation()) {
                     return CompletableFuture.completedFuture(null);
                 }
@@ -231,7 +231,7 @@ public class InstanceQosService {
                         reset ? record.getExpiryParentMaxBurstKbits() : record.getParentMaxBurstKbits()),
                 limit(reset ? record.getExpirySubMaxKbps() : record.getSubMaxKbps(),
                         reset ? record.getExpirySubMaxBurstKbits() : record.getSubMaxBurstKbits()),
-                null, reset ? null : record.getExpiresAt().toInstant(), record.getResourceVersion(), null, null);
+                null, reset ? null : record.getExpiresAt(), record.getResourceVersion(), null, null);
     }
 
     private static PortBandwidthLimit limit(Integer maxKbps, Integer maxBurstKbits) {

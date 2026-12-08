@@ -37,7 +37,7 @@ public class InternalLeaseController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public CompletionStage<LeaseView.Created> createLease(
             @RequestParam("userId") String userId, @Valid @RequestBody CreateLeaseParam param) {
-        param.instance().setUserId(userId);
+        param.setUserId(userId);
         return leaseService.create(param);
     }
 

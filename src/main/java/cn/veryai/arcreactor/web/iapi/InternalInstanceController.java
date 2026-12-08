@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.web.iapi;
 
+import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
 import cn.veryai.arcreactor.entity.InstanceCurrentQosEntity;
 import cn.veryai.arcreactor.entity.InstanceQosRecordEntity;
 import cn.veryai.arcreactor.entity.InstanceViewEntity;
@@ -11,11 +12,11 @@ import cn.veryai.arcreactor.vo.InstanceMutationResult;
 import cn.veryai.arcreactor.vo.RespWrapper;
 import cn.veryai.arcreactor.web.params.CreateInstanceParam;
 import cn.veryai.arcreactor.web.params.CreateUserForwardingParam;
-import cn.veryai.arcreactor.web.params.QueryUserInstancesParam;
 import cn.veryai.arcreactor.web.params.UpdateInstanceQosParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +24,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -53,8 +53,10 @@ public class InternalInstanceController {
     @Operation(summary = "查询指定用户的实例列表", description = "支持按区域和实例阶段筛选。")
     @GetMapping
     public List<InstanceViewEntity> listInstances(
-            @RequestParam("userId") String userId, @Valid @ModelAttribute QueryUserInstancesParam param) {
-        return instanceQueryService.list(userId, param.getRegionId(), param.getPhase());
+            @RequestParam("userId") String userId,
+            @RequestParam(name = "regionId", required = false) @Size(max = 255) String regionId,
+            @RequestParam(name = "phase", required = false) InstancePhase phase) {
+        return instanceQueryService.list(userId, regionId, phase);
     }
 
     @Operation(summary = "查询实例详情", description = "从实例投影读取指定用户实例的资源配置、连接信息和生命周期状态。")
@@ -134,7 +136,7 @@ public class InternalInstanceController {
             @RequestParam("userId") String userId, @PathVariable("instanceId") String instanceId,
             @Valid @RequestBody UpdateInstanceQosParam param) {
         return instanceService.updateQos(userId, instanceId, param).thenApply(result -> ResponseEntity
-                .status(result.operationId() == null ? HttpStatus.OK : HttpStatus.ACCEPTED)
+                .status(result.getOperationId() == null ? HttpStatus.OK : HttpStatus.ACCEPTED)
                 .body(RespWrapper.success(result)));
     }
 }

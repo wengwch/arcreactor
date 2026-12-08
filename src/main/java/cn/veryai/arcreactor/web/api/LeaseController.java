@@ -1,5 +1,8 @@
 package cn.veryai.arcreactor.web.api;
 
+import cn.veryai.arcreactor.actor.lease.model.LeaseState;
+import cn.veryai.arcreactor.exceptions.BaseException;
+import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.service.LeaseService;
 import cn.veryai.arcreactor.vo.LeaseView;
 import cn.veryai.arcreactor.vo.RespWrapper;
@@ -10,9 +13,13 @@ import cn.veryai.arcreactor.web.params.CreateLeaseParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.CurrentSecurityContext;
@@ -22,6 +29,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,27 +48,43 @@ public class LeaseController {
     public CompletionStage<LeaseView.Created> createLease(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @Valid @RequestBody CreateLeaseParam param) {
-        param.instance().setUserId(userId);
+        param.setUserId(userId);
         return leaseService.create(param);
     }
 
     @Operation(
         summary = "查询租约详情",
-        description = "查询当前用户租约的生命周期状态、租期、续租方案及待处理订单。")
+        description = "查询当前用户租约的状态、租期序号、续租方案、结算状态及关联实例信息。")
     @GetMapping("/{leaseId}")
-    public LeaseView getLease(
+    public LeaseView.WithInstance getLease(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("leaseId") String leaseId) {
-        return leaseService.get(userId, leaseId);
+        return leaseService.getWithInstance(userId, leaseId);
     }
 
     @Operation(
         summary = "查询租约列表",
-        description = "查询当前用户的租约列表及其当前状态。")
+        description = "按更新时间查询当前用户的租约及关联实例，使用带 Z 或 UTC 偏移量的 ISO 8601 时间。包含开始时间，截止到结束时间之前。最多查询一年，可重复传入 phase 匹配任一租约状态，结果按创建时间倒序排列。")
     @GetMapping
-    public List<LeaseView> listLeases(
-            @CurrentSecurityContext(expression = "authentication.name") String userId) {
-        return leaseService.list(userId);
+    public List<LeaseView.WithInstance> listLeases(
+            @CurrentSecurityContext(expression = "authentication.name") String userId,
+            @RequestParam(name = "startTime", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startTime,
+            @RequestParam(name = "endTime", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endTime,
+            @RequestParam(name = "phase", required = false) List<LeaseState.Phase> phases) {
+        Instant end = endTime == null ? Instant.now() : endTime;
+        Instant earliestStart = end.atZone(ZoneOffset.UTC).minusYears(1).toInstant();
+        Instant start = startTime == null ? earliestStart : startTime;
+        if (start.isBefore(earliestStart) || !start.isBefore(end)) {
+            throw new BaseException(ErrorCode.BAD_REQUEST);
+        }
+
+        return leaseService.listWithInstances(userId, start, end, phases).stream()
+                .sorted(Comparator.comparing(
+                        (LeaseView.WithInstance view) -> view.getLease().getCreatedAt(),
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
     }
 
     @Operation(

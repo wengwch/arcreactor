@@ -207,7 +207,7 @@ YAML 中的默认值与 Java 配置类保持一致；环境变量仍可覆盖，
 读取 `cloud.reservation` 配置后组装，Actor 内部通过 settings 使用。
 宿主机、实例、用户资源和浮动 IP 的 Actor ask 共用 `cloud.ask-timeout`（默认 3 秒），通过 `PekkoRuntime.getConfig().getAskTimeout()` 获取。
 
-`InstanceService` 完成参数和本地资源校验后，构造包含原始 Share、网络规格的 `InstanceSpec`，
+`InstanceService` 完成参数和本地资源校验后，构造包含实例所有者 `userId`、原始 Share 和网络规格的 `InstanceSpec`，
 通过 `PekkoRuntime.instanceActor(instanceId)` 直接 ask `CreateInstance`。
 依赖准备完成前，`ShareRequirement.shareId`、实例状态中的 `shareId` 及 `instance_view.share_id` 均为空，不使用占位 ID。
 创建请求等待 Actor 受理时使用 `cloud.ask-timeout`。用户及内部实例查询直接读取数据库投影。
@@ -630,7 +630,7 @@ Trunk 创建遇到 409 时重新查询，存在即复用；准备流程不检查
 `NetworkRequirement.osSubFloatingNetworkId`，重启后继续使用同一网络。
 分配时指定子端口 ID 和固定 IP，在描述中写入实例操作标识供追踪，后续查询不依赖描述；取得浮动 IP 的 ID 和地址后继续准备 Trunk，
 整条网络创建链成功后持久化 `NetworkPrepared`。
-实例详情的顶层字段 `osSubFloatingNetworkId`、`osSubFloatingIpId`、`subFloatingIpAddress` 对应 `instance_view` 的
+内部实例详情的顶层字段 `osSubFloatingNetworkId`、`osSubFloatingIpId`、`subFloatingIpAddress` 对应 `instance_view` 的
 `os_sub_floating_network_id`、`os_sub_floating_ip_id`、`sub_floating_ip_address`。
 该地址属于实例网络资源，父端口的 22、8888 转发继续使用原有候选浮动 IP。
 网络准备不设置等待截止时间，当前步骤成功后才执行下一步。
@@ -836,7 +836,8 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 ## 查询用户实例
 
 用户接口从认证身份的 `authentication.name` 取得用户 ID，内部接口通过必填查询参数 `userId` 指定所有者。
-两者均在 `instance_view` 中限定实例归属，返回相同结构。查询详情或端口转发时，该用户的实例记录尚未投影或不存在会返回业务 `code = 404`。
+两者均在 `instance_view` 中限定实例归属。用户实例列表和详情返回 `InstanceView`，省略以 `os` 开头的字段。内部实例列表和详情可查询 OpenStack 资源 ID。
+查询详情或端口转发时，该用户的实例记录尚未投影或不存在会返回业务 `code = 404`。
 投影异步更新，创建或变更请求返回 HTTP `202` 后，列表、详情和转发记录可能稍后才反映这次操作。
 
 | 用户接口 | 内部接口 | 参数与结果 |
@@ -852,10 +853,10 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 响应沿用 `RespWrapper`，字段按 `instance_view` 列名转为 camelCase，包含名称、描述、用户、区域、
 资源规格、实例阶段、已投影的资源 ID、限速值、失败信息和 `workflowVersion`。
 从旧版用户或内部实例详情迁移时，读取 `workflowVersion` 取代 `version`，
-并改从顶层读取 `osParentPortId`、`parentMaxKbps` 等网络字段。实例详情提供逻辑 `shareId`，
+并改从顶层读取 `parentMaxKbps` 等网络字段。内部实例详情还提供 `osParentPortId`。实例详情提供逻辑 `shareId`，
 对应的 Manila `osShareId` 可从共享存储详情读取。原先使用内嵌 `forwardings` 的客户端应调用端口转发接口，其结果包含各次尝试及删除历史。
 列表和详情均返回 `hostname`，直接读取事件投影写入的 `instance_view.hostname`；宿主机事件尚未投影时为 `null`。
-列表和详情均返回 `imageCategoryId`、`imageId`、`imageName` 和 `osImageId`。
+列表和详情均返回 `imageCategoryId`、`imageId` 和 `imageName`。内部接口还返回 `osImageId`。
 `imageName` 由选中镜像的发行版和版本用空格连接，例如 `ubuntu 24.04`。缺少的部分取自分类，两项都缺失时使用镜像名称。删除实例后仍可查询该快照。
 本地规格 ID 见 `flavorId`，规格引用的 CPU 和 GPU 类型名称见 `cpuName`、`gpuName`。
 名称在创建实例或受理租约时保存。零 GPU 规格的 `gpuName` 为 `null`，缺少硬件类型记录时对应名称也为 `null`。
@@ -879,7 +880,7 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 已有数据库升级时，暂停写入并等待实例和浮动 IP 投影追平，再执行[实例连接域名迁移脚本](../sql/migrations/separate-instance-connection-domains.sql)。若历史转发无法唯一确定旧域名对应的 IP，迁移会保留域名并将 IP 留空。此时可重建实例读模型并重放实例事件来恢复 IP。
 QoS 返回父子端口当前已确认的 `parentMaxKbps`、`parentMaxBurstKbits`、`subMaxKbps`、`subMaxBurstKbits`，不返回 `qosUpdate`。
 QoS 操作记录通过历史和当前记录接口读取。端口转发通过转发查询接口读取。
-`createdAt`、`updatedAt` 使用带偏移量的时间格式；默认 JDBC 连接时区为 `Asia/Shanghai`，返回 `+08:00`。
+实例和端口转发响应中的时间字段按 `API_TIME_ZONE` 指定的时区展示，默认使用 `Asia/Shanghai`。格式为 `yyyy-MM-dd HH:mm:ss`，精确到秒。
 以下仅展示列表中的部分字段：
 
 ```json
@@ -912,8 +913,8 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
       "parentMaxBurstKbits": 10240,
       "subMaxKbps": 51200,
       "subMaxBurstKbits": 5120,
-      "createdAt": "2026-11-17T10:00:00+08:00",
-      "updatedAt": "2026-11-17T10:01:00+08:00"
+      "createdAt": "2026-11-17 10:00:00",
+      "updatedAt": "2026-11-17 10:01:00"
     }
   ]
 }
@@ -984,7 +985,7 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 | --- | --- | --- |
 | `POST /api/v1/instances/{instanceId}/forwardings` | `{"internalPort":8080}`，端口范围 `1–65535` | 新建用户转发的 `claimId` |
 | `DELETE /api/v1/instances/{instanceId}/forwardings/{claimId}` | 无请求体，仅允许 `USER` | 被删除用户转发的 `claimId` |
-| `PUT /api/v1/instances/{instanceId}/qos` | 可选的 `parentPort`、`subPort`；实际更新必填带时区的 `expiresAt`；两个端口均为空时直接成功 | 有更新时为本次 QoS 操作的独立 ID，否则为 `null` |
+| `PUT /api/v1/instances/{instanceId}/qos` | `parentPort`、`subPort` 可选。更新任一端口时必填 `expiresAt`，两个端口均为空时直接成功 | 有更新时为本次 QoS 操作的独立 ID，否则为 `null` |
 
 用户转发沿用该实例配置的浮动 IP 候选列表，由 FloatingIpActor 在位图空闲范围内按随机起点分配公网端口，
 同时建立 TCP、UDP 映射；请求不接收类型、浮动 IP 或公网端口。内部端口已被系统转发或尚未删除的
@@ -1014,12 +1015,12 @@ QoS 修改示例：
 {
   "parentPort": {"maxKbps": 102400, "maxBurstKbits": 10240},
   "subPort": {"maxKbps": 51200, "maxBurstKbits": 5120},
-  "expiresAt": "2026-12-01T00:00:00+08:00"
+  "expiresAt": "2026-12-01 00:00:00"
 }
 ```
 
 省略或传 `null` 的端口保持不变；每个指定端口的两个字段均必填且不得为负。
-实际更新必须提供 ISO-8601 带时区的绝对过期时间 `expiresAt`，受理时转换为 `Instant` 并随操作持久化。
+实际更新必须提供格式为 `yyyy-MM-dd HH:mm:ss` 的过期时间 `expiresAt`。服务按 `API_TIME_ZONE` 指定的时区将其解析为 `Instant`，并随操作持久化。
 同一条记录的父子端口共用这个截止时间；已经到期的请求也可受理，生效后由内置定时任务触发过期重置，便于按原参数重试。
 `OpenStackClient.updateInstanceQos()` 只校验和更新非空参数对应的端口；两个参数都为空时直接返回原网络记录，不调用 OpenStack。
 管理 API 接受 `{}` 或 `{"parentPort":null,"subPort":null}`，直接返回 HTTP `200` 和 `operationId: null`；
@@ -1072,7 +1073,7 @@ service 先读取 Actor 状态并处理上一次未确认结果，再登记待�
 以及同名加 `expiry` 前缀的重置参数、`failureMessage`、`resourceVersion`、`pending`、`createdAt`、`updatedAt`、`cancelledAt`、`expiredAt`。
 当前记录仅返回该表的九个字段：`instanceId`、`operationId`、`phase`、`expiresAt`、`switchedAt`、`replacedQosId`、`resourceVersion`、`createdAt`、`updatedAt`；
 需要速率或过期失败信息时，通过 `operationId` 匹配历史查询中的记录。新更新的处理状态和失败信息按其受理返回的 `operationId` 查询历史。
-时间字段返回带时区的值；未生效记录的 `switchedAt`、首次生效记录的 `replacedQosId`、未指定的端口参数或未发生的取消/过期时间为 `null`。
+响应中的时间字段使用 `yyyy-MM-dd HH:mm:ss` 格式。未生效记录的 `switchedAt`、首次生效记录的 `replacedQosId`、未指定的端口参数或未发生的取消/过期时间为 `null`。
 Actor 完成操作与 service 对账之间，查询可能短暂返回旧状态；查询本身不触发 QoS 更新或过期处理。
 
 发送普通更新命令前，service 插入 `UPDATING` 历史记录并设置 `pending=true`，当前记录保持原值；首次更新尚未成功时当前表无记录。
@@ -1083,7 +1084,7 @@ OpenStack 返回成功后，Actor 持久化结果的 `completedAt` 和被替换�
 service 在同一事务中将新记录改为 `READY`、使用结果完成时间保存 `switchedAt`，仅取消 `replacedQosId` 对应的旧记录，再切换当前记录并更新实例 QoS 字段。
 旧记录的 `cancelledAt` 与新记录的 `switchedAt` 使用同一个结果时间；对账重试不会重新读取当前时间，后续重置也不会覆盖原切换字段。
 旧记录即使已到截止时间、但尚未完成重置，也在替换成功时标记为 `CANCELLED`。
-当前表只出现 `READY`、`EXPIRING`、`EXPIRY_FAILED`，直到替换成功、过期重置成功或实例清理才切换/移除。实例详情的 `osParentQosPolicyId`、`parentMaxKbps` 等字段展示已确认的端口资源和速率。
+当前表只出现 `READY`、`EXPIRING`、`EXPIRY_FAILED`，直到替换成功、过期重置成功或实例清理才切换/移除。实例详情通过 `parentMaxKbps` 等字段展示已确认的端口速率，内部详情还提供 `osParentQosPolicyId` 等资源 ID。
 历史记录的 `createdAt` 是 service 登记请求的时间，当前记录的 `createdAt` 是本次切换时间。后续退款可按切换字段确定替换关系和时间，本次不接入退款流程。
 普通更新和显式失败重试生成新的 `operationId`；同一已登记请求的恢复重发沿用原 ID，定时重置沿用到期记录 ID。空请求和入库前校验失败不产生记录，已登记请求的结果写回原记录。
 `EXPIRED` 只表示重置已成功完成，时间到达本身不会写入该状态。

@@ -99,7 +99,10 @@ public class InstanceService {
 
     /** Prepares a frozen spec without allocating cloud resources; leases persist it before payment. */
     public InstanceSpec prepareSpec(CreateInstanceParam param) {
-        String userId = param.getUserId();
+        return prepareSpec(param.getUserId(), param);
+    }
+
+    public InstanceSpec prepareSpec(String userId, CreateInstanceParam param) {
         if (StringUtils.isBlank(userId) || userId.length() > 255) {
             throw new BaseException(ErrorCode.BAD_REQUEST);
         }
@@ -126,7 +129,7 @@ public class InstanceService {
         ImageEntity image = selectImage(category.getId(), region.getId(), gpuDriverId);
 
         CreationDefaults defaults = creationDefaults(userId, region, category);
-        return new InstanceSpec(region.getClusterId(), region.getId(), param.getName(),
+        return new InstanceSpec(userId, region.getClusterId(), region.getId(), param.getName(),
                 image.getOsImageId(), catalogImage(image, category), flavor.getOsFlavorId(), catalogFlavor(flavor, gpuType),
                 flavor.getVcpus(), flavor.getRam(), flavor.getDisk(), flavor.getGpus(),
                 StringUtils.isBlank(param.getDescription()) ? Map.of() : Map.of("description", param.getDescription()),

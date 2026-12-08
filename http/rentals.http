@@ -50,26 +50,28 @@ Accept: application/json
 }
 
 ### 查询租约详情
-# 读取 lease_view。创建后若投影尚未写入，返回业务 code=404，可稍后再次查询。
+# 租约投影尚未写入时返回业务 code=404。租约已可查而实例投影尚未写入时，返回租约且 instance 为 null。
 # 内部服务通过 GET {{baseUrl}}/iapi/v1/leases/{{leaseId}}?userId={{userId}} 查询同一条记录。
-# ACTIVE 表示当前租期已开始；currentPeriod 包含计费起止时间及 orderId。
-# lastPeriodEndsAt 保留最近租期的结束时间，作为续租起点；pendingSettlement 保存待结算订单。
-# phase=RENEWING 表示续租已受理；先检查实例并结算旧单，再检查实例、创建 pendingRenewal。
-# pendingSettlement 和 pendingRenewal 互斥；RENEWING 即使两者都为空，恢复后仍会继续续租。
-# pendingRenewal.plan 独立保存本次购买方案；首期券为 HOUR × hours，renewalPlan 仍是后续正常方案。
+# phase=ACTIVE 表示当前租期已开始。lastPeriodEndsAt 保留最近租期的结束时间，作为续租起点。
+# phase=RENEWING 表示续租已受理。renewalPlan 是后续正常续租方案。
 # 顶层 trialVoucher 保留初始选券，trialOrderId 永久标识券订单；后续钱包订单的 trialVoucher=null。
-# phase=WAITING_LOCK 时查询原订单、按需取价及冻结；钱包 pendingRenewal.amount=0 表示未报价，体验券金额始终为零。
-# phase=PROVISIONING 表示新单已冻结，等待实例可用；pendingRenewal 不再包含 phase。
-# pendingRenewal.startsAt：普通续租为上一期结束时间；首期和恢复购买为空，冻结后确认实例可用时才确定起点。
-# phase=SUSPENDED 表示停止计费但保留实例；有 pendingSettlement 时继续结算，settled 仍为 false。
+# phase=WAITING_LOCK 表示等待订单冻结。phase=PROVISIONING 表示新单已冻结，等待实例可用。
+# phase=SUSPENDED 表示停止计费但保留实例，settled 仍为 false。
 # 使用中的租约由外部扫描定期检查实例状态，FAILED 不必等到租期结束才处理。
 # 报价返回 LeaseActor 校验后，通过 PurchasePriced 保存金额再创建订单；重试复用已保存报价，已退租时丢弃报价回调。
 GET {{baseUrl}}/api/v1/leases/{{leaseId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 查询用户租约列表；异步投影可能短暂滞后
+### 查询用户租约列表，默认取截至当前时间的近一个日历年
+# 每项与公开租约详情结构一致，instance 为当前用户与该租约 ID 相同的实例视图。
 GET {{baseUrl}}/api/v1/leases
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 查询 2026 年 11 月（UTC）更新过且当前为 ACTIVE 或 SUSPENDED 的租约
+# 按更新时间筛选，包含 startTime，排除 endTime。结果按创建时间降序，缺少创建时间的记录排在最后。
+GET {{baseUrl}}/api/v1/leases?startTime=2026-11-01T00:00:00Z&endTime=2026-12-01T00:00:00Z&phase=ACTIVE&phase=SUSPENDED
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
@@ -120,13 +122,13 @@ Accept: application/json
 # 已有恢复检查在途返回 LEASE_BUSY；查询失败仍保持 SUSPENDED，可重试。
 # 确认实例 ACTIVE 并保存 startsAt=null 的购买待办后返回 HTTP 202，后台取价、冻结、再次检查实例。
 # 新一期从冻结后确认 ACTIVE 的时间开始，例如 12:00 确认可用则一小时租期为 12:00–13:00，不补计暂停时间。
-# 受理后重复调用返回 LEASE_NOT_SUSPENDED，查询已有 pendingRenewal 的进度即可；autoRenew=true 也不会自动恢复暂停租约。
+# 受理后重复调用返回 LEASE_NOT_SUSPENDED，可查询租约的 phase 跟踪恢复进度。autoRenew=true 也不会自动恢复暂停租约。
 # resume 不执行实例修复，不创建新实例；尚未受理时退租会使检查结果失效，返回 RESUME_SUPERSEDED。
 POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/resume?userId={{userId}}
 Accept: application/json
 
-### 查询订单；orderId 来自 currentPeriod、pendingRenewal 或 pendingSettlement
-# RENEWING 期间尚未分配新一期 orderId，有 pendingSettlement 时先查询旧单；进入 WAITING_LOCK 后才有 pendingRenewal.orderId。
+### 按已知 orderId 查询订单
+# 查询首期券订单时，将租约的 trialOrderId 填入 orderId。
 # 查询读取 order_view。订单创建事件完成投影前，详情返回业务 code=404。
 # LOCKING / DEDUCTING 表示冻结或扣款未确认；SETTLED 表示结算完成，INSUFFICIENT_FUNDS 表示余额不足。
 # 订单 trialVoucher 非空表示首期券支付，后续钱包订单为 null；租约顶层 trialVoucher 仍保留初始信息。

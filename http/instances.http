@@ -136,7 +136,7 @@ Accept: application/json
 # maxKbps 单位为 kbit/s，maxBurstKbits 单位为 kbit；同一端口的 ingress/egress 使用相同限制。
 # parentPort/subPort 省略或 null 时保持不变；都为空时直接返回 HTTP 200 和 operationId: null，不创建操作。
 # 指定端口的 maxKbps/maxBurstKbits 均为 0 表示不限速。
-# 实际更新必填带时区的 expiresAt；成功后才切换当前记录并将旧记录标记 CANCELLED，失败保留原生效记录。
+# 实际更新必填 expiresAt，格式为 yyyy-MM-dd HH:mm:ss，按 API_TIME_ZONE 解析。成功后切换当前记录并将旧记录标记 CANCELLED，失败保留原生效记录。
 # 成功记录返回 switchedAt 和 replacedQosId；旧记录的 cancelledAt 与本次 switchedAt 相同。
 # service 先登记请求再发给 Actor，确认实际完成结果后写历史、当前记录和实例 QoS 字段；HTTP 202 不代表更新已完成。
 # 到期后内置定时任务恢复父子端口默认限速，确认成功后标记 EXPIRED；失败保留当前记录并自动重试。
@@ -150,7 +150,7 @@ Accept: application/json
 {
   "parentPort": {"maxKbps": 102400, "maxBurstKbits": 10240},
   "subPort": {"maxKbps": 51200, "maxBurstKbits": 5120},
-  "expiresAt": "2026-12-01T00:00:00+08:00"
+  "expiresAt": "2026-12-01 00:00:00"
 }
 
 ### 10. 取消父端口限速，保留子端口当前限制
@@ -161,7 +161,7 @@ Accept: application/json
 
 {
   "parentPort": {"maxKbps": 0, "maxBurstKbits": 0},
-  "expiresAt": "2026-12-01T00:00:00+08:00"
+  "expiresAt": "2026-12-01 00:00:00"
 }
 
 ### 10a. 两个端口均为空，直接返回成功
@@ -198,7 +198,7 @@ Accept: application/json
 # result 为数组，按 createdAt 降序、instanceId 升序；无分页，默认包含所有阶段（含 DELETED）。
 # QoS 字段返回父子端口当前速率，操作记录见第 10b/10c 项。
 # 初始 QoS 字段由 service 扫描 ACTIVE 实例补齐，可能晚于其他实例字段。
-# 端口转发见第 13 项，时间默认携带 +08:00。
+# 端口转发见第 13 项。响应中的时间格式为 yyyy-MM-dd HH:mm:ss。
 GET {{baseUrl}}/api/v1/instances
 X-TEST-USERID: {{userId}}
 Accept: application/json

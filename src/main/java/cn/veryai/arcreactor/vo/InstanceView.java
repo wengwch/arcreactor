@@ -1,0 +1,79 @@
+package cn.veryai.arcreactor.vo;
+
+import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
+import cn.veryai.arcreactor.entity.InstanceViewEntity;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.time.Instant;
+
+import cn.veryai.arcreactor.enums.VMStatus;
+import lombok.Data;
+import lombok.ToString;
+import org.springframework.beans.BeanUtils;
+
+@Data
+public class InstanceView {
+    private String instanceId;
+    private String requestId;
+    private String name;
+    private String description;
+    private String userId;
+    private String regionId;
+    private String imageCategoryId;
+    private String imageId;
+    private String imageName;
+    private String flavorId;
+    private String cpuName;
+    private String gpuName;
+    private String hypervisorType;
+    private Integer vcpus;
+    private Long memoryGb;
+    private Long diskGb;
+    private Integer gpuCount;
+    private InstancePhase phase;
+    private String hypervisorId;
+    private String hostname;
+    private String reservationId;
+
+    private int sshPort;
+    private String sshUsername;
+    @ToString.Exclude
+    private String sshPasswd;
+    private String sshIP;
+    private String sshDomain;
+    private String jupyterIP;
+    private String jupyterDomain;
+    @ToString.Exclude
+    private String jupyterToken;
+    private int jupyterPort;
+    private String parentMacAddress;
+    private String parentFixedIp;
+    private Integer parentMaxKbps;
+    private Integer parentMaxBurstKbits;
+    private String subFixedIp;
+    private Integer subMaxKbps;
+    private Integer subMaxBurstKbits;
+    private String subFloatingIpAddress;
+
+    private String failureCode;
+    private String failureMessage;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant failedAt;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant deletedAt;
+    private long workflowVersion;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant createdAt;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant updatedAt;
+
+    public static InstanceView from(InstanceViewEntity entity) {
+        if (entity == null) return null;
+        InstanceView view = new InstanceView();
+        BeanUtils.copyProperties(entity, view);
+        return view;
+    }
+
+    public VMStatus getVmStatus() {
+        return phase.getVmStatus();
+    }
+}

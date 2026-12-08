@@ -5,13 +5,15 @@
         <id column="id" property="id"/>
         <result column="name" property="name"/>
         <result column="description" property="description"/>
-        <result column="gpu_type" property="gpuType"/>
+        <result column="gpu_type" property="gpuType"
+                typeHandler="cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler"/>
         <result column="hours" property="hours"/>
         <result column="created_at" property="createdAt" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
         <result column="expires_at" property="expiresAt" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
         <result column="status" property="status"/>
         <result column="user_id" property="userId"/>
         <result column="locked_order_id" property="lockedOrderId"/>
+        <result column="locked_gpu_type" property="lockedGpuType"/>
         <result column="locked_hours" property="lockedHours"/>
         <result column="locked_at" property="lockedAt" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
         <result column="used_at" property="usedAt" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
@@ -22,13 +24,14 @@
         id, name, description, gpu_type, hours, created_at, expires_at,
         CASE WHEN status = 'AVAILABLE' AND expires_at &lt;= CURRENT_TIMESTAMP(6)
              THEN 'EXPIRED' ELSE status END AS status,
-        user_id, locked_order_id, locked_hours, locked_at, used_at
+        user_id, locked_order_id, locked_gpu_type, locked_hours, locked_at, used_at
     </sql>
 
     <insert id="insert">
         INSERT INTO trial_voucher
             (id, name, description, gpu_type, hours, created_at, expires_at, status, user_id)
-        VALUES (#{id}, #{name}, #{description}, #{gpuType}, #{hours},
+        VALUES (#{id}, #{name}, #{description},
+            #{gpuType,jdbcType=VARCHAR,typeHandler=cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler}, #{hours},
             #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
             #{expiresAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{status}, #{userId})
     </insert>
@@ -49,11 +52,11 @@
 
     <update id="lock">
         UPDATE trial_voucher
-        SET status = 'LOCKED', locked_order_id = #{orderId}, locked_hours = #{hours},
+        SET status = 'LOCKED', locked_order_id = #{orderId}, locked_gpu_type = #{gpuType}, locked_hours = #{hours},
             locked_at = CURRENT_TIMESTAMP(6)
-        WHERE id = #{id} AND user_id = #{userId} AND gpu_type = #{gpuType}
+        WHERE id = #{id} AND user_id = #{userId}
           AND status = 'AVAILABLE' AND locked_order_id IS NULL
-          AND hours &gt;= #{hours} AND expires_at &gt; CURRENT_TIMESTAMP(6)
+          AND expires_at &gt; CURRENT_TIMESTAMP(6)
     </update>
 
     <update id="markUsed">

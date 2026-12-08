@@ -2,17 +2,23 @@ package cn.veryai.arcreactor.vo;
 
 import cn.veryai.arcreactor.entity.HypervisorTypeEntity;
 import java.math.BigDecimal;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 /** 实例规格各计费周期的原价和折扣价，单位为元。 */
-public record FlavorPriceView(
-    BigDecimal originalHourlyPayPrice,
-    BigDecimal originalDailyPayPrice,
-    BigDecimal originalWeeklyPayPrice,
-    BigDecimal originalMonthlyPayPrice,
-    BigDecimal discountHourlyPayPrice,
-    BigDecimal discountDailyPayPrice,
-    BigDecimal discountWeeklyPayPrice,
-    BigDecimal discountMonthlyPayPrice) {
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class FlavorPriceView {
+  private BigDecimal originalHourlyPayPrice;
+  private BigDecimal originalDailyPayPrice;
+  private BigDecimal originalWeeklyPayPrice;
+  private BigDecimal originalMonthlyPayPrice;
+  private BigDecimal discountHourlyPayPrice;
+  private BigDecimal discountDailyPayPrice;
+  private BigDecimal discountWeeklyPayPrice;
+  private BigDecimal discountMonthlyPayPrice;
 
   public static FlavorPriceView from(HypervisorTypeEntity type, int gpuCount) {
     BigDecimal gpus = BigDecimal.valueOf(gpuCount);

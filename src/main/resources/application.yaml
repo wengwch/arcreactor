@@ -70,7 +70,7 @@ spring:
       FAIL_ON_EMPTY_BEANS: false
     deserialization:
       FAIL_ON_UNKNOWN_PROPERTIES: false
-    time-zone: Asia/Shanghai
+    time-zone: "${API_TIME_ZONE:Asia/Shanghai}"
     write:
       WRITE_BIGDECIMAL_AS_PLAIN: true
 mybatis:

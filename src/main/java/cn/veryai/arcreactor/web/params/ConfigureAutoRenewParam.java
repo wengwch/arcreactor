@@ -1,3 +1,8 @@
 package cn.veryai.arcreactor.web.params;
 
-public record ConfigureAutoRenewParam(boolean enabled) {}
+import lombok.Data;
+
+@Data
+public class ConfigureAutoRenewParam {
+    private boolean enabled;
+}

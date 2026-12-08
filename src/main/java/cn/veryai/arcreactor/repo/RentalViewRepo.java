@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.repo;
 
+import cn.veryai.arcreactor.actor.lease.model.LeaseState;
 import cn.veryai.arcreactor.entity.LeaseDueEntry;
 import cn.veryai.arcreactor.entity.LeaseViewEntity;
 import cn.veryai.arcreactor.entity.OrderViewEntity;
@@ -21,6 +22,11 @@ public class RentalViewRepo {
 
     public List<LeaseViewEntity> findLeasesByUser(String userId) {
         return mapper.findLeasesByUser(userId);
+    }
+
+    public List<LeaseViewEntity> findLeasesByUserAndUpdateTime(
+            String userId, Instant startTime, Instant endTime, List<LeaseState.Phase> phases) {
+        return mapper.findLeasesByUserAndUpdateTime(userId, startTime, endTime, phases);
     }
 
     public LeaseViewEntity findLeaseByUserAndId(String userId, String leaseId) {

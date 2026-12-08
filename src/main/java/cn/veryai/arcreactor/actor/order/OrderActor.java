@@ -159,7 +159,7 @@ public final class OrderActor extends EventSourcedBehavior<OrderCommand, OrderEv
 
   private static boolean matches(OrderState state, String userId, String leaseId, TrialVoucherPayment trialVoucher) {
     return Objects.equals(state.userId(), userId) && Objects.equals(state.leaseId(), leaseId)
-        && Objects.equals(state.trialVoucher(), trialVoucher);
+        && TrialVoucherPayment.sameBinding(state.trialVoucher(), trialVoucher);
   }
 
   private static boolean hasText(String value) {

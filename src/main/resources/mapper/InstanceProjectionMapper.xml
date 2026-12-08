@@ -45,7 +45,7 @@
           #{requestId},
           #{spec.name,jdbcType=VARCHAR},
           #{spec.metadata.description,jdbcType=LONGVARCHAR},
-          #{spec.share.userId,jdbcType=VARCHAR},
+          #{spec.userId,jdbcType=VARCHAR},
           #{spec.clusterId,jdbcType=VARCHAR},
           #{spec.region,jdbcType=VARCHAR},
           #{spec.image.imageCategoryId,jdbcType=VARCHAR},

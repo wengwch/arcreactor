@@ -54,10 +54,12 @@ import cn.veryai.arcreactor.actor.order.command.GetOrderState;
 import cn.veryai.arcreactor.actor.order.command.OrderCommand;
 import cn.veryai.arcreactor.actor.order.command.SettleOrder;
 import cn.veryai.arcreactor.actor.order.model.OrderState;
+import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
 import cn.veryai.arcreactor.service.RentalPriceService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -140,19 +142,23 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
   }
 
   private Effect<LeaseEvent, LeaseState> onCreate(LeaseState state, CreateLease command) {
-    String userId = command.spec().share().userId();
+    String userId = command.spec().userId();
     if (state.phase() != Phase.NEW) {
       boolean sameRequest = Objects.equals(state.userId(), userId)
           && Objects.equals(state.requestId(), command.requestId());
       return reply(state, command.replyTo(), sameRequest ? null : "REQUEST_CONFLICT");
     }
-    if (command.trialVoucher() != null && command.spec().gpuCount() <= 0) {
-      return reply(state, command.replyTo(), "TRIAL_VOUCHER_INVALID_REQUEST");
+    var trialVoucher = command.trialVoucher();
+    RentalPlan firstPlan = command.plan();
+    if (trialVoucher != null) {
+      int gpuCount = command.spec().gpuCount();
+      if (gpuCount <= 0 || trialVoucher.hours() <= 0) {
+        return reply(state, command.replyTo(), "TRIAL_VOUCHER_INVALID_REQUEST");
+      }
+      firstPlan = new RentalPlan(RentalPlan.Unit.HOUR, Math.ceilDiv(trialVoucher.hours(), gpuCount));
     }
     LeaseCreated created = new LeaseCreated(userId, command.requestId(),
-        command.spec(), command.plan(), command.autoRenew(), command.trialVoucher());
-    RentalPlan firstPlan = command.trialVoucher() == null ? command.plan()
-        : new RentalPlan(RentalPlan.Unit.HOUR, command.trialVoucher().hours());
+        command.spec(), command.plan(), command.autoRenew(), trialVoucher, Instant.now().truncatedTo(ChronoUnit.MICROS));
     return Effect().persist(List.of(created, purchaseRequested(firstPlan, 1, 1, null), retryScheduled()))
         .thenRun(updated -> {
           command.replyTo().tell(LeaseReply.accepted(updated));
@@ -491,7 +497,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
   private boolean matches(LeaseState state, OrderState order, BigDecimal amount) {
     return leaseId.equals(order.leaseId()) && Objects.equals(state.userId(), order.userId())
         && amount.compareTo(order.amount()) == 0
-        && Objects.equals(state.trialVoucherFor(order.orderId()), order.trialVoucher());
+        && TrialVoucherPayment.sameBinding(state.trialVoucherFor(order.orderId()), order.trialVoucher());
   }
 
   private EffectBuilder<LeaseEvent, LeaseState> recordRetryFailure(LeaseState state, String error) {
@@ -669,7 +675,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
   public EventHandler<LeaseState, LeaseEvent> eventHandler() {
     return newEventHandlerBuilder().forAnyState()
         .onEvent(LeaseCreated.class, (state, event) -> state.created(event.userId(), event.requestId(),
-            event.instanceSpec(), event.plan(), event.autoRenew(), event.trialVoucher()))
+            event.instanceSpec(), event.plan(), event.autoRenew(), event.trialVoucher(), event.createdAt()))
         .onEvent(RenewalPlanChanged.class, (state, event) -> state.renewalPlanChanged(event.plan(), event.planRevision()))
         .onEvent(AutoRenewConfigured.class, (state, event) -> state.autoRenewConfigured(event.enabled()))
         .onEvent(RenewalStarted.class, (state, event) -> state.renewalStarted())

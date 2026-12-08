@@ -8,9 +8,11 @@ import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.repo.GpuTypeRepo;
 import cn.veryai.arcreactor.repo.TrialVoucherRepo;
 import cn.veryai.arcreactor.web.params.CreateTrialVoucherParam;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class TrialVoucherService {
+    private static final int MAX_GPU_TYPE_CSV_BYTES = 65_535;
     private final TrialVoucherRepo repo;
     private final GpuTypeRepo gpuTypes;
 
@@ -42,24 +45,35 @@ public class TrialVoucherService {
 
     @Transactional
     public TrialVoucherEntity create(CreateTrialVoucherParam param) {
-        String userId = param.userId();
+        String userId = param.getUserId();
         if (!hasText(userId) || userId.length() > 255) {
             throw new BaseException(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
         }
         Instant now = Instant.now();
-        if (param.expiresAt() == null || !param.expiresAt().isAfter(now)) {
+        if (param.getExpiresAt() == null || !param.getExpiresAt().isAfter(now)) {
             throw new BaseException(ErrorCode.TRIAL_VOUCHER_EXPIRY_INVALID);
         }
-        if (param.hours() <= 0) throw new BaseException(ErrorCode.TRIAL_VOUCHER_HOURS_INVALID);
-        if (gpuTypes.findById(param.gpuType()) == null) throw new BaseException(ErrorCode.GPU_TYPE_NOT_FOUND);
+        if (param.getHours() <= 0) throw new BaseException(ErrorCode.TRIAL_VOUCHER_HOURS_INVALID);
+        Set<String> gpuTypeIds = Objects.requireNonNullElse(param.getGpuType(), Set.of());
+        if (String.join(",", gpuTypeIds).getBytes(StandardCharsets.UTF_8).length > MAX_GPU_TYPE_CSV_BYTES) {
+            throw new BaseException(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
+        }
+        for (String gpuTypeId : gpuTypeIds) {
+            if (!hasText(gpuTypeId) || gpuTypeId.contains(",")) {
+                throw new BaseException(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
+            }
+            if (gpuTypes.findById(gpuTypeId) == null) {
+                throw new BaseException(ErrorCode.GPU_TYPE_NOT_FOUND);
+            }
+        }
         TrialVoucherEntity voucher = new TrialVoucherEntity();
         voucher.setId(UUID.randomUUID().toString());
-        voucher.setName(param.name());
-        voucher.setDescription(param.description());
-        voucher.setGpuType(param.gpuType());
-        voucher.setHours(param.hours());
+        voucher.setName(param.getName());
+        voucher.setDescription(param.getDescription());
+        voucher.getGpuType().addAll(gpuTypeIds);
+        voucher.setHours(param.getHours());
         voucher.setCreatedAt(now);
-        voucher.setExpiresAt(param.expiresAt());
+        voucher.setExpiresAt(param.getExpiresAt());
         voucher.setStatus(Status.AVAILABLE);
         voucher.setUserId(userId);
         repo.insert(voucher);
@@ -78,14 +92,18 @@ public class TrialVoucherService {
         return get(userId, id);
     }
 
-    /** Preflight only; lock repeats all checks in the database transaction. */
+    /** Checks voucher eligibility and the requested GPU-hour allowance before creating a lease. */
     public void validateForLease(String userId, String voucherId, String gpuType, int hours) {
         if (!hasText(userId) || !hasText(voucherId) || !hasText(gpuType)) {
             throw new BaseException(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
         }
         TrialVoucherEntity voucher = repo.findById(voucherId);
-        ErrorCode error = validateIdentity(voucher, userId, gpuType, hours);
-        if (error == null) error = availabilityError(voucher);
+        ErrorCode error = validateIdentity(voucher, userId, gpuType);
+        if (error != null) throw new BaseException(error);
+        if (hours <= 0 || hours > voucher.getHours()) {
+            throw new BaseException(ErrorCode.TRIAL_VOUCHER_HOURS_INVALID);
+        }
+        error = availabilityError(voucher);
         if (error != null) throw new BaseException(error);
     }
 
@@ -93,10 +111,10 @@ public class TrialVoucherService {
     public OperationResult lock(String userId, String orderId, TrialVoucherPayment payment) {
         if (!validRequest(userId, orderId, payment)) return rejected(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
         TrialVoucherEntity voucher = repo.findByIdForUpdate(payment.voucherId());
-        ErrorCode error = validateIdentity(voucher, userId, payment.gpuType(), payment.hours());
+        ErrorCode error = validateIdentity(voucher, userId, payment.gpuType());
         if (error != null) return rejected(error);
         if (voucher.getLockedOrderId() != null) {
-            error = bindingError(voucher, orderId, payment.hours());
+            error = bindingError(voucher, orderId, payment.gpuType());
             if (error != null) return rejected(error);
             // A late retry must never reopen a settled voucher or fail because it has since expired.
             return voucher.getStatus() == Status.LOCKED || voucher.getStatus() == Status.USED
@@ -119,10 +137,10 @@ public class TrialVoucherService {
     public OperationResult settle(String userId, String orderId, TrialVoucherPayment payment) {
         if (!validRequest(userId, orderId, payment)) return rejected(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
         TrialVoucherEntity voucher = repo.findByIdForUpdate(payment.voucherId());
-        ErrorCode error = validateIdentity(voucher, userId, payment.gpuType(), payment.hours());
+        ErrorCode error = validateIdentity(voucher, userId, payment.gpuType());
         if (error != null) return rejected(error);
         if (voucher.getLockedOrderId() == null) return rejected(ErrorCode.TRIAL_VOUCHER_NOT_LOCKED);
-        error = bindingError(voucher, orderId, payment.hours());
+        error = bindingError(voucher, orderId, payment.gpuType());
         if (error != null) return rejected(error);
         if (voucher.getStatus() == Status.USED) return accepted();
         if (voucher.getStatus() != Status.LOCKED) return rejected(ErrorCode.TRIAL_VOUCHER_NOT_LOCKED);
@@ -133,11 +151,13 @@ public class TrialVoucherService {
         return accepted();
     }
 
-    private static ErrorCode validateIdentity(TrialVoucherEntity voucher, String userId, String gpuType, int hours) {
+    private static ErrorCode validateIdentity(TrialVoucherEntity voucher, String userId, String gpuType) {
         if (voucher == null) return ErrorCode.TRIAL_VOUCHER_NOT_FOUND;
         if (!Objects.equals(voucher.getUserId(), userId)) return ErrorCode.TRIAL_VOUCHER_USER_MISMATCH;
-        if (!Objects.equals(voucher.getGpuType(), gpuType)) return ErrorCode.TRIAL_VOUCHER_GPU_TYPE_MISMATCH;
-        if (hours <= 0 || hours > voucher.getHours()) return ErrorCode.TRIAL_VOUCHER_HOURS_INVALID;
+        Set<String> allowedGpuTypes = voucher.getGpuType();
+        if (allowedGpuTypes != null && !allowedGpuTypes.isEmpty() && !allowedGpuTypes.contains(gpuType)) {
+            return ErrorCode.TRIAL_VOUCHER_GPU_TYPE_MISMATCH;
+        }
         return null;
     }
 
@@ -151,12 +171,15 @@ public class TrialVoucherService {
         };
     }
 
-    private static ErrorCode bindingError(TrialVoucherEntity voucher, String orderId, int hours) {
+    private static ErrorCode bindingError(TrialVoucherEntity voucher, String orderId, String gpuType) {
         if (!Objects.equals(voucher.getLockedOrderId(), orderId)) {
             return voucher.getStatus() == Status.USED
                     ? ErrorCode.TRIAL_VOUCHER_ALREADY_USED : ErrorCode.TRIAL_VOUCHER_ALREADY_LOCKED;
         }
-        return Objects.equals(voucher.getLockedHours(), hours) ? null : ErrorCode.TRIAL_VOUCHER_BINDING_CONFLICT;
+        if (!Objects.equals(voucher.getLockedGpuType(), gpuType)) {
+            return ErrorCode.TRIAL_VOUCHER_BINDING_CONFLICT;
+        }
+        return null;
     }
 
     private static boolean validRequest(String userId, String orderId, TrialVoucherPayment payment) {

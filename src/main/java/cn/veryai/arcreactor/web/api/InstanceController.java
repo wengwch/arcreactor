@@ -1,19 +1,20 @@
 package cn.veryai.arcreactor.web.api;
 
-import cn.veryai.arcreactor.entity.InstanceViewEntity;
+import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
 import cn.veryai.arcreactor.entity.PortForwardingEntity;
 import cn.veryai.arcreactor.service.InstanceQueryService;
 import cn.veryai.arcreactor.service.InstanceService;
 import cn.veryai.arcreactor.vo.CreateInstanceResult;
 import cn.veryai.arcreactor.vo.InstanceMutationResult;
+import cn.veryai.arcreactor.vo.InstanceView;
 import cn.veryai.arcreactor.vo.RespWrapper;
 import cn.veryai.arcreactor.web.params.CreateInstanceParam;
 import cn.veryai.arcreactor.web.params.CreateUserForwardingParam;
-import cn.veryai.arcreactor.web.params.QueryUserInstancesParam;
 import cn.veryai.arcreactor.web.params.UpdateInstanceQosParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 import lombok.RequiredArgsConstructor;
@@ -22,12 +23,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.CurrentSecurityContext;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -53,20 +54,23 @@ public class InstanceController {
 
     @Operation(summary = "查询实例列表", description = "查询当前用户的实例，支持按区域和实例阶段筛选。")
     @GetMapping
-    public List<InstanceViewEntity> listInstances(
+    public List<InstanceView> listInstances(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
-            @Valid @ModelAttribute QueryUserInstancesParam param) {
-        return instanceQueryService.list(userId, param.getRegionId(), param.getPhase());
+            @RequestParam(name = "regionId", required = false) @Size(max = 255) String regionId,
+            @RequestParam(name = "phase", required = false) InstancePhase phase) {
+        return instanceQueryService.list(userId, regionId, phase).stream()
+                .map(InstanceView::from)
+                .toList();
     }
 
     @Operation(
         summary = "查询实例详情",
         description = "从实例投影读取当前用户实例的资源配置、连接信息和生命周期状态。")
     @GetMapping("/{instanceId}")
-    public InstanceViewEntity getInstance(
+    public InstanceView getInstance(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("instanceId") String instanceId) {
-        return instanceQueryService.get(userId, instanceId);
+        return InstanceView.from(instanceQueryService.get(userId, instanceId));
     }
 
     @Operation(
@@ -134,7 +138,7 @@ public class InstanceController {
             @PathVariable("instanceId") String instanceId,
             @Valid @RequestBody UpdateInstanceQosParam param) {
         return instanceService.updateQos(userId, instanceId, param).thenApply(result -> ResponseEntity
-                .status(result.operationId() == null ? HttpStatus.OK : HttpStatus.ACCEPTED)
+                .status(result.getOperationId() == null ? HttpStatus.OK : HttpStatus.ACCEPTED)
                 .body(RespWrapper.success(result)));
     }
 }

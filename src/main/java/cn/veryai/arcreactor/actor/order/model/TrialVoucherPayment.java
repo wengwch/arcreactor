@@ -2,11 +2,16 @@ package cn.veryai.arcreactor.actor.order.model;
 
 import java.io.Serializable;
 
-/** Immutable voucher binding saved with the order before reserving the voucher. */
+/** Immutable voucher binding saved with the order. Hours are the GPU-hours requested from the voucher. */
 public record TrialVoucherPayment(String voucherId, String gpuType, int hours) implements Serializable {
   public TrialVoucherPayment {
-    if (voucherId == null || voucherId.isBlank() || gpuType == null || gpuType.isBlank() || hours <= 0) {
-      throw new IllegalArgumentException("Voucher, GPU type and positive trial hours are required");
+    if (voucherId == null || voucherId.isBlank() || gpuType == null || gpuType.isBlank()) {
+      throw new IllegalArgumentException("Voucher and GPU type are required");
     }
+  }
+
+  public static boolean sameBinding(TrialVoucherPayment expected, TrialVoucherPayment actual) {
+    if (expected == null || actual == null) return expected == actual;
+    return expected.voucherId().equals(actual.voucherId()) && expected.gpuType().equals(actual.gpuType());
   }
 }

@@ -1,7 +1,8 @@
 package cn.veryai.arcreactor.entity;
 
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
-import java.time.OffsetDateTime;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import java.time.Instant;
 import lombok.Data;
 import lombok.ToString;
 import lombok.experimental.FieldNameConstants;
@@ -76,9 +77,13 @@ public class InstanceViewEntity {
     private String osTrunkId;
     private String failureCode;
     private String failureMessage;
-    private OffsetDateTime failedAt;
-    private OffsetDateTime deletedAt;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant failedAt;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant deletedAt;
     private long workflowVersion;
-    private OffsetDateTime createdAt;
-    private OffsetDateTime updatedAt;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant createdAt;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant updatedAt;
 }

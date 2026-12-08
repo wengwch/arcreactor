@@ -1,52 +1,93 @@
 package cn.veryai.arcreactor.vo;
 
-import cn.veryai.arcreactor.actor.lease.model.LeasePeriod;
-import cn.veryai.arcreactor.actor.lease.model.LeasePurchase;
-import cn.veryai.arcreactor.actor.lease.model.LeaseSettlement;
 import cn.veryai.arcreactor.actor.lease.model.LeaseState;
 import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
 import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
 import cn.veryai.arcreactor.entity.LeaseViewEntity;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 /** Public rental status excludes the persisted instance credentials. */
-public record LeaseView(String leaseId, String userId, LeaseState.Phase phase, long periodSeq,
-        LeasePeriod currentPeriod, Instant lastPeriodEndsAt, RentalPlan renewalPlan, long planRevision, boolean autoRenew,
-        LeasePurchase pendingRenewal, LeaseSettlement pendingSettlement,
-        Instant terminatedAt, Instant nextActionAt, boolean settled, String error, TrialVoucherPayment trialVoucher,
-        String trialOrderId) {
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class LeaseView {
+    private String leaseId;
+    private String userId;
+    private LeaseState.Phase phase;
+    private long periodSeq;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant lastPeriodEndsAt;
+    private RentalPlan renewalPlan;
+    private long planRevision;
+    private boolean autoRenew;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant terminatedAt;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant nextActionAt;
+    private boolean settled;
+    private String error;
+    private TrialVoucherPayment trialVoucher;
+    private String trialOrderId;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant createdAt;
 
     public static LeaseView from(LeaseState state) {
-        return new LeaseView(state.leaseId(), state.userId(), state.phase(), state.periodSeq(), state.currentPeriod(),
+        return from(state, state.createdAt());
+    }
+
+    public static LeaseView from(LeaseState state, Instant createdAt) {
+        return new LeaseView(state.leaseId(), state.userId(), state.phase(), state.periodSeq(),
                 state.lastPeriodEndsAt(), state.renewalPlan(), state.planRevision(), state.autoRenew(),
-                state.pendingRenewal(), state.pendingSettlement(), state.terminatedAt(),
-                state.nextActionAt(), state.settled(), state.error(), state.trialVoucher(), state.trialOrderId());
+                state.terminatedAt(), state.nextActionAt(), state.settled(), state.error(),
+                state.trialVoucher(), state.trialOrderId(), createdAt);
     }
 
     public static LeaseView from(LeaseViewEntity view) {
-        LeasePeriod currentPeriod = view.getCurrentOrderId() == null ? null
-                : new LeasePeriod(view.getPeriodSeq(), view.getCurrentOrderId(),
-                        new RentalPlan(view.getCurrentPlanUnit(), view.getCurrentPlanQuantity()), view.getCurrentAmount(),
-                        view.getCurrentStartsAt(), view.getCurrentEndsAt());
         RentalPlan renewalPlan = new RentalPlan(view.getRenewalPlanUnit(), view.getRenewalPlanQuantity());
-        // The first voucher purchase can have a different duration from the wallet renewal plan.
-        LeasePurchase pendingRenewal = view.getPendingOrderId() == null ? null
-                : new LeasePurchase(view.getPendingOrderId(), view.getPeriodSeq() + 1,
-                        new RentalPlan(view.getPendingPlanUnit(), view.getPendingPlanQuantity()),
-                        view.getPendingAmount(), view.getPendingPlanRevision(), view.getPendingStartsAt());
-        LeaseSettlement pendingSettlement = view.getSettlementOrderId() == null ? null
-                : new LeaseSettlement(view.getSettlementOrderId(),
-                        view.getSettlementAmount(), view.getSettlementDeductAmount());
         boolean settled = (view.getPhase() == LeaseState.Phase.TERMINATING || view.getPhase() == LeaseState.Phase.TERMINATED)
-                && currentPeriod == null && pendingRenewal == null && pendingSettlement == null;
+                && view.getCurrentOrderId() == null
+                && view.getPendingOrderId() == null
+                && view.getSettlementOrderId() == null;
         return new LeaseView(view.getLeaseId(), view.getUserId(), view.getPhase(), view.getPeriodSeq(),
-                currentPeriod, view.getLastPeriodEndsAt(), renewalPlan, view.getPlanRevision(),
-                view.isAutoRenew(), pendingRenewal, pendingSettlement, view.getTerminatedAt(),
+                view.getLastPeriodEndsAt(), renewalPlan, view.getPlanRevision(), view.isAutoRenew(), view.getTerminatedAt(),
                 view.getNextActionAt(), settled, view.getError(), view.getTrialVoucherId() == null ? null
                         : new TrialVoucherPayment(view.getTrialVoucherId(), view.getGpuType(), view.getTrialHours()),
-                view.getTrialOrderId());
+                view.getTrialOrderId(), view.getCreatedAt());
     }
 
-    public record Created(LeaseView lease, String username, String password, String jupyterToken) {}
-    public record Mutation(boolean accepted, String error, LeaseView lease) {}
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class WithInstance {
+        @JsonUnwrapped
+        private LeaseView lease;
+        private InstanceView instance;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Created {
+        private LeaseView lease;
+        private String username;
+        @ToString.Exclude
+        private String password;
+        @ToString.Exclude
+        private String jupyterToken;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Mutation {
+        private boolean accepted;
+        private String error;
+        private LeaseView lease;
+    }
 }

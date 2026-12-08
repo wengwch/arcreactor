@@ -39,6 +39,12 @@ Pekko 1.7.0 会捕获该异常并输出告警，虚拟线程执行器仍会创�
 当前 `virtual-thread-dispatcher` 配置为普通 `Dispatcher`，告警中出现 `BalancingDispatcher`
 不表示应用配置了该类型。补齐上述 VM options 后重新启动即可开放所需的反射访问。
 
+## 接口时区
+
+`API_TIME_ZONE` 指定接口使用的时区，默认值为 `Asia/Shanghai`。例如，在东京部署时，设置环境变量 `API_TIME_ZONE=Asia/Tokyo` 并重启服务。
+请求体和查询参数中的 `yyyy-MM-dd HH:mm:ss` 时间按此时区解析，响应中使用该格式的时间也按此时区展示。
+例如，东京部署收到的体验券到期时间 `2027-01-01 09:00:00` 对应 `2027-01-01T00:00:00Z`。
+
 ## Redis 会话
 
 应用通过 `spring-boot-starter-session-data-redis` 自动配置 Spring Session，
@@ -102,7 +108,7 @@ curl 'http://localhost:8080/api/v1/leases' \
 
 当前用户通过 `/api/v1/instances` 查询和管理实例，通过 `/api/v1/shares` 访问共享存储。
 公开接口按当前用户从数据库读取实例、共享存储、租约和订单。刚提交的异步操作会在投影更新后反映到查询结果中。体验券列表也按当前用户查询。
-通过用户接口创建实例和租约时，Controller 将 `authentication.name` 写入参数对象的 `userId`（租约为 `instance.userId`）。客户端可以省略该字段，传入的值会被忽略。用户接口的资源查询和变更使用认证用户检查归属，
+通过用户接口创建实例和租约时，Controller 将 `authentication.name` 写入创建参数的顶层 `userId`，请求体可省略该字段。用户接口的资源查询和变更使用认证用户检查归属，
 访问其他用户的资源沿用资源不存在的业务错误。
 内部实例接口 `/iapi/v1/instances` 和租约接口 `/iapi/v1/leases` 在创建、查询和变更时均从必填查询参数 `userId` 取得资源所有者。
 内部服务通过 `POST /iapi/v1/shares?userId={userId}` 创建指定用户的共享存储，使用响应中的 `shareId` 调用 `GET /iapi/v1/shares/{shareId}?userId={userId}` 查询详情。

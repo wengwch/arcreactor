@@ -17,5 +17,9 @@ public interface InstanceViewMapper {
             @Param("userId") String userId,
             @Param("instanceId") String instanceId);
 
+    List<InstanceViewEntity> findByUserAndIds(
+            @Param("userId") String userId,
+            @Param("instanceIds") List<String> instanceIds);
+
     boolean existsByUserAndId(@Param("userId") String userId, @Param("instanceId") String instanceId);
 }

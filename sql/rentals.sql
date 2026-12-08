@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS lease_view (
   next_action_at TIMESTAMP(6) NULL,
   error TEXT,
   workflow_version BIGINT NOT NULL,
+  created_at TIMESTAMP(6) NULL,
   updated_at TIMESTAMP(6) NOT NULL,
   PRIMARY KEY (lease_id),
   INDEX idx_lease_due (next_action_at, lease_id),

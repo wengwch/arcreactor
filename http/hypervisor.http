@@ -12,7 +12,7 @@ Content-Type: application/json
 <> 2026-11-16T131011.500.json
 <> 2026-11-03T145110.200.json
 
-###
+### 设置维护计划，expectedMaintenanceTime 按 API_TIME_ZONE 解析，格式为 yyyy-MM-dd HH:mm:ss
 PUT http://localhost:8080/iapi/v1/hypervisor-hosts/37a385cc-926d-4e4d-9d7a-5dd7f447a007/maintenance-plan
 Content-Type: application/json
 

@@ -11,6 +11,7 @@ import lombok.Data;
 public class LeaseViewEntity {
     private String leaseId;
     private String userId;
+    private Instant createdAt;
     private String trialVoucherId;
     private String gpuType;
     private Integer trialHours;

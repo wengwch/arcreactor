@@ -1,11 +1,12 @@
 package cn.veryai.arcreactor.web.params;
 
 import cn.veryai.arcreactor.actor.instance.model.PortBandwidthLimit;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
-import java.time.OffsetDateTime;
+import java.time.Instant;
 import lombok.Data;
 
 @Data
@@ -14,7 +15,8 @@ public class UpdateInstanceQosParam {
   private BandwidthLimitParam parentPort;
   @Valid
   private BandwidthLimitParam subPort;
-  private OffsetDateTime expiresAt;
+  @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+  private Instant expiresAt;
 
   @AssertTrue(message = "expiresAt is required for a QoS update")
   public boolean isExpiryValid() {

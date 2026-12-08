@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.With;
 
 @Data
 public class CreateInstanceParam {
@@ -29,6 +30,6 @@ public class CreateInstanceParam {
   @NotBlank
   @Size(max = 255)
   private String regionId;
-  @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+
   private String userId;
 }

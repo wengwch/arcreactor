@@ -23,7 +23,10 @@ public interface LeaseProjectionMapper {
             @Param("gpuType") String gpuType,
             @Param("trialHours") Integer trialHours,
             @Param("version") long version,
+            @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt);
+
+    int backfillCreatedAt(@Param("leaseId") String leaseId, @Param("createdAt") Instant createdAt);
 
     int updateRenewalPlan(
             @Param("leaseId") String leaseId,

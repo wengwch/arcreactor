@@ -21,6 +21,10 @@ public class InstanceViewRepo {
         return mapper.findByUserAndId(userId, instanceId);
     }
 
+    public List<InstanceViewEntity> findByUserAndIds(String userId, List<String> instanceIds) {
+        return mapper.findByUserAndIds(userId, instanceIds);
+    }
+
     public boolean existsByUserAndId(String userId, String instanceId) {
         return mapper.existsByUserAndId(userId, instanceId);
     }

@@ -1,16 +1,23 @@
 package cn.veryai.arcreactor.vo;
 
 import cn.veryai.arcreactor.entity.GpuTypeEntity;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
-public record GpuTypeView(
-        String id,
-        String name,
-        String vendorName,
-        String vendorCode,
-        String productName,
-        String productCode,
-        String description,
-        int vram) {
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class GpuTypeView {
+    private String id;
+    private String name;
+    private String vendorName;
+    private String vendorCode;
+    private String productName;
+    private String productCode;
+    private String description;
+    private int vram;
+
     public static GpuTypeView from(GpuTypeEntity type) {
         return new GpuTypeView(type.getId(), type.getName(), type.getVendorName(), type.getVendorCode(),
                 type.getProductName(), type.getProductCode(), type.getDescription(), type.getVram());

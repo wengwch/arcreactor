@@ -12,6 +12,8 @@
     <resultMap id="leaseView" type="cn.veryai.arcreactor.entity.LeaseViewEntity">
         <id property="leaseId" column="lease_id" jdbcType="VARCHAR"/>
         <result property="userId" column="user_id" jdbcType="VARCHAR"/>
+        <result property="createdAt" column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
+                typeHandler="org.apache.ibatis.type.InstantTypeHandler"/>
         <result property="trialVoucherId" column="trial_voucher_id" jdbcType="VARCHAR"/>
         <result property="gpuType" column="gpu_type" jdbcType="VARCHAR"/>
         <result property="trialHours" column="trial_hours" jdbcType="INTEGER"/>
@@ -58,7 +60,7 @@
     </resultMap>
 
     <sql id="leaseColumns">
-        lease_id, user_id, phase, period_seq,
+        lease_id, user_id, created_at, phase, period_seq,
         current_order_id, current_plan_unit, current_plan_quantity, current_amount,
         current_starts_at, current_ends_at, last_period_ends_at,
         renewal_plan_unit, renewal_plan_quantity, plan_revision, auto_renew,
@@ -84,6 +86,19 @@
         SELECT <include refid="leaseColumns"/> FROM lease_view
         WHERE user_id = CAST(#{userId,jdbcType=VARCHAR} AS BINARY)
         ORDER BY updated_at DESC, lease_id
+    </select>
+
+    <select id="findLeasesByUserAndUpdateTime" resultMap="leaseView">
+        SELECT <include refid="leaseColumns"/> FROM lease_view
+        WHERE user_id = CAST(#{userId,jdbcType=VARCHAR} AS BINARY)
+          AND updated_at &gt;= #{startTime,javaType=java.time.Instant,jdbcType=TIMESTAMP,typeHandler=org.apache.ibatis.type.InstantTypeHandler}
+          AND updated_at &lt; #{endTime,javaType=java.time.Instant,jdbcType=TIMESTAMP,typeHandler=org.apache.ibatis.type.InstantTypeHandler}
+        <if test="phases != null and !phases.isEmpty()">
+          AND phase IN
+            <foreach collection="phases" item="phase" open="(" separator="," close=")">
+                #{phase,javaType=cn.veryai.arcreactor.actor.lease.model.LeaseState$Phase,jdbcType=VARCHAR,typeHandler=org.apache.ibatis.type.EnumTypeHandler}
+            </foreach>
+        </if>
     </select>
 
     <select id="findLeaseByUserAndId" resultMap="leaseView">

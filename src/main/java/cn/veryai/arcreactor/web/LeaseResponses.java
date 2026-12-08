@@ -9,7 +9,7 @@ public final class LeaseResponses {
     private LeaseResponses() {}
 
     public static ResponseEntity<RespWrapper<LeaseView.Mutation, Object>> mutation(LeaseView.Mutation result) {
-        HttpStatus status = result.accepted() ? HttpStatus.ACCEPTED : HttpStatus.CONFLICT;
+        HttpStatus status = result.isAccepted() ? HttpStatus.ACCEPTED : HttpStatus.CONFLICT;
         return ResponseEntity.status(status).body(RespWrapper.success(result));
     }
 }

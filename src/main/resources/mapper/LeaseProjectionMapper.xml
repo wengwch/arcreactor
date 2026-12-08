@@ -39,13 +39,19 @@
     <insert id="insertCreated">
         INSERT INTO lease_view
           (lease_id, user_id, phase, renewal_plan_unit, renewal_plan_quantity, plan_revision,
-           auto_renew, trial_voucher_id, gpu_type, trial_hours, workflow_version, updated_at)
+           auto_renew, trial_voucher_id, gpu_type, trial_hours, workflow_version, created_at, updated_at)
         VALUES
           (#{leaseId,jdbcType=VARCHAR}, #{userId,jdbcType=VARCHAR}, 'WAITING_LOCK',
            #{plan.unit,jdbcType=VARCHAR}, #{plan.quantity,jdbcType=INTEGER}, 1,
            #{autoRenew,jdbcType=BOOLEAN}, #{trialVoucherId,jdbcType=VARCHAR}, #{gpuType,jdbcType=VARCHAR},
-           #{trialHours,jdbcType=INTEGER}, #{version,jdbcType=BIGINT}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+           #{trialHours,jdbcType=INTEGER}, #{version,jdbcType=BIGINT}, #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
     </insert>
+
+    <update id="backfillCreatedAt">
+        UPDATE lease_view SET created_at = #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
+        WHERE lease_id = #{leaseId,jdbcType=VARCHAR} AND created_at IS NULL
+    </update>
 
     <update id="updateRenewalPlan">
         UPDATE lease_view
