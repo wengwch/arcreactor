@@ -1,11 +1,3 @@
-CREATE TABLE IF NOT EXISTS user_resource_cleanup (
-  user_id VARBINARY(1020) NOT NULL PRIMARY KEY COMMENT 'Exact UTF-8 user ID',
-  phase VARCHAR(16) NOT NULL CHECK (CAST(phase AS BINARY) IN ('NETWORKS', 'SHARES', 'PROJECTS', 'COMPLETED', 'FAILED')),
-  failed_resource_id VARCHAR(255),
-  failure_message TEXT,
-  resource_version BIGINT NOT NULL
-) ENGINE=InnoDB;
-
 CREATE TABLE IF NOT EXISTS user_cluster_project (
   user_id VARCHAR(255) NOT NULL,
   cluster_id VARCHAR(255) NOT NULL,
@@ -96,6 +88,7 @@ CREATE TABLE IF NOT EXISTS instance_view (
   request_id VARCHAR(255),
   name VARCHAR(255),
   description TEXT,
+  remark VARCHAR(255) DEFAULT NULL,
   user_id VARCHAR(255),
   cluster_id VARCHAR(255),
   region_id VARCHAR(255),
@@ -122,6 +115,7 @@ CREATE TABLE IF NOT EXISTS instance_view (
   segmentation_id INT,
   phase VARCHAR(64) NOT NULL,
   hypervisor_id VARCHAR(255),
+  expected_maintenance_time DATETIME(6) NULL,
   hostname VARCHAR(255),
   reservation_id VARCHAR(255),
   os_nova_server_id VARCHAR(255),
@@ -241,6 +235,7 @@ CREATE TABLE IF NOT EXISTS port_forwarding (
   deleted_at TIMESTAMP(6) NULL,
   PRIMARY KEY (floating_ip_id, claim_id),
   INDEX idx_port_forwarding_instance (instance_id, internal_port),
+  INDEX idx_port_forwarding_claim_phase (claim_id, phase),
   INDEX idx_port_forwarding_user_region (user_id, region_id),
   INDEX idx_port_forwarding_region_phase (region_id, phase),
   INDEX idx_port_forwarding_external (region_id, os_floating_ip_id, external_port)

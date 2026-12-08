@@ -76,7 +76,10 @@ public class LeaseController {
         Instant end = endTime == null ? Instant.now() : endTime;
         Instant earliestStart = end.atZone(ZoneOffset.UTC).minusYears(1).toInstant();
         Instant start = startTime == null ? earliestStart : startTime;
-        if (start.isBefore(earliestStart) || !start.isBefore(end)) {
+        if (start.isBefore(earliestStart)) {
+            throw new BaseException(ErrorCode.LEASE_QUERY_RANGE_TOO_LONG);
+        }
+        if (!start.isBefore(end)) {
             throw new BaseException(ErrorCode.BAD_REQUEST);
         }
 

@@ -221,7 +221,8 @@ public final class HypervisorActor
             return Effect().none();
         }
         // A maintenance plan first enters DRAINING, even when no instances are currently allocated.
-        return Effect().persist(new HypervisorDrainStarted(clock.instant(), command.expectedMaintenanceTime()))
+        return Effect().persist(new HypervisorDrainStarted(clock.instant(), command.expectedMaintenanceTime(),
+                        state.allocations().keySet()))
                 .thenRun(next -> command.replyTo().tell(ActionReply.succeeded(false)));
     }
 

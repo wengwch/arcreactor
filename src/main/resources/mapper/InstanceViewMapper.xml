@@ -6,6 +6,7 @@
         <result column="request_id" property="requestId"/>
         <result column="name" property="name"/>
         <result column="description" property="description"/>
+        <result column="remark" property="remark"/>
         <result column="user_id" property="userId"/>
         <result column="cluster_id" property="clusterId"/>
         <result column="region_id" property="regionId"/>
@@ -32,6 +33,7 @@
         <result column="segmentation_id" property="segmentationId"/>
         <result column="phase" property="phase"/>
         <result column="hypervisor_id" property="hypervisorId"/>
+        <result column="expected_maintenance_time" property="expectedMaintenanceTime"/>
         <result column="hostname" property="hostname"/>
         <result column="reservation_id" property="reservationId"/>
         <result column="os_nova_server_id" property="osNovaServerId"/>
@@ -74,13 +76,13 @@
     </resultMap>
 
     <sql id="columns">
-        instance_id, request_id, name, description,
+        instance_id, request_id, name, description, remark,
         user_id, cluster_id, region_id, os_project_id,
         image_category_id, image_id, image_name,
         os_image_id, os_flavor_id, flavor_id, cpu_name, gpu_name, hypervisor_type, vcpus,
         memory_gb, disk_gb, gpu_count, share_id,
         os_parent_network_id, os_parent_subnet_id, os_sub_network_id, os_sub_subnet_id,
-        os_sub_floating_network_id, segmentation_id, phase, hypervisor_id, hostname,
+        os_sub_floating_network_id, segmentation_id, phase, hypervisor_id, expected_maintenance_time, hostname,
         reservation_id, os_nova_server_id, nova_status,
         ssh_port, ssh_username, ssh_passwd, ssh_ip, ssh_domain, jupyter_ip, jupyter_domain, jupyter_token, jupyter_port,
         os_security_group_id, os_parent_port_id, parent_mac_address, parent_fixed_ip,
@@ -95,7 +97,7 @@
     <select id="findByUser" resultMap="entity">
         SELECT <include refid="columns"/>
         FROM instance_view
-        WHERE user_id = CAST(#{userId} AS BINARY)
+        WHERE user_id = #{userId}
         <if test="regionId != null">
           AND region_id = #{regionId}
         </if>
@@ -107,7 +109,7 @@
 
     <sql id="ownedInstance">
         FROM instance_view
-        WHERE user_id = CAST(#{userId} AS BINARY) AND instance_id = CAST(#{instanceId} AS BINARY)
+        WHERE user_id = #{userId} AND instance_id = #{instanceId}
     </sql>
 
     <select id="findByUserAndId" resultMap="entity">
@@ -117,12 +119,12 @@
     <select id="findByUserAndIds" resultMap="entity">
         SELECT <include refid="columns"/>
         FROM instance_view
-        WHERE user_id = CAST(#{userId} AS BINARY)
+        WHERE user_id = #{userId}
         <choose>
             <when test="instanceIds != null and !instanceIds.isEmpty()">
                 AND instance_id IN
                 <foreach collection="instanceIds" item="instanceId" open="(" separator="," close=")">
-                    CAST(#{instanceId} AS BINARY)
+                    #{instanceId}
                 </foreach>
             </when>
             <otherwise>AND 1 = 0</otherwise>
@@ -132,4 +134,10 @@
     <select id="existsByUserAndId" resultType="boolean">
         SELECT EXISTS (SELECT 1 <include refid="ownedInstance"/>)
     </select>
+
+    <update id="updateRemark">
+        UPDATE instance_view
+        SET remark = #{remark,jdbcType=VARCHAR}
+        WHERE user_id = #{userId} AND instance_id = #{instanceId}
+    </update>
 </mapper>

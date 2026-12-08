@@ -22,4 +22,7 @@ public interface InstanceViewMapper {
             @Param("instanceIds") List<String> instanceIds);
 
     boolean existsByUserAndId(@Param("userId") String userId, @Param("instanceId") String instanceId);
+
+    int updateRemark(@Param("userId") String userId, @Param("instanceId") String instanceId,
+                     @Param("remark") String remark);
 }

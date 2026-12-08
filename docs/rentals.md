@@ -320,7 +320,7 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 创建租约时，服务端填充 `CreateLeaseParam.userId`。用户接口取 `authentication.name`，内部接口取查询参数 `userId`。租约和实例使用同一用户 ID，请求体可省略该字段。
 用户接口按当前认证用户查询租约和体验券列表。查询或变更单个租约、查询订单和体验券详情时也会核对资源归属。认证方式见 [接口认证](running.md#接口认证)。
 
-`GET /api/v1/leases` 可传 `startTime`、`endTime`，使用带 UTC 标记 `Z` 或时区偏移量的 ISO 8601 时间，例如 `2026-11-01T00:00:00Z` 或 `2026-11-01T08:00:00+08:00`。在查询字符串中，偏移量的 `+` 应编码为 `%2B`。列表按 `lease_view.updated_at` 筛选，范围为 `[startTime, endTime)`。省略 `endTime` 时取当前时间。将结束时间按 UTC 往前推一个日历年，即为最早允许的开始时间，也是 `startTime` 的默认值。指定的开始时间早于这一下限，或大于等于结束时间时，返回 `BAD_REQUEST`。结果按 `createdAt` 降序排列，缺少创建时间的历史租约排在最后。
+`GET /api/v1/leases` 可传 `startTime`、`endTime`，使用带 UTC 标记 `Z` 或时区偏移量的 ISO 8601 时间，例如 `2026-11-01T00:00:00Z` 或 `2026-11-01T08:00:00+08:00`。在查询字符串中，偏移量的 `+` 应编码为 `%2B`。列表按 `lease_view.updated_at` 筛选，范围为 `[startTime, endTime)`。省略 `endTime` 时取当前时间。将结束时间按 UTC 往前推一个日历年，即为最早允许的开始时间，也是 `startTime` 的默认值。开始时间早于这一下限时，返回业务码 `12201`，提示“租约查询区间不能超过一年”。开始时间大于或等于结束时间时，返回 `BAD_REQUEST`。结果按 `createdAt` 降序排列，缺少创建时间的历史租约排在最后。
 
 租约视图的顶层时间字段，以及订单和体验券的时间字段，均按 `API_TIME_ZONE` 展示，格式为 `yyyy-MM-dd HH:mm:ss`，精确到秒。
 

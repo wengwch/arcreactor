@@ -1,20 +1,23 @@
 package cn.veryai.arcreactor.web.api;
 
+import cn.veryai.arcreactor.actor.fip.model.ForwardingClaim;
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
-import cn.veryai.arcreactor.entity.PortForwardingEntity;
 import cn.veryai.arcreactor.service.InstanceQueryService;
 import cn.veryai.arcreactor.service.InstanceService;
 import cn.veryai.arcreactor.vo.CreateInstanceResult;
 import cn.veryai.arcreactor.vo.InstanceMutationResult;
 import cn.veryai.arcreactor.vo.InstanceView;
+import cn.veryai.arcreactor.vo.PortForwardingView;
 import cn.veryai.arcreactor.vo.RespWrapper;
 import cn.veryai.arcreactor.web.params.CreateInstanceParam;
 import cn.veryai.arcreactor.web.params.CreateUserForwardingParam;
 import cn.veryai.arcreactor.web.params.UpdateInstanceQosParam;
+import cn.veryai.arcreactor.web.params.UpdateInstanceRemarkParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 import lombok.RequiredArgsConstructor;
@@ -40,47 +43,29 @@ public class InstanceController {
     private final InstanceService instanceService;
     private final InstanceQueryService instanceQueryService;
 
-    @Operation(
-        summary = "创建实例",
-        description = "提交实例创建请求，返回受理结果和初始连接凭据，资源创建在后台继续执行。")
-    @PostMapping
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    public CompletionStage<CreateInstanceResult> createInstance(
+    @Operation(summary = "修改实例备注", description = "修改当前用户的实例备注，传入空字符串可清空备注。")
+    @PutMapping("/{instanceId}/remark")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateRemark(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
-            @Valid @RequestBody CreateInstanceParam param) {
-        param.setUserId(userId);
-        return instanceService.create(param);
-    }
-
-    @Operation(summary = "查询实例列表", description = "查询当前用户的实例，支持按区域和实例阶段筛选。")
-    @GetMapping
-    public List<InstanceView> listInstances(
-            @CurrentSecurityContext(expression = "authentication.name") String userId,
-            @RequestParam(name = "regionId", required = false) @Size(max = 255) String regionId,
-            @RequestParam(name = "phase", required = false) InstancePhase phase) {
-        return instanceQueryService.list(userId, regionId, phase).stream()
-                .map(InstanceView::from)
-                .toList();
-    }
-
-    @Operation(
-        summary = "查询实例详情",
-        description = "从实例投影读取当前用户实例的资源配置、连接信息和生命周期状态。")
-    @GetMapping("/{instanceId}")
-    public InstanceView getInstance(
-            @CurrentSecurityContext(expression = "authentication.name") String userId,
-            @PathVariable("instanceId") String instanceId) {
-        return InstanceView.from(instanceQueryService.get(userId, instanceId));
+            @PathVariable("instanceId") String instanceId,
+            @Valid @RequestBody UpdateInstanceRemarkParam param) {
+        instanceService.updateRemark(userId, instanceId, param.getRemark());
     }
 
     @Operation(
         summary = "查询实例端口转发",
-        description = "查询实例的端口转发记录，包括创建、失败和删除等生命周期状态。")
+        description = "查询实例的端口转发记录，过滤状态为 DELETED 的记录。SYSTEM 排在 USER 之前，同类型按内部端口升序排列。")
     @GetMapping("/{instanceId}/forwardings")
-    public List<PortForwardingEntity> getForwardings(
+    public List<PortForwardingView> getForwardings(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("instanceId") String instanceId) {
-        return instanceQueryService.getForwardings(userId, instanceId);
+        return instanceQueryService.getForwardings(userId, instanceId).stream()
+                .filter(forwarding -> forwarding.getPhase() != ForwardingClaim.Phase.DELETED)
+                .map(PortForwardingView::from)
+                .sorted(Comparator.comparing(PortForwardingView::getKind, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(PortForwardingView::getInternalPort, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
     }
 
     @Operation(
@@ -131,7 +116,7 @@ public class InstanceController {
 
     @Operation(
         summary = "更新实例 QoS",
-        description = "提交实例端口带宽更新请求，后台执行更新并管理过期重置；空更新直接返回成功。")
+        description = "更新当前用户 ACTIVE 实例的端口带宽。校验通过后，空更新直接返回成功，有变更时由后台执行更新和过期重置。")
     @PutMapping("/{instanceId}/qos")
     public CompletionStage<ResponseEntity<RespWrapper<InstanceMutationResult, Object>>> updateQos(
             @CurrentSecurityContext(expression = "authentication.name") String userId,

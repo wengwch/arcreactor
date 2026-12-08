@@ -7,7 +7,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
-/** Queries the instance read model without contacting its workflow actor. */
+/** Accesses the instance view directly in the database. */
 @Repository
 @RequiredArgsConstructor
 public class InstanceViewRepo {
@@ -27,5 +27,9 @@ public class InstanceViewRepo {
 
     public boolean existsByUserAndId(String userId, String instanceId) {
         return mapper.existsByUserAndId(userId, instanceId);
+    }
+
+    public int updateRemark(String userId, String instanceId, String remark) {
+        return mapper.updateRemark(userId, instanceId, remark);
     }
 }

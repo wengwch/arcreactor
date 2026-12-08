@@ -33,7 +33,34 @@
                os_tcp_forwarding_id, os_udp_forwarding_id, phase, failure_message,
                resource_version, created_at, updated_at, deleted_at
         FROM port_forwarding
-        WHERE instance_id = CAST(#{instanceId} AS BINARY)
-        ORDER BY created_at DESC, floating_ip_id ASC, claim_id ASC
+        WHERE instance_id = #{instanceId}
+    </select>
+
+    <select id="countUserForwardings" resultType="long">
+        SELECT COUNT(*)
+        FROM port_forwarding
+        WHERE user_id = #{userId}
+          AND kind = 'USER'
+          AND phase != 'DELETED'
+    </select>
+
+    <select id="existsByInstanceAndInternalPort" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM port_forwarding
+            WHERE instance_id = #{instanceId}
+              AND internal_port = #{internalPort}
+              AND phase != 'DELETED'
+        )
+    </select>
+
+    <select id="existsUserForwarding" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM port_forwarding
+            WHERE instance_id = #{instanceId}
+              AND claim_id = #{claimId}
+              AND kind = 'USER'
+        )
     </select>
 </mapper>

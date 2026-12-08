@@ -41,15 +41,6 @@ public class InternalInstanceController {
     private final InstanceService instanceService;
     private final InstanceQueryService instanceQueryService;
 
-    @Operation(summary = "创建实例", description = "为指定用户创建实例，返回受理结果和初始连接凭据。")
-    @PostMapping
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    public CompletionStage<CreateInstanceResult> createInstance(
-            @RequestParam("userId") String userId, @Valid @RequestBody CreateInstanceParam param) {
-        param.setUserId(userId);
-        return instanceService.create(param);
-    }
-
     @Operation(summary = "查询指定用户的实例列表", description = "支持按区域和实例阶段筛选。")
     @GetMapping
     public List<InstanceViewEntity> listInstances(
@@ -64,14 +55,6 @@ public class InternalInstanceController {
     public InstanceViewEntity getInstance(
             @RequestParam("userId") String userId, @PathVariable("instanceId") String instanceId) {
         return instanceQueryService.get(userId, instanceId);
-    }
-
-    @Operation(summary = "删除实例", description = "提交指定用户实例的删除请求，后台清理实例及关联资源。")
-    @DeleteMapping("/{instanceId}")
-    @ResponseStatus(HttpStatus.ACCEPTED)
-    public CompletionStage<Void> deleteInstance(
-            @RequestParam("userId") String userId, @PathVariable("instanceId") String instanceId) {
-        return instanceService.delete(userId, instanceId);
     }
 
     @Operation(summary = "重启实例")
@@ -130,7 +113,7 @@ public class InternalInstanceController {
         return RespWrapper.success(instanceQueryService.getCurrentQos(userId, instanceId));
     }
 
-    @Operation(summary = "更新实例 QoS", description = "提交实例端口带宽更新，空更新直接返回成功。")
+    @Operation(summary = "更新实例 QoS", description = "更新指定用户 ACTIVE 实例的端口带宽。校验通过后，空更新直接返回成功。")
     @PutMapping("/{instanceId}/qos")
     public CompletionStage<ResponseEntity<RespWrapper<InstanceMutationResult, Object>>> updateQos(
             @RequestParam("userId") String userId, @PathVariable("instanceId") String instanceId,

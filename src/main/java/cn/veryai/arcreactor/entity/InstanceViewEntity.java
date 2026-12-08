@@ -7,7 +7,7 @@ import lombok.Data;
 import lombok.ToString;
 import lombok.experimental.FieldNameConstants;
 
-/** Read-only instance projection including SSH and Jupyter connection details. */
+/** Instance projection with a user-editable remark and SSH and Jupyter connection details. */
 @Data
 @FieldNameConstants(innerTypeName = "F")
 public class InstanceViewEntity {
@@ -15,6 +15,7 @@ public class InstanceViewEntity {
     private String requestId;
     private String name;
     private String description;
+    private String remark;
     private String userId;
     private String clusterId;
     private String regionId;
@@ -41,6 +42,8 @@ public class InstanceViewEntity {
     private Integer segmentationId;
     private InstancePhase phase;
     private String hypervisorId;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant expectedMaintenanceTime;
     private String hostname;
     private String reservationId;
     private String osNovaServerId;

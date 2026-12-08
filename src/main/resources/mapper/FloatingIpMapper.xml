@@ -10,7 +10,7 @@
     </select>
 
     <select id="findStatus" resultType="cn.veryai.arcreactor.actor.fip.model.FloatingIpState$Status">
-        SELECT status FROM floating_ip WHERE id = CAST(#{id,jdbcType=VARCHAR} AS BINARY)
+        SELECT status FROM floating_ip WHERE id = #{id}
     </select>
 
     <select id="findByRegionId" resultType="cn.veryai.arcreactor.entity.FloatingIpEntity">

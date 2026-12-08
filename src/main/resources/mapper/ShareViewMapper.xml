@@ -7,6 +7,6 @@
                share_type AS shareType, os_share_id AS osShareId,
                export_location_path AS exportLocationPath, failure_message AS failureMessage
         FROM user_region_share
-        WHERE user_id = CAST(#{userId} AS BINARY) AND share_id = CAST(#{shareId} AS BINARY)
+        WHERE user_id = #{userId} AND share_id = #{shareId}
     </select>
 </mapper>

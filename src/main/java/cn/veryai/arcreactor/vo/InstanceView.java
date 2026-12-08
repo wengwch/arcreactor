@@ -16,6 +16,7 @@ public class InstanceView {
     private String requestId;
     private String name;
     private String description;
+    private String remark;
     private String userId;
     private String regionId;
     private String imageCategoryId;
@@ -31,6 +32,8 @@ public class InstanceView {
     private Integer gpuCount;
     private InstancePhase phase;
     private String hypervisorId;
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    private Instant expectedMaintenanceTime;
     private String hostname;
     private String reservationId;
 

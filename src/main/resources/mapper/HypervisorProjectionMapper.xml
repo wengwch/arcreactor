@@ -48,10 +48,22 @@
     <update id="updateStatus">
         UPDATE hypervisor_host
         SET hypervisor_status = #{status},
-            expected_maintenance_time = COALESCE(#{expectedMaintenanceTime,javaType=java.time.Instant,jdbcType=TIMESTAMP}, expected_maintenance_time),
+            expected_maintenance_time = CASE
+                WHEN #{status} = 'ACTIVE' THEN NULL
+                ELSE COALESCE(#{expectedMaintenanceTime,javaType=java.time.Instant,jdbcType=TIMESTAMP}, expected_maintenance_time)
+            END,
             updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
             resource_version = #{version}
         <include refid="newerResource"/>
+    </update>
+
+    <update id="updateInstanceMaintenanceTime">
+        UPDATE instance_view
+        SET expected_maintenance_time = #{expectedMaintenanceTime,javaType=java.time.Instant,jdbcType=TIMESTAMP}
+        WHERE instance_id IN
+        <foreach collection="instanceIds" item="instanceId" open="(" separator="," close=")">
+            #{instanceId}
+        </foreach>
     </update>
 
     <select id="findResourceVersion" resultType="java.lang.Long">

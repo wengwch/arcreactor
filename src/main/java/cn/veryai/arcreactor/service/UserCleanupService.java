@@ -4,26 +4,33 @@ import cn.veryai.arcreactor.actor.user.UserResources;
 import cn.veryai.arcreactor.actor.user.reply.UserCleanupReply;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
-import cn.veryai.arcreactor.mapper.UserCleanupViewMapper;
 import cn.veryai.arcreactor.vo.UserCleanupView;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
 public class UserCleanupService {
     private final UserResources userResources;
-    private final UserCleanupViewMapper cleanupViewMapper;
 
     public CompletionStage<UserCleanupView> cleanup(String userId) {
+        return askUserActor(userId, userResources::cleanup);
+    }
+
+    public CompletionStage<UserCleanupView> getCleanup(String userId) {
+        return askUserActor(userId, userResources::getCleanup);
+    }
+
+    private CompletionStage<UserCleanupView> askUserActor(String userId,
+            Function<String, CompletionStage<UserCleanupReply>> operation) {
         requireUserId(userId);
         try {
-            return userResources.cleanup(userId).handle((reply, error) -> {
+            return operation.apply(userId).handle((reply, error) -> {
                 if (error != null) throw operationFailure(error);
                 if (reply == null || reply.status() == null || !userId.equals(reply.userId())) {
                     throw new BaseException(ErrorCode.BAD_GATEWAY);
@@ -36,12 +43,6 @@ public class UserCleanupService {
         } catch (RuntimeException exception) {
             throw operationFailure(exception);
         }
-    }
-
-    @Transactional(readOnly = true)
-    public UserCleanupView getCleanup(String userId) {
-        requireUserId(userId);
-        return cleanupViewMapper.findByUser(userId);
     }
 
     private static void requireUserId(String userId) {

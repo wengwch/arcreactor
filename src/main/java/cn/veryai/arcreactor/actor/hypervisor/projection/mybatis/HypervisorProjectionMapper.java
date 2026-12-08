@@ -5,6 +5,7 @@ import cn.veryai.arcreactor.actor.hypervisor.model.ResourceRequest;
 import cn.veryai.arcreactor.actor.hypervisor.model.ResourceUsage;
 import cn.veryai.arcreactor.enums.HypervisorStatus;
 import java.time.Instant;
+import java.util.Set;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -32,6 +33,10 @@ public interface HypervisorProjectionMapper {
             @Param("expectedMaintenanceTime") Instant expectedMaintenanceTime,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
+
+    int updateInstanceMaintenanceTime(
+            @Param("instanceIds") Set<String> instanceIds,
+            @Param("expectedMaintenanceTime") Instant expectedMaintenanceTime);
 
     int advanceVersion(
             @Param("hypervisorId") String hypervisorId,

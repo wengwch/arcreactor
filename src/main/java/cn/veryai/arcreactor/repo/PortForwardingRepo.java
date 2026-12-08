@@ -14,4 +14,16 @@ public class PortForwardingRepo {
     public List<PortForwardingEntity> findByInstanceId(String instanceId) {
         return mapper.findByInstanceId(instanceId);
     }
+
+    public long countUserForwardings(String userId) {
+        return mapper.countUserForwardings(userId);
+    }
+
+    public boolean existsByInstanceAndInternalPort(String instanceId, int internalPort) {
+        return mapper.existsByInstanceAndInternalPort(instanceId, internalPort);
+    }
+
+    public boolean existsUserForwarding(String instanceId, String claimId) {
+        return mapper.existsUserForwarding(instanceId, claimId);
+    }
 }

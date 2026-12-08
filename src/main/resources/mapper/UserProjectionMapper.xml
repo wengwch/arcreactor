@@ -3,17 +3,6 @@
 <mapper namespace="cn.veryai.arcreactor.actor.user.projection.mybatis.UserProjectionMapper">
     <!-- Each event supplies a complete resource state. Only a newer sequence number may replace it.
          Keep the version assignment last so each condition observes the previous version. -->
-    <insert id="upsertCleanup">
-        INSERT INTO user_resource_cleanup (user_id, phase, failed_resource_id, failure_message, resource_version)
-        VALUES (#{userId}, #{cleanup.phase}, #{cleanup.resourceId,jdbcType=VARCHAR},
-                #{cleanup.failureMessage,jdbcType=LONGVARCHAR}, #{version})
-        ON DUPLICATE KEY UPDATE
-          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
-          failed_resource_id = IF(resource_version &lt; VALUES(resource_version), VALUES(failed_resource_id), failed_resource_id),
-          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
-          resource_version = GREATEST(resource_version, VALUES(resource_version))
-    </insert>
-
     <insert id="upsertProject">
         INSERT INTO user_cluster_project (
           user_id,

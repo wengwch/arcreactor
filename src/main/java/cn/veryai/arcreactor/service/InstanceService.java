@@ -15,6 +15,7 @@ import cn.veryai.arcreactor.actor.instance.model.CloudInitSpec;
 import cn.veryai.arcreactor.actor.instance.model.ForwardingRequirement;
 import cn.veryai.arcreactor.actor.instance.model.InstanceFlavor;
 import cn.veryai.arcreactor.actor.instance.model.InstanceImage;
+import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
 import cn.veryai.arcreactor.actor.instance.model.InstanceSpec;
 import cn.veryai.arcreactor.actor.instance.model.InstanceWorkflowState;
 import cn.veryai.arcreactor.actor.instance.model.NetworkRequirement;
@@ -32,6 +33,7 @@ import cn.veryai.arcreactor.entity.GpuTypeEntity;
 import cn.veryai.arcreactor.entity.HypervisorTypeEntity;
 import cn.veryai.arcreactor.entity.ImageCategoryEntity;
 import cn.veryai.arcreactor.entity.ImageEntity;
+import cn.veryai.arcreactor.entity.InstanceViewEntity;
 import cn.veryai.arcreactor.entity.RegionEntity;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
@@ -42,7 +44,9 @@ import cn.veryai.arcreactor.repo.GpuTypeRepo;
 import cn.veryai.arcreactor.repo.HypervisorTypeRepo;
 import cn.veryai.arcreactor.repo.ImageCategoryRepo;
 import cn.veryai.arcreactor.repo.ImageRepo;
+import cn.veryai.arcreactor.repo.InstanceViewRepo;
 import cn.veryai.arcreactor.repo.OpenstackClusterRepo;
+import cn.veryai.arcreactor.repo.PortForwardingRepo;
 import cn.veryai.arcreactor.repo.RegionRepo;
 import cn.veryai.arcreactor.util.RandomGenerator;
 import cn.veryai.arcreactor.vo.CreateInstanceResult;
@@ -87,6 +91,9 @@ public class InstanceService {
     private final ImageCategoryRepo imageCategoryRepo;
     private final HypervisorTypeRepo hypervisorTypeRepo;
     private final FloatingIpRepo floatingIpRepo;
+    private final InstanceViewRepo instanceViewRepo;
+    private final PortForwardingRepo portForwardingRepo;
+    private final InstanceQueryService instanceQueryService;
     private final InstanceQosService instanceQosService;
     private final InstanceCreationProperties creationProperties;
     private final CloudInitRenderer cloudInitRenderer;
@@ -173,25 +180,63 @@ public class InstanceService {
                 }));
     }
 
+    @Transactional
+    public void updateRemark(String userId, String instanceId, String remark) {
+        int updated = instanceViewRepo.updateRemark(userId, instanceId, StringUtils.defaultIfEmpty(remark, null));
+        // Some JDBC configurations report zero changed rows for an identical remark.
+        if (updated == 0 && !instanceViewRepo.existsByUserAndId(userId, instanceId)) {
+            throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+    }
+
     public CompletionStage<InstanceMutationResult> createForwarding(String userId, String instanceId,
             CreateUserForwardingParam param) {
+        InstanceViewEntity instance = requireActiveInstance(userId, instanceId,
+                ErrorCode.INSTANCE_FORWARDING_REQUIRES_ACTIVE);
+        Integer internalPort = param == null ? null : param.getInternalPort();
+        if (internalPort == null || internalPort < 1 || internalPort > 65535) {
+            throw new BaseException(ErrorCode.INSTANCE_FORWARDING_PORT_INVALID);
+        }
+        if (portForwardingRepo.existsByInstanceAndInternalPort(instanceId, internalPort)) {
+            throw new BaseException(ErrorCode.INSTANCE_FORWARDING_PORT_IN_USE);
+        }
+        int limit = creationProperties.getMaxUserForwardings();
+        if (portForwardingRepo.countUserForwardings(userId) >= limit) {
+            throw new BaseException(ErrorCode.INSTANCE_FORWARDING_LIMIT_REACHED, limit);
+        }
+        List<String> floatingIpIds = availableFloatingIpIds(instance.getRegionId());
         return submitMutation(userId, instanceId,
-                replyTo -> new CreateInstanceForwarding(param.getInternalPort(), List.of(), replyTo));
+                replyTo -> new CreateInstanceForwarding(internalPort, floatingIpIds, replyTo));
     }
 
     public CompletionStage<InstanceMutationResult> deleteForwarding(String userId, String instanceId, String claimId) {
+        requireActiveInstance(userId, instanceId, ErrorCode.INSTANCE_FORWARDING_REQUIRES_ACTIVE);
+        if (!portForwardingRepo.existsUserForwarding(instanceId, claimId)) {
+            throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
         return submitMutation(userId, instanceId, replyTo -> new DeleteInstanceForwarding(claimId, replyTo));
     }
 
+    private InstanceViewEntity requireActiveInstance(String userId, String instanceId, ErrorCode inactiveError) {
+        InstanceViewEntity instance = instanceQueryService.get(userId, instanceId);
+        if (instance.getPhase() != InstancePhase.ACTIVE) {
+            throw new BaseException(inactiveError);
+        }
+        return instance;
+    }
+
     public CompletionStage<InstanceMutationResult> updateQos(String userId, String instanceId, UpdateInstanceQosParam param) {
+        requireActiveInstance(userId, instanceId, ErrorCode.INSTANCE_QOS_REQUIRES_ACTIVE);
         return getState(userId, instanceId).thenCompose(ignored -> instanceQosService.update(instanceId, param));
     }
 
     public CompletionStage<InstanceMutationResult> reboot(String userId, String instanceId) {
+        requireActiveInstance(userId, instanceId, ErrorCode.INSTANCE_SERVER_OPERATION_REQUIRES_ACTIVE);
         return submitMutation(userId, instanceId, RebootInstance::new);
     }
 
     public CompletionStage<InstanceMutationResult> rebuild(String userId, String instanceId) {
+        requireActiveInstance(userId, instanceId, ErrorCode.INSTANCE_SERVER_OPERATION_REQUIRES_ACTIVE);
         return submitMutation(userId, instanceId, RebuildInstance::new);
     }
 
@@ -312,13 +357,18 @@ public class InstanceService {
         }
     }
 
-    private CreationDefaults creationDefaults(String userId, RegionEntity region, ImageCategoryEntity category) {
-        // A user's instances reuse the same regional share and network specification.
-        List<String> floatingIpIds = floatingIpRepo.findByRegionId(region.getId()).stream()
+    private List<String> availableFloatingIpIds(String regionId) {
+        List<String> floatingIpIds = floatingIpRepo.findByRegionId(regionId).stream()
                 .filter(ip -> ip.getStatus() == Status.ENABLED)
                 .filter(ip -> StringUtils.isNoneBlank(ip.getId(), ip.getOsFloatingIpId(), ip.getFloatingIp(), ip.getOsProjectId()))
                 .map(FloatingIpEntity::getId).distinct().toList();
         if (floatingIpIds.isEmpty()) throw new BaseException(ErrorCode.INSTANCE_FLOATING_IP_UNAVAILABLE);
+        return floatingIpIds;
+    }
+
+    private CreationDefaults creationDefaults(String userId, RegionEntity region, ImageCategoryEntity category) {
+        // A user's instances reuse the same regional share and network specification.
+        List<String> floatingIpIds = availableFloatingIpIds(region.getId());
         ShareSpec share;
         NetworkRequirement network;
         CloudInitSpec cloudInit;

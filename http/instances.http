@@ -99,6 +99,16 @@ Accept: application/json
 GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}?userId={{userId}}
 Accept: application/json
 
+### 5b. 修改当前用户的实例备注
+# remark 必填，最多 255 个字符，传空字符串可清空。成功返回 HTTP 204。
+PUT {{baseUrl}}/api/v1/instances/{{instanceId}}/remark
+X-TEST-USERID: {{userId}}
+Content-Type: application/json
+
+{
+  "remark": "训练环境"
+}
+
 ### 6. 内部服务删除运行中或创建失败的实例
 # 创建失败停留在 FAILED，保留资源和失败原因，不自动清理；先排查，再单独执行此请求。
 # 允许 ACTIVE、FAILED 开始删除，创建、重启、重建或其他管理操作进行中时返回业务 code=11721。
@@ -112,7 +122,8 @@ Accept: application/json
 # 返回 HTTP 202，result.operationId 对应端口转发查询中的 claimId；通过第 13 项查询 FIP 状态和公网映射。
 # internalPort 为实例内部服务端口；公网端口由浮动 IP Actor 分配，同时创建 TCP/UDP 转发和对应安全组放行。
 # 创建实例时生成的 22/8888 等映射属于 SYSTEM，此接口创建 USER 类型。
-# 类型、浮动 IP 和公网端口不由请求指定；已有系统/用户转发占用的内部端口不能重复创建。
+# 服务按实例所在区域查询当前可用的浮动 IP，无候选时返回业务 code=11718。
+# 已有系统或用户转发占用的内部端口不能重复创建。
 POST {{baseUrl}}/api/v1/instances/{{instanceId}}/forwardings
 X-TEST-USERID: {{userId}}
 Content-Type: application/json
@@ -124,9 +135,9 @@ Accept: application/json
 
 ### 8. 删除用户端口转发
 # 将上方创建结果的 operationId 或第 13 项中 USER 记录的 claimId 填写到 claimId 变量。
-# 仅允许 USER 转发；SYSTEM 转发不支持单独删除，删除整个实例时统一清理。
-# ACTIVE 实例中，重复删除进行中的 claim 或当前状态中不存在的 claimId 均幂等返回 HTTP 202。
-# 返回 HTTP 202 表示已受理；第 13 项的 DELETED 表示 FIP 规则已删除，实例 Actor 随后清理安全组规则。
+# 实例须属于当前用户且为 ACTIVE。数据库中须有该实例的 USER 转发记录。
+# 未登记的 claimId、其他实例的转发和 SYSTEM 转发按资源不存在处理。已登记的 USER 转发在删除中或删除完成后可幂等重试。
+# 返回 HTTP 202 表示已受理。FIP 规则删除后，第 13 项从列表中移除对应记录，第 13a 项可查看 DELETED 状态。实例 Actor 随后清理安全组规则。
 DELETE {{baseUrl}}/api/v1/instances/{{instanceId}}/forwardings/{{claimId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
@@ -134,14 +145,15 @@ Accept: application/json
 ### 9. 修改 ACTIVE 实例父子端口的 QoS 速率
 # 返回 HTTP 202 和 result.operationId，通过第 10b/10c 项观察 QoS 操作状态，第 5 项查看已确认资源。
 # maxKbps 单位为 kbit/s，maxBurstKbits 单位为 kbit；同一端口的 ingress/egress 使用相同限制。
-# parentPort/subPort 省略或 null 时保持不变；都为空时直接返回 HTTP 200 和 operationId: null，不创建操作。
+# 服务先从数据库确认实例属于当前用户且状态为 ACTIVE，空更新也要通过此校验。
+# 省略或传 null 的端口保持不变。两个端口参数均为空时返回 HTTP 200 和空的 operationId。
 # 指定端口的 maxKbps/maxBurstKbits 均为 0 表示不限速。
 # 实际更新必填 expiresAt，格式为 yyyy-MM-dd HH:mm:ss，按 API_TIME_ZONE 解析。成功后切换当前记录并将旧记录标记 CANCELLED，失败保留原生效记录。
 # 成功记录返回 switchedAt 和 replacedQosId；旧记录的 cancelledAt 与本次 switchedAt 相同。
 # service 先登记请求再发给 Actor，确认实际完成结果后写历史、当前记录和实例 QoS 字段；HTTP 202 不代表更新已完成。
 # 到期后内置定时任务恢复父子端口默认限速，确认成功后标记 EXPIRED；失败保留当前记录并自动重试。
 # FAILED/EXPIRY_FAILED 结果保存并确认后可提交不同的速率和 expiresAt 创建新操作；进行中或完成待确认的操作仍需等待。
-# 资源变更尚未完成时应先查询结果；拒绝返回业务 code=11722，受理结果不确定为 11723/11724。
+# 资源变更尚未完成时应先查询结果；Actor 拒绝返回业务 code=11722，受理结果不确定为 11723/11724。
 PUT {{baseUrl}}/api/v1/instances/{{instanceId}}/qos
 X-TEST-USERID: {{userId}}
 Content-Type: application/json
@@ -214,11 +226,11 @@ Accept: application/json
 GET {{internalBaseUrl}}/iapi/v1/instances?userId={{userId}}&regionId={{regionId}}&phase=ACTIVE
 Accept: application/json
 
-### 13. 查询实例的全部端口转发（数据库读模型）
+### 13. 查询实例端口转发（数据库读模型）
 # 通过 instance_view 核对实例归属后查询 port_forwarding。HTTP 202 后可能需要等待异步投影。
-# 包含 SYSTEM、USER 和所有阶段（含 FAILED、DELETED）；无匹配记录时 result 为 []。
+# 包含 SYSTEM 和 USER 转发，过滤 DELETED，保留 FAILED、DELETING 和 DELETE_FAILED。无匹配记录时 result 为 []。
 # claimId 对应创建/删除接口返回的 operationId，删除 USER 转发时将它填写到 claimId 变量。
-# phase 表示 FIP 规则状态；READY、DELETED 不代表实例安全组的放行或清理步骤已完成。
+# phase 表示 FIP 规则状态，实例安全组由实例 Actor 单独更新。
 GET {{baseUrl}}/api/v1/instances/{{instanceId}}/forwardings
 X-TEST-USERID: {{userId}}
 Accept: application/json
@@ -228,7 +240,7 @@ GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/forwardings?userId={{us
 Accept: application/json
 
 ### 14. 硬重启实例
-# 要求 ACTIVE 且无进行中的管理操作；也允许重试重启/重建失败的实例。
+# 服务按当前用户和实例 ID 查询实例，仅在 phase 为 ACTIVE 时提交重启命令。
 # 返回 HTTP 202 和 result.operationId。通过第 5 项查看实例 phase，重启中为 REBOOTING。
 # Nova 恢复 ACTIVE、任务结束且 SSH 可连通后，实例恢复 ACTIVE。失败原因见 failureCode 和 failureMessage。
 POST {{baseUrl}}/api/v1/instances/{{instanceId}}/reboot
@@ -236,6 +248,7 @@ X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 15. 使用实例当前镜像重建系统盘
+# 服务按当前用户和实例 ID 查询实例，仅在 phase 为 ACTIVE 时提交重建命令。
 # 镜像取自实例视图的 osImageId，直接发送下方无请求体的 POST 即可。
 # 返回 HTTP 202 和 result.operationId。通过第 5 项查看实例 phase，重建中为 REBUILDING，完成后为 ACTIVE。
 # 受理结果不确定时先查询；恢复过程不自动重复发送重启或重建请求。

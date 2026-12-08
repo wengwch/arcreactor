@@ -84,13 +84,13 @@
 
     <select id="findLeasesByUser" resultMap="leaseView">
         SELECT <include refid="leaseColumns"/> FROM lease_view
-        WHERE user_id = CAST(#{userId,jdbcType=VARCHAR} AS BINARY)
+        WHERE user_id = #{userId}
         ORDER BY updated_at DESC, lease_id
     </select>
 
     <select id="findLeasesByUserAndUpdateTime" resultMap="leaseView">
         SELECT <include refid="leaseColumns"/> FROM lease_view
-        WHERE user_id = CAST(#{userId,jdbcType=VARCHAR} AS BINARY)
+        WHERE user_id = #{userId}
           AND updated_at &gt;= #{startTime,javaType=java.time.Instant,jdbcType=TIMESTAMP,typeHandler=org.apache.ibatis.type.InstantTypeHandler}
           AND updated_at &lt; #{endTime,javaType=java.time.Instant,jdbcType=TIMESTAMP,typeHandler=org.apache.ibatis.type.InstantTypeHandler}
         <if test="phases != null and !phases.isEmpty()">
@@ -103,16 +103,16 @@
 
     <select id="findLeaseByUserAndId" resultMap="leaseView">
         SELECT <include refid="leaseColumns"/> FROM lease_view
-        WHERE lease_id = CAST(#{leaseId,jdbcType=VARCHAR} AS BINARY)
-          AND user_id = CAST(#{userId,jdbcType=VARCHAR} AS BINARY)
+        WHERE lease_id = #{leaseId}
+          AND user_id = #{userId}
     </select>
 
     <select id="findOrderByUserAndId" resultType="cn.veryai.arcreactor.entity.OrderViewEntity">
         SELECT order_id, user_id, lease_id, amount, phase, deduct_amount, error, trial_voucher_id,
                gpu_type, trial_hours, period_starts_at, period_ends_at, period_actual_ends_at
         FROM order_view
-        WHERE order_id = CAST(#{orderId,jdbcType=VARCHAR} AS BINARY)
-          AND user_id = CAST(#{userId,jdbcType=VARCHAR} AS BINARY)
+        WHERE order_id = #{orderId}
+          AND user_id = #{userId}
     </select>
 
 </mapper>

@@ -47,6 +47,9 @@ public final class HypervisorProjectionHandler
         } else if (event instanceof HypervisorDrainStarted started) {
             written = mapper.updateStatus(hypervisorId, HypervisorStatus.DRAINING,
                     started.expectedMaintenanceTime(), version, timestamp);
+            if (written > 0 && started.expectedMaintenanceTime() != null && !started.instanceIds().isEmpty()) {
+                mapper.updateInstanceMaintenanceTime(started.instanceIds(), started.expectedMaintenanceTime());
+            }
         } else if (event instanceof HypervisorMaintenanceEntered) {
             written = mapper.updateStatus(hypervisorId, HypervisorStatus.MAINTENANCE, null, version, timestamp);
         } else if (event instanceof ReservationRejected || event instanceof ReservationOutcomesCleaned) {

@@ -98,6 +98,7 @@ MANILA_FS_NAME=<实际的 Ceph 文件系统名称>
 | `share-size` | `INSTANCE_SHARE_SIZE` | 100 GB |
 | `dependency-poll-interval` | `INSTANCE_DEPENDENCY_POLL_INTERVAL` | 2 秒，查询 UserActor 的资源状态 |
 | `forwarding-ports` | `INSTANCE_FORWARDING_PORTS` | `22,8888`，每个内部端口独立分配公网端口 |
+| `max-user-forwardings` | `INSTANCE_MAX_USER_FORWARDINGS` | 10，每位用户跨实例的用户转发上限 |
 | `network-cidr` | `INSTANCE_NETWORK_CIDR` | `10.0.0.0/16` |
 | `network-dns` | `INSTANCE_NETWORK_DNS` | 空，使用网络服务默认值 |
 | `network-gateway` | `INSTANCE_NETWORK_GATEWAY` | 空，由 Neutron 分配 |
@@ -414,8 +415,8 @@ HTTP 创建流程在网络就绪后进入 `PREPARING_FORWARDING`，依次完成 
 范围内的公网端口，同时创建 TCP/UDP 转发，目标为实例父端口的 IPv4 地址。
 每个端口分别按候选顺序尝试浮动 IP；分配前确认地址无效或端口耗尽时可切换到下一个候选。
 候选列表 `floatingIpIds` 保存 `floating_ip.id`，实例创建、查询、删除和恢复均通过此内部 ID 定位 FIP Actor。
-用户管理命令 `CreateInstanceForwarding` 可携带有序、不重复且 ID 非空白的 `floatingIpIds`，受理后保存到转发状态中供候选切换和恢复使用。
-未指定或传空列表时使用实例配置中的候选列表，HTTP 用户转发接口沿用此默认选择；系统初始化直接使用实例配置。
+系统转发初始化使用创建实例时保存的候选列表。创建用户转发时，服务按实例所在区域重新查询可用浮动 IP，
+将有序且去重的业务 ID 列表传入 `CreateInstanceForwarding`。工作流受理后将这份列表保存到转发状态，供候选切换和恢复使用。
 两个端口可能落在不同浮动 IP 上，调用方应分别使用查询结果中的地址和公网端口。
 `InstanceForwardingWorkflow` 统一处理转发创建、删除、候选切换、轮询、恢复和安全组规则维护，直接依赖 `FloatingIpForwardings` 和 `OpenStackClient`。
 命令和结果在实例 Actor 的同一邮箱中处理，事件仍写入原实例日志。
@@ -846,6 +847,10 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 | `GET /api/v1/instances/{instanceId}` | `GET /iapi/v1/instances/{instanceId}?userId={userId}` | 从 `instance_view` 查询单个实例的详情和连接信息 |
 | `GET /api/v1/instances/{instanceId}/forwardings` | `GET /iapi/v1/instances/{instanceId}/forwardings?userId={userId}` | 从 `port_forwarding` 查询该实例的端口转发记录 |
 
+当前用户可通过 `PUT /api/v1/instances/{instanceId}/remark` 修改自己实例的备注，适用于所有实例状态。
+请求体示例为 `{"remark":"训练环境"}`。`remark` 必须是字符串，最多 255 个字符，传入空字符串可清空备注。
+接口直接更新 `instance_view.remark`，成功返回 HTTP `204`。后续查询可从实例视图的 `remark` 字段读取备注。
+
 `phase` 使用 `InstancePhase` 的枚举名称，例如 `ACTIVE`、`FAILED`、`DELETE_FAILED`、`DELETED`，大小写须一致。
 省略 `phase` 时包含所有阶段，包括已删除的记录。列表按 `created_at DESC, instance_id ASC` 排序，
 一次返回符合条件的全部记录，无匹配项时 `result` 为 `[]`。
@@ -927,10 +932,10 @@ JupyterLab 的示例地址为 `http://gateway.example.com:10001/lab?token=<jupyt
 ## 查询端口转发
 
 用户及内部端口转发查询都通过 `instance_view` 核对实例归属后读取 `port_forwarding`。
-返回该实例的全部 `SYSTEM`、`USER` 转发记录，包括创建中、失败和已删除的记录，
-按 `createdAt DESC, floatingIpId ASC, claimId ASC` 排序；没有已投影的匹配记录时返回 `[]`。
-响应字段按表结构平铺，包含 `claimId`、`floatingIpId`、`kind`、`internalPort`、`externalPort`、
-`phase`、`failureMessage`、TCP/UDP 规则 ID、`resourceVersion` 和时间字段。
+公开接口过滤 `DELETED` 状态的转发，仍返回删除中的 `DELETING` 和删除失败的 `DELETE_FAILED`。内部接口返回全部状态，包括 `DELETED`。没有匹配的投影记录时返回 `[]`。
+公开接口先返回 `SYSTEM`、再返回 `USER`，类型为空的记录排在最后。同一类型内按 `internalPort` 升序排列，端口为空的记录排在该组末尾。
+公开接口返回 `claimId`、`floatingIpId`、`kind`、`internalPort`、`externalPort`、`phase`、`failureMessage`、`resourceVersion` 和时间等字段。
+以 `os` 开头的 OpenStack 资源标识仅在内部接口返回，包括浮动 IP、项目、内部端口和 TCP/UDP 规则 ID。
 `claimId` 对应创建或删除接口返回的 `operationId`，也用于删除接口的 `claimId` 路径参数。
 同一 claim 在不同候选浮动 IP 上的尝试按 `(floatingIpId, claimId)` 分别返回。
 该查询读取异步投影，HTTP `202` 返回后可能暂时没有记录；`phase` 表示 FIP 规则状态，
@@ -951,22 +956,21 @@ Actor 仅分发相关命令、回放事件，并委托处理器重置请求状�
 `osImageId` 也可沿用该镜像。重建沿用原 Nova 实例、网络、端口转发、共享存储、资源分配和已保存的 cloud-init 数据。
 [Nova API](https://docs.openstack.org/api-ref/compute/#rebuild-server-rebuild-action) 定义了系统盘重建及异步状态语义。
 
-首次操作要求实例为 `ACTIVE`，且没有进行中的用户转发、QoS、重启或重建操作。
-重启或重建失败后，可在 `FAILED` 状态显式重试这两类操作或删除实例；创建失败的实例仍沿用原处理流程。
-删除进行中、`DELETE_FAILED` 和 `DELETED` 状态均拒绝重启、重建；重试资格依据实例阶段和已保存的操作状态判断，不依赖失败码前缀。
+公开和内部接口每次提交重启或重建前，都按用户 ID 和实例 ID 查询 `instance_view`。只有该用户的实例且 `phase` 为 `ACTIVE` 时，服务才向 Actor 发送命令。
+读模型处于 `REBOOTING`、`REBUILDING` 或 `FAILED` 时，再次提交也会被拒绝。已受理的操作可通过实例详情查询进度。
+通过前置校验后，Actor 检查进行中的管理操作。若并发请求命中同一在途操作（重建时目标镜像也相同），Actor 返回已有的 `operationId`。
 调用 OpenStack 前还会检查实例项目归属，要求远端没有正在执行的任务，状态为 `ACTIVE` 或 `ERROR`。
-进行中的相同操作（重建时目标镜像也相同）返回已有 `operationId`，不重复提交；其他管理操作和删除等待其完成。
 
 意图持久化后返回 HTTP `202` 和 `{"code":200,"result":{"operationId":"..."}}`。
 通过实例详情或用户实例列表的 `phase` 查看进度。重启时为 `REBOOTING`，重建时为 `REBUILDING`，成功后恢复为 `ACTIVE`。
 失败时 `phase` 为 `FAILED`，具体原因见 `failureCode` 和 `failureMessage`。
 `failedAt` 仅在为空时写入异常时间；操作开始、执行中和再次失败均保留已有值，实例恢复 `ACTIVE` 时清空。
 Nova 恢复 `ACTIVE`、没有在途任务且原 SSH 映射连通后才完成；重建还会确认目标镜像。
-失败代码使用 `NOVA_REBOOT_...`、`NOVA_REBUILD_...` 前缀。接口拒绝、受理超时和受理未确认沿用管理操作错误码。
+失败代码使用 `NOVA_REBOOT_...`、`NOVA_REBUILD_...` 前缀。Actor 拒绝、受理超时和受理未确认沿用管理操作错误码。
 
 Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受理的操作继续等待完成；
 受理响应丢失时，通过 Nova 的重启或重建状态、任务标记确认受理。
-无法确认是否受理时记录 `NOVA_REBOOT_UNCONFIRMED` 或 `NOVA_REBUILD_UNCONFIRMED`，等待外部核实后重试。
+无法确认是否受理时记录 `NOVA_REBOOT_UNCONFIRMED` 或 `NOVA_REBUILD_UNCONFIRMED`，供外部核实。
 重启和重建各自的操作 ID 用于回调、重试和恢复，Nova 实例仍按服务器 ID 定位。
 
 若旧库含有 `instance_view.server_operation`，待所有应用节点升级后可执行 `sql/migrations/remove-instance-server-operation.sql` 删除该列。
@@ -976,30 +980,36 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 实例处于 `ACTIVE` 且没有进行中的管理操作时，才接受新的用户转发创建、删除和 QoS 修改。
 管理操作拥有独立状态，不改变实例的 `ACTIVE` 生命周期阶段；转发或 QoS 操作之间串行执行。
 接口持久化操作意图后返回 HTTP `202`，响应为 `{"code":200,"result":{"operationId":"..."}}`，
-不等待 OpenStack 完成。QoS 请求两个端口参数均为空时直接返回 HTTP `200`，响应为
-`{"code":200,"result":{"operationId":null}}`，不创建更新操作。
-业务拒绝使用 `11722`，受理等待超时和结果未确认分别为 `11723`、`11724`；
+不等待 OpenStack 完成。处理 QoS 更新前，服务按用户 ID 和实例 ID 查询 `instance_view`，确认实例属于该用户且 `phase` 为 `ACTIVE`。校验失败时，服务在登记更新操作前返回错误。
+通过校验且两个端口参数均为空时，接口返回 HTTP `200` 和 `{"code":200,"result":{"operationId":null}}`，不登记更新操作。
+实例 Actor 拒绝操作时返回 `11722`，受理等待超时和结果未确认分别为 `11723`、`11724`；
 结果不确定时先查询实例状态，再决定是否重试。接口示例见 `http/instances.http`。
 
 | 接口 | 请求内容 | `operationId` |
 | --- | --- | --- |
 | `POST /api/v1/instances/{instanceId}/forwardings` | `{"internalPort":8080}`，端口范围 `1–65535` | 新建用户转发的 `claimId` |
 | `DELETE /api/v1/instances/{instanceId}/forwardings/{claimId}` | 无请求体，仅允许 `USER` | 被删除用户转发的 `claimId` |
-| `PUT /api/v1/instances/{instanceId}/qos` | `parentPort`、`subPort` 可选。更新任一端口时必填 `expiresAt`，两个端口均为空时直接成功 | 有更新时为本次 QoS 操作的独立 ID，否则为 `null` |
+| `PUT /api/v1/instances/{instanceId}/qos` | `parentPort`、`subPort` 可选。更新任一端口时必填 `expiresAt` | 有更新时为本次 QoS 操作的独立 ID，否则为 `null` |
 
-用户转发沿用该实例配置的浮动 IP 候选列表，由 FloatingIpActor 在位图空闲范围内按随机起点分配公网端口，
-同时建立 TCP、UDP 映射；请求不接收类型、浮动 IP 或公网端口。内部端口已被系统转发或尚未删除的
-用户转发占用时拒绝创建。FIP claim 就绪后，工作流校验转发结果，补齐该内部端口的 TCP/UDP IPv4 入站规则，再将用户转发标记为 `READY`。
+创建用户转发前，服务根据数据库当前记录确认实例属于该用户且处于 `ACTIVE`，并检查内部端口在 1–65535 范围内。
+同一实例上，未删除的 `SYSTEM` 和 `USER` 转发均占用内部端口。用户转发删除后，可再次申请该端口。
+每位用户的配额按其所有实例中未删除的 `USER` 转发记录逐条统计，默认上限为 10 条。
+转发记录异步写入，同时向多个实例提交创建请求时，已受理的请求可能尚未计入配额。
+
+创建用户转发的请求体只需提供 `internalPort`。服务从实例所在区域选择状态为 `ENABLED` 且业务 ID、OpenStack 浮动 IP ID、地址和 OpenStack 项目 ID 均非空白的浮动 IP。没有候选地址时返回业务错误 `11718`。
+FloatingIpActor 在位图空闲范围内按随机起点分配公网端口，同时建立 TCP、UDP 映射。FIP claim 就绪后，工作流校验转发结果，补齐该内部端口的 TCP/UDP IPv4 入站规则，再将用户转发标记为 `READY`。
 通过 `GET /api/v1/instances/{instanceId}/forwardings` 按 `claimId` 查找转发记录，
-可见 FIP 的 `CREATING`、`READY`、`FAILED`、`DELETING`、`DELETE_FAILED`、`DELETED` 及资源和失败信息。
+可见 FIP 的 `CREATING`、`READY`、`FAILED`、`DELETING`、`DELETE_FAILED` 及资源和失败信息。
 内部服务通过 `GET /iapi/v1/instances/{instanceId}/qos/history?userId={userId}` 和 `GET /iapi/v1/instances/{instanceId}/qos/current?userId={userId}` 查询 QoS 操作记录。
 实例 Actor 保存当前转发状态，用于恢复尚未完成的操作；
 已删除转发的完整历史通过 `port_forwarding` 查询。
 
-用户转发删除先等待 FIP claim 返回 `DELETED`，再删除实例安全组中该端口的专属规则，
+删除用户转发前，服务按数据库记录确认实例属于当前用户且处于 `ACTIVE`，并按实例 ID 和 `claimId` 查找 `USER` 转发。
+未登记的 `claimId`、其他实例的转发和 `SYSTEM` 转发均按资源不存在处理。
+对于已登记的该实例用户转发，删除进行中或已完成时重复请求均幂等返回 HTTP `202`。
+
+删除流程先等待 FIP claim 返回 `DELETED`，再删除实例安全组中该端口的专属规则，
 两步完成后记录 `ForwardingDeleted`，并从实例的 `forwardingStates` 中移除该 claim 及其资源。
-实例为 `ACTIVE` 时，重复删除同一 `DELETING` 记录或当前状态中不存在的 `claimId` 均幂等返回 HTTP `202`；
-不存在的 `claimId` 包括已经删除和从未属于该实例的标识，此时不调用 FIP Actor 或 OpenStack。
 创建失败、删除失败均保留实例 `ACTIVE` 和操作记录，不自动补偿；失败的用户转发可通过删除接口清理，
 `DELETE_FAILED` 可再次调用删除接口重试。删除整个实例仍统一清理全部 `SYSTEM`、`USER` 转发和专属安全组。
 
@@ -1023,8 +1033,7 @@ QoS 修改示例：
 实际更新必须提供格式为 `yyyy-MM-dd HH:mm:ss` 的过期时间 `expiresAt`。服务按 `API_TIME_ZONE` 指定的时区将其解析为 `Instant`，并随操作持久化。
 同一条记录的父子端口共用这个截止时间；已经到期的请求也可受理，生效后由内置定时任务触发过期重置，便于按原参数重试。
 `OpenStackClient.updateInstanceQos()` 只校验和更新非空参数对应的端口；两个参数都为空时直接返回原网络记录，不调用 OpenStack。
-管理 API 接受 `{}` 或 `{"parentPort":null,"subPort":null}`，直接返回 HTTP `200` 和 `operationId: null`；
-实例归属校验通过后，QoS 服务直接完成空更新。这种请求可以省略 `expiresAt`，不会发送 QoS 更新命令、生成操作 ID、持久化事件或调用 OpenStack。
+管理 API 支持用 `{}` 或 `{"parentPort":null,"subPort":null}` 提交空更新。空更新可以省略 `expiresAt`，通过实例归属和状态校验后直接完成。
 `maxKbps` 单位为 kbit/s，`maxBurstKbits` 单位为 kbit，同一端口的 ingress 和 egress 使用相同参数。
 `0 / 0` 表示删除该端口的限速规则、保留专属 QoS policy；重新设置正速率时补齐所需规则。
 操作只修改已有实例端口绑定的专属 policy，不重建端口或替换 policy。
@@ -1138,14 +1147,15 @@ QoS 表由 service 直接维护，不通过重放实例投影重建；Actor 事�
 | 接口 | 请求 | 成功响应 |
 | --- | --- | --- |
 | `POST /iapi/v1/users/{userId}/cleanup` | 无请求体 | 清理意图持久化后返回 HTTP `202` 和当前清理状态 |
-| `GET /iapi/v1/users/{userId}/cleanup` | 无请求体 | HTTP `200`，从用户资源读模型查询清理阶段、当前资源、剩余数量和失败信息 |
+| `GET /iapi/v1/users/{userId}/cleanup` | 无请求体 | HTTP `200`，从 UserActor 查询清理阶段、当前资源、剩余数量和失败信息 |
 
 以上为内部管理接口，`userId` 通过路径指定，使用应用用户 ID，不是 OpenStack Project ID。
 `local` 环境可匿名调用，其他环境由调用服务使用 `client_credentials` 获取的 access token 通过[接口认证](running.md#接口认证)。
 
 成功响应的 `result` 包含 `userId`、`phase`、`currentResourceId`、`remainingNetworks`、
 `remainingShares`、`remainingProjects` 和 `failureMessage`。
-清理进度表中没有该用户的记录时，GET 返回 `IDLE`，仍会统计该用户已有的资源。POST 受理后，GET 在投影消费相应事件后显示新进度。
+GET 只读取 UserActor 当前状态。尚未发起清理时，`phase` 为 `IDLE`，剩余数量取自 Actor 管理的网络、Share 和项目。
+清理期间，`currentResourceId` 是当前阶段按 Java 字符串顺序排列的第一个资源 ID。清理失败时，该字段为失败资源 ID。
 任一项目、Share 或网络仍处于 `CREATING` 时，POST 拒绝受理，
 不记录清理意图；资源均为 `READY` 或 `FAILED` 时才允许开始。清理进行中及清理 `FAILED` 时，
 `CreateProject`、`CreateShare`、`CreateNetwork` 均被拒绝，直到清理完成后才恢复创建。
@@ -1179,7 +1189,7 @@ ask 和底层 HTTP 的通信超时不代表清理已撤销，调用方应通过 
 
 ## 用户资源读模型
 
-`UserProjection` 同时处理清理、项目、Share 和网络事件。用户从事件持久化 ID `User|<userId>`
+`UserProjection` 处理项目、Share 和网络的状态变更及删除确认事件。用户从事件持久化 ID `User|<userId>`
 解析；Share 按 `(user_id, share_id)` 唯一保存，网络和路由仍按 `(user_id, region_id)` 唯一保存。
 `user_region_share.share_kind` 保存 `SYSTEM` 或 `USER`，`share_type` 继续保存 Manila 类型。
 UserActor 串行处理同一用户的创建命令，保证每个区域的两种 Share 各自最多创建一个。
@@ -1187,7 +1197,6 @@ UserActor 串行处理同一用户的创建命令，保证每个区域的两种 
 
 | 表 | 事件 | 保存内容 |
 | --- | --- | --- |
-| `user_resource_cleanup` | `UserCleanupStateChanged` | 清理阶段、失败资源 ID、失败原因和用户事件序号 |
 | `user_cluster_project` | `ProjectStateChanged` | 项目名称、OpenStack 项目 ID、状态和失败原因 |
 | `user_region_share` | `ShareStateChanged` | Share 应用类型、规格、名称、描述、访问用户名、Manila ID、导出路径、授权规则 ID、access key、状态和失败原因 |
 | `user_region_network` | `NetworkStateChanged` | 请求的网段、DNS、网关，以及项目、LOCAL 网络、用户网络和子网 ID、状态和失败原因 |
@@ -1218,9 +1227,6 @@ router 表中的 `phase` 表示整个用户网络流程，不表示 Neutron 路�
 每条 DELETE 均要求 `resource_version` 小于删除事件的日志序号，避免旧删除事件移除更新的记录。
 同一 User 的日志按序消费；网络、路由的删除与投影 offset 在同一 JDBC 事务提交，
 Share、项目同样沿用当前 exactly-once 投影事务。
-清理进度 GET 在同一数据库快照中读取清理阶段，并分别统计网络、Share 和项目表中该用户的行数。
-运行中的 `currentResourceId` 按 Actor 的字符串排序取当前阶段最小的资源 ID，失败时取事件记录的资源 ID。
-删除确认事件会移除资源行，重试事件会清空上一轮失败信息。完成后重新创建的资源也计入剩余数量。
 
 项目和三个区域资源表均使用事件日志序号 `resource_version` 防止旧事件或重复事件覆盖最新状态。
 Project、网络和 Share 的创建、就绪、失败事件通过 upsert 写入资源状态；即使就绪或失败事件先于创建事件
@@ -1232,6 +1238,7 @@ Project、网络和 Share 的创建、就绪、失败事件通过 upsert 写入�
 
 执行 `sql/read-model.sql` 初始化读模型表。`user-resources` 投影消费 User 事件更新读模型，
 查询结果在投影追上事件日志后完整可见。
+已有数据库待所有应用节点升级后，执行[清理进度表迁移](../sql/migrations/drop-user-resource-cleanup.sql)删除旧表。
 对于含有旧生成列 `system_region_id` 的 `user_region_share` 表，先停止所有旧版用户资源投影，再执行
 `sql/migrations/drop-share-system-region-id.sql` 移除旧唯一索引和生成列。该脚本保留已有 Share 行及投影偏移量。
 
@@ -1320,7 +1327,7 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 
 ## 实例读模型
 
-`InstanceProjection` 将实例状态写入 `instance_view` 的非 QoS 字段；`InstanceQosService` 直接维护该表的 QoS 字段，以及
+`InstanceProjection` 将实例工作流状态写入 `instance_view`。`InstanceQosService` 直接维护该表的 QoS 字段，以及
 `instance_qos_record`、`instance_current_qos`。端口转发记录统一由 `FloatingIpProjection` 写入 `port_forwarding`，建表定义均位于 `sql/read-model.sql`。
 `instance_view.os_security_group_id` 保存实例专属安全组 ID；本次状态和事件结构调整不提供历史数据兼容转换。
 网络准备统一使用 `PREPARING_NETWORK`、`NetworkPreparationStarted` 和 `NetworkPrepared`，
@@ -1360,6 +1367,7 @@ QoS 删列迁移保留已有速率、独立 QoS 表、事件日志和投影偏�
 已有库通过 `sql/migrations/add-instance-flavor-details.sql` 增加规格字段。迁移和旧创建事件重放均按实例区域和 `os_flavor_id` 匹配当前目录，只有唯一匹配时才回填本地规格 ID 和硬件名称。
 缺少 SSH/Jupyter 连接字段时先执行 `sql/migrations/add-instance-connection-fields.sql`；脚本只加列，历史记录的账号凭据和 IP 为 `null`、端口为 `0`。
 已有实例需重建实例读模型并从创建事件开始重放，才能补齐这些字段；仅重置投影进度会被已有 `workflow_version` 拦截。
+已有库通过[实例备注迁移脚本](../sql/migrations/add-instance-remark.sql)添加 `remark` 列。备注由接口直接写入，重建读模型前应备份 `instance_id` 和 `remark`，待重放完成后按实例 ID 恢复备注。
 Actor 恢复旧快照时会从其中的转发资源读取连接地址。若旧快照已移除转发，需从该转发的 `ForwardingCreated` 事件或更早处重放才能恢复其地址。
 旧 `nova_operation_id` 列可在部署不再读写该字段的代码后，通过 `sql/migrations/remove-instance-nova-operation-id.sql` 删除；新库、实例状态和查询接口均不再包含该字段。
 `InstanceDeletionStarted` 将实例投影置为 `DELETING_NOVA`；各资源清理完成事件分别推进到上表中的下一删除阶段。
@@ -1428,6 +1436,10 @@ Actor 的计数为空不能证明外部操作已经结束。
 
 `resource_version` 保存最近一次资源或状态事件的日志序号，同一行内的容量、资源增减、
 维护状态和维护计划共用该版本保护，重复或旧事件不会重复计数或覆盖新状态。
+设置维护计划时，宿主机 Actor 将 `allocations` 中已确认且未释放的实例 ID 写入排空事件。投影按这些 ID 批量更新对应实例视图的预计维护时间，与宿主机的更新在同一事务中提交。
+重新启用宿主机时，投影将 `hypervisor_host.hypervisor_status` 更新为 `ACTIVE`，同时清空该宿主机的 `expected_maintenance_time`。
+实例视图通过 `expectedMaintenanceTime` 返回维护时间，格式为 `yyyy-MM-dd HH:mm:ss`。
+已有数据库在升级前需执行[实例维护时间迁移](../sql/migrations/add-instance-expected-maintenance-time.sql)添加该列。初始值为 `NULL`，在设置维护计划时按事件中的实例 ID 写入。
 `running_vms` 只统计 Actor 已确认且未释放的实例分配，与资源增减在同一条 SQL 中更新，
 并与 projection offset 在同一事务中提交。`CapacityUpdated` 将预留计数和 `running_vms` 置零，
 此时 Actor 已保证没有预留和分配；人工同步、修改 GPU 数量及单独更新状态不修改这些计数。

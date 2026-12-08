@@ -98,7 +98,7 @@ public class HypervisorHostService {
       throw new BaseException(ErrorCode.HYPERVISOR_DRAIN_REJECTED);
     }
 
-    // The durable drain event carries the plan; the projection updates the host table.
+    // The projection writes the plan to the host and the instances listed in the drain event in one transaction.
   }
 
   @Transactional(propagation = Propagation.NOT_SUPPORTED)

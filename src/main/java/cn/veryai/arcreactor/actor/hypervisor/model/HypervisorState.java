@@ -16,7 +16,8 @@ public record HypervisorState(
     Map<String, ReservationOutcome> reservationOutcomes,
     long version,
     Map<String, Instant> reservationOutcomeTimes,
-    int runningVms)
+    int runningVms,
+    Set<String> maintenanceInstanceIds)
     implements Serializable {
 
   public HypervisorState {
@@ -34,6 +35,7 @@ public record HypervisorState(
         Map.copyOf(Objects.requireNonNull(reservationOutcomes, "reservationOutcomes"));
     reservationOutcomeTimes =
         Map.copyOf(Objects.requireNonNullElse(reservationOutcomeTimes, Map.of()));
+    maintenanceInstanceIds = maintenanceInstanceIds == null ? Set.of() : Set.copyOf(maintenanceInstanceIds);
     validate(capacity, baselineUsage, reservations, allocations);
   }
 
@@ -48,7 +50,8 @@ public record HypervisorState(
         Map.of(),
         0,
         Map.of(),
-        0);
+        0,
+        Set.of());
   }
 
   public int reservedVcpus() {
@@ -179,7 +182,12 @@ public record HypervisorState(
   }
 
   public HypervisorState withStatus(HypervisorStatus nextStatus) {
-    return copy(nextStatus, capacity, reservations, allocations, reservationOutcomes);
+    return withStatus(nextStatus, maintenanceInstanceIds);
+  }
+
+  public HypervisorState withStatus(HypervisorStatus nextStatus, Set<String> nextMaintenanceInstanceIds) {
+    return new HypervisorState(hypervisorId, nextStatus, capacity, baselineUsage, reservations, allocations,
+        reservationOutcomes, version + 1, reservationOutcomeTimes, runningVms, nextMaintenanceInstanceIds);
   }
 
   public boolean canUpdateCapacity() {
@@ -191,7 +199,7 @@ public record HypervisorState(
       throw new IllegalStateException("capacity updates require maintenance with no reservations or allocations");
     }
     return new HypervisorState(hypervisorId, status, nextCapacity, nextUsage, reservations, allocations,
-        reservationOutcomes, version + 1, reservationOutcomeTimes, runningVms);
+        reservationOutcomes, version + 1, reservationOutcomeTimes, runningVms, maintenanceInstanceIds);
   }
 
   private HypervisorState copy(
@@ -226,7 +234,8 @@ public record HypervisorState(
         nextOutcomes,
         version + 1,
         nextOutcomeTimes,
-        nextAllocations.size());
+        nextAllocations.size(),
+        maintenanceInstanceIds);
   }
 
   public Set<String> expiredReservationOutcomes(Instant cutoff) {
