@@ -4,7 +4,6 @@ import cn.veryai.arcreactor.entity.CpuTypeEntity;
 import cn.veryai.arcreactor.entity.GpuTypeEntity;
 import cn.veryai.arcreactor.entity.HypervisorHostEntity;
 import cn.veryai.arcreactor.entity.HypervisorTypeEntity;
-import cn.veryai.arcreactor.enums.HypervisorStatus;
 import cn.veryai.arcreactor.service.CpuTypeService;
 import cn.veryai.arcreactor.service.GpuTypeService;
 import cn.veryai.arcreactor.service.HypervisorHostService;
@@ -35,14 +34,17 @@ public class HypervisorTypeController {
 
     @Operation(
         summary = "查询宿主机类型列表",
-        description = "查询已启用的宿主机类型及其 CPU 和 GPU 详情，可按 gpuVendorCode 筛选，按 orderIdx 升序排列。")
+        description = "查询已启用的宿主机类型及其 CPU 和 GPU 详情，可按 regionId 和 gpuVendorCode 筛选，按 orderIdx 升序排列。")
     @GetMapping
     public List<HypervisorTypeView> list(
-            @RequestParam(value = "gpuVendorCode", required = false) String gpuVendorCode) {
+            @RequestParam(value = "gpuVendorCode", required = false) String gpuVendorCode,
+            @RequestParam(value = "regionId", required = false) String regionId) {
         String vendorCode = StringUtils.stripToNull(gpuVendorCode);
+        String requestedRegionId = StringUtils.stripToNull(regionId);
         Map<String, Integer> availableGpuByType = maxAvailableGpuByType();
         return service.list().stream()
                 .filter(HypervisorTypeEntity::isEnabled)
+                .filter(type -> requestedRegionId == null || requestedRegionId.equals(type.getRegionId()))
                 .sorted(Comparator.comparingInt(HypervisorTypeEntity::getOrderIdx))
                 .map(type -> toView(type, availableGpuByType.getOrDefault(type.getId(), 0)))
                 .filter(view -> vendorCode == null || vendorCode.equalsIgnoreCase(view.getGpuVendorCode()))
@@ -51,8 +53,8 @@ public class HypervisorTypeController {
 
     private Map<String, Integer> maxAvailableGpuByType() {
         return hostService.listGpuAvailability().stream()
-                .filter(host -> host.getHypervisorStatus() == HypervisorStatus.ACTIVE)
-                .filter(host -> host.getHypervisorType() != null && host.getAvailableGpu() > 0)
+                .filter(HypervisorHostEntity::hasAvailableGpu)
+                .filter(host -> host.getHypervisorType() != null)
                 .collect(Collectors.toMap(HypervisorHostEntity::getHypervisorType,
                         HypervisorHostEntity::getAvailableGpu, Integer::max));
     }

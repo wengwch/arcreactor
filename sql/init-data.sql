@@ -34,19 +34,19 @@ VALUES ('demo-gpu-t4', 'NVIDIA T4 16 GB', 'NVIDIA', NULL, 'T4', NULL,
         16, 'REPLACE_WITH_NOVA_T4_ALIAS')
 ON DUPLICATE KEY UPDATE id = gpu_type.id;
 
-INSERT INTO hypervisor_type (id, name, description, cpu_type_id, ram_type_id, disk_type_id,
+INSERT INTO hypervisor_type (id, name, description, region_id, cpu_type_id, ram_type_id, disk_type_id,
                              gpu_type_id, vcpu_unit, ram_unit, disk_unit,
                              enabled, privately,
                              original_hourly_pay_price, original_daily_pay_price,
                              original_weekly_pay_price, original_monthly_pay_price,
                              discount_hourly_pay_price, discount_daily_pay_price,
                              discount_weekly_pay_price, discount_monthly_pay_price)
-VALUES ('demo-hv-general', 'General purpose host', 'Example CPU-only host specification.',
+VALUES ('demo-hv-general', 'General purpose host', 'Example CPU-only host specification.', NULL,
         'demo-cpu-32c', 'demo-ram-ddr4-32g', 'demo-disk-ssd', NULL,
         4, 16, 100, TRUE, FALSE,
         1.000000, 24.000000, 168.000000, 720.000000,
         0.800000, 19.200000, 134.400000, 576.000000),
-       ('demo-hv-t4', 'T4 GPU host', 'Example T4 GPU host specification.',
+       ('demo-hv-t4', 'T4 GPU host', 'Example T4 GPU host specification.', NULL,
         'demo-cpu-64c', 'demo-ram-ddr4-64g', 'demo-disk-nvme', 'demo-gpu-t4',
         8, 32, 100, TRUE, FALSE,
         4.000000, 96.000000, 672.000000, 2880.000000,

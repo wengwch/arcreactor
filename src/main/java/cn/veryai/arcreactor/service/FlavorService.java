@@ -39,11 +39,12 @@ public class FlavorService {
   private final RegionRepo regionRepo;
   private final OpenStackClient openStackClient;
 
+  public List<FlavorEntity> list() {
+    return flavorRepo.findAll();
+  }
+
   public List<FlavorEntity> list(String regionId) {
-    if (regionId == null) {
-      return flavorRepo.findAll();
-    }
-    return flavorRepo.findByRegionId(regionId);
+    return regionId == null ? list() : flavorRepo.findByRegionId(regionId);
   }
 
   public FlavorEntity get(String id) {

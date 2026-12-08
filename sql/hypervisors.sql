@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS hypervisor_type (
   name VARCHAR(255) NOT NULL,
   description TEXT,
   order_idx INT NOT NULL DEFAULT 0,
+  region_id VARCHAR(255),
   cpu_type_id VARCHAR(255),
   ram_type_id VARCHAR(255),
   disk_type_id VARCHAR(255),

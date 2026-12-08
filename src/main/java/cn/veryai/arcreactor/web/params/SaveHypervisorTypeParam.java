@@ -14,6 +14,8 @@ public class SaveHypervisorTypeParam {
     private String description;
     private int orderIdx;
     @Size(max = 255)
+    private String regionId;
+    @Size(max = 255)
     @JsonAlias("cpuType")
     private String cpuTypeId;
     @Size(max = 255)

@@ -28,10 +28,16 @@
 @instanceId = 68aff3e5-cf9a-4042-a9f8-40ad0ec98155
 @claimId = replace-with-user-claim-id
 
-### 1. 查询区域内的规格，从 result 中选择 enabled=true 的记录
-# 记录 id 和 hypervisorType，分别填写 flavorId 和 hypervisorType。
+### 1. 按宿主机类型查询已启用的规格
+# 规格的 gpus 不超过该类型单台 ACTIVE 宿主机的最大剩余 GPU 数。
+# 选择属于目标区域的规格，将其 id 填入 flavorId。
 # osFlavorId 必须是有效 Nova 规格 ID；vcpus、ram 必须大于 0，disk、gpus 不得为负。
-GET {{baseUrl}}/api/v1/flavors?regionId={{regionId}}
+GET {{baseUrl}}/api/v1/flavors?hypervisorTypeId={{hypervisorType}}
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 查询所选规格的小时、日、周和月价格
+GET {{baseUrl}}/api/v1/flavors/{{flavorId}}/price
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
@@ -51,7 +57,7 @@ GET {{baseUrl}}/iapi/v1/images?regionId={{regionId}}&imageCategoryId={{imageCate
 Accept: application/json
 
 ### 3. 匿名查询宿主机类型，确认列表中包含规格引用的类型
-# 接口仅返回 enabled=true 的类型，按 orderIdx 升序排列。
+# 接口仅返回 enabled=true 的类型，按 orderIdx 升序排列。可追加 ?regionId={{regionId}} 筛选所属区域。
 GET {{baseUrl}}/api/service-a/api/v1/hypervisor-types
 Accept: application/json
 

@@ -15,6 +15,7 @@ public class HypervisorTypeView {
     private String name;
     private String description;
     private int orderIdx;
+    private String regionId;
 
     private String cpuTypeId;
     private String cpuTypeName;

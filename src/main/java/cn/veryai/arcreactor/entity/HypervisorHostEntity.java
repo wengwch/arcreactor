@@ -65,6 +65,10 @@ public class HypervisorHostEntity {
   private long resourceVersion;
   private LocalDateTime updatedAt;
 
+  public boolean hasAvailableGpu() {
+    return hypervisorStatus == HypervisorStatus.ACTIVE && availableGpu > 0;
+  }
+
   public boolean isAvailable() {
     return Strings.CI.equals(this.status, "enabled") && Strings.CI.equals(this.state, "up");
   }

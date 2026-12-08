@@ -7,6 +7,7 @@ import cn.veryai.arcreactor.repo.HypervisorTypeRepo;
 import cn.veryai.arcreactor.repo.ImageCategoryRepo;
 import cn.veryai.arcreactor.repo.CpuTypeRepo;
 import cn.veryai.arcreactor.repo.RamTypeRepo;
+import cn.veryai.arcreactor.repo.RegionRepo;
 import cn.veryai.arcreactor.repo.DiskTypeRepo;
 import cn.veryai.arcreactor.repo.GpuTypeRepo;
 import cn.veryai.arcreactor.web.params.SaveHypervisorTypeParam;
@@ -25,6 +26,7 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class HypervisorTypeService {
     private final HypervisorTypeRepo repo;
+    private final RegionRepo regionRepo;
     private final ImageCategoryRepo imageCategoryRepo;
     private final CpuTypeRepo cpuTypeRepo;
     private final RamTypeRepo ramTypeRepo;
@@ -90,6 +92,9 @@ public class HypervisorTypeService {
     }
 
     private void validate(HypervisorTypeEntity entity) {
+        if (entity.getRegionId() != null && regionRepo.findById(entity.getRegionId()) == null) {
+            throw new BaseException(ErrorCode.REGION_NOT_FOUND);
+        }
         if (entity.getCpuTypeId() != null
                 && cpuTypeRepo.findById(entity.getCpuTypeId()) == null) {
             throw new BaseException(ErrorCode.CPU_TYPE_NOT_FOUND);

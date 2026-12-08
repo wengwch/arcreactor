@@ -6,6 +6,7 @@
         <result column="name" property="name"/>
         <result column="description" property="description"/>
         <result column="order_idx" property="orderIdx"/>
+        <result column="region_id" property="regionId"/>
         <result column="cpu_type_id" property="cpuTypeId"/>
         <result column="ram_type_id" property="ramTypeId"/>
         <result column="disk_type_id" property="diskTypeId"/>
@@ -25,11 +26,11 @@
         <result column="discount_monthly_pay_price" property="discountMonthlyPayPrice"/>
     </resultMap>
 
-    <sql id="columns">id, name, description, order_idx, cpu_type_id, ram_type_id, disk_type_id, gpu_type_id, vcpu_unit, ram_unit, disk_unit, enabled, privately, original_hourly_pay_price, original_daily_pay_price, original_weekly_pay_price, original_monthly_pay_price, discount_hourly_pay_price, discount_daily_pay_price, discount_weekly_pay_price, discount_monthly_pay_price</sql>
+    <sql id="columns">id, name, description, order_idx, region_id, cpu_type_id, ram_type_id, disk_type_id, gpu_type_id, vcpu_unit, ram_unit, disk_unit, enabled, privately, original_hourly_pay_price, original_daily_pay_price, original_weekly_pay_price, original_monthly_pay_price, discount_hourly_pay_price, discount_daily_pay_price, discount_weekly_pay_price, discount_monthly_pay_price</sql>
 
     <insert id="insert">
         INSERT INTO hypervisor_type (<include refid="columns"/>)
-        VALUES (#{id}, #{name}, #{description}, #{orderIdx}, #{cpuTypeId}, #{ramTypeId}, #{diskTypeId}, #{gpuTypeId}, #{vcpuUnit}, #{ramUnit}, #{diskUnit}, #{enabled}, #{privately}, #{originalHourlyPayPrice}, #{originalDailyPayPrice}, #{originalWeeklyPayPrice}, #{originalMonthlyPayPrice}, #{discountHourlyPayPrice}, #{discountDailyPayPrice}, #{discountWeeklyPayPrice}, #{discountMonthlyPayPrice})
+        VALUES (#{id}, #{name}, #{description}, #{orderIdx}, #{regionId}, #{cpuTypeId}, #{ramTypeId}, #{diskTypeId}, #{gpuTypeId}, #{vcpuUnit}, #{ramUnit}, #{diskUnit}, #{enabled}, #{privately}, #{originalHourlyPayPrice}, #{originalDailyPayPrice}, #{originalWeeklyPayPrice}, #{originalMonthlyPayPrice}, #{discountHourlyPayPrice}, #{discountDailyPayPrice}, #{discountWeeklyPayPrice}, #{discountMonthlyPayPrice})
     </insert>
 
     <select id="findById" resultMap="entity">
@@ -45,6 +46,7 @@
             name = #{name},
             description = #{description},
             order_idx = #{orderIdx},
+            region_id = #{regionId},
             cpu_type_id = #{cpuTypeId},
             ram_type_id = #{ramTypeId},
             disk_type_id = #{diskTypeId},

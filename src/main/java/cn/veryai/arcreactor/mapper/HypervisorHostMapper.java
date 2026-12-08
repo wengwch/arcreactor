@@ -23,6 +23,9 @@ public interface HypervisorHostMapper {
 
     List<HypervisorHostEntity> findAllGpuAvailability();
 
+    List<HypervisorHostEntity> findGpuAvailabilityByHypervisorTypeId(
+            @Param("hypervisorTypeId") String hypervisorTypeId);
+
     List<HypervisorHostEntity> findCandidates(
             @Param("vcpus") int vcpus,
             @Param("memoryGb") long memoryGb,

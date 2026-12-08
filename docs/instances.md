@@ -21,6 +21,11 @@
 
 上例中除 `description`、`hostname` 外其余字段必填，各字段最多 255 个字符。`flavorId`、`imageCategoryId`、
 `hypervisorType` 是本地数据库中的 ID。区域、镜像分类、规格和宿主机类型必须启用。
+
+查询规格使用 `GET /api/v1/flavors?hypervisorTypeId={id}`，唯一的查询参数 `hypervisorTypeId` 必填。列表只返回该类型下已启用且 `gpus` 不超过单台 `ACTIVE` 宿主机最大剩余 GPU 数的规格。该类型无可用 GPU 时，上限为 0。
+查询已启用规格的价格使用 `GET /api/v1/flavors/{flavorId}/price`。规格已停用或不存在时，接口返回业务错误码 `10901`。小时、日、周和月各自的原价和折扣价均为宿主机类型对应单卡价格乘以规格的 `gpus`，单位为元。未配置的价格返回 `null`。
+当前租约订单按宿主机类型的周期单价乘以租期数量计费，详见[租约计价规则](rentals.md#方案价格与配置)。
+
 查询镜像分类列表使用 `GET /api/v1/image-categories?hypervisorTypeId={id}`。`hypervisorTypeId` 取自所选规格的 `hypervisorType`，缺失或空白时返回 HTTP 400。
 列表和详情仅返回已启用的镜像分类。列表按所选宿主机类型和当前认证用户（`authentication.name`）筛选，`hypervisorTypes` 和 `userWhitelist` 各自为空时表示该项不限制。
 分类详情通过 `GET /api/v1/image-categories/{id}` 查询。分类已停用或不存在时，详情接口返回业务错误码 `10801`。列表中的每个分类和分类详情都只包含 `id`、`name`、`distro` 和 `version`。
@@ -1378,6 +1383,8 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 该脚本保留 `port_forwarding`、Actor 持久化数据和投影进度。
 
 ## 宿主机资源读模型
+
+宿主机类型通过 `regionId` 指定所属区域，数据库列为 `hypervisor_type.region_id`。已有数据库在部署前执行 [区域字段迁移脚本](../sql/migrations/add-hypervisor-type-region-id.sql)。旧记录的区域初始为 `NULL`，可通过 `PUT /iapi/v1/hypervisor-types/{id}` 配置。
 
 宿主机元数据和资源账目统一保存在 `hypervisor_host`，调度直接查询该表。
 宿主机查询统一通过 `HypervisorHostRepo` 和 `HypervisorHostMapper`；调度候选复用

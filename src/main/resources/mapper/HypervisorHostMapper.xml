@@ -46,6 +46,8 @@
         <result column="available_gpu" property="availableGpu"/>
     </resultMap>
 
+    <sql id="gpuAvailabilityColumns">hypervisor_type, hypervisor_status, available_gpu</sql>
+
     <sql id="hostColumns">id, name, description, hostname, ip, os_hypervisor_id, hypervisor_type, cpu_type, ram_type, disk_type, gpu_type, vcpus, ram, disk, gpus, used_vcpus, used_ram, used_disk, used_gpus, status, state, hypervisor_status, expected_maintenance_time, enabled, region_id</sql>
 
     <sql id="columns">
@@ -110,7 +112,12 @@
     </select>
 
     <select id="findAllGpuAvailability" resultMap="gpuAvailability">
-        SELECT hypervisor_type, hypervisor_status, available_gpu FROM hypervisor_host
+        SELECT <include refid="gpuAvailabilityColumns"/> FROM hypervisor_host
+    </select>
+
+    <select id="findGpuAvailabilityByHypervisorTypeId" resultMap="gpuAvailability">
+        SELECT <include refid="gpuAvailabilityColumns"/> FROM hypervisor_host
+        WHERE hypervisor_type = #{hypervisorTypeId}
     </select>
 
     <select id="findCandidates" resultMap="entity">
