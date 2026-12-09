@@ -80,11 +80,11 @@ mybatis:
     default-executor-type: reuse
 
 rental:
-  scan-interval: "${RENTAL_SCAN_INTERVAL:30s}"
+  scan-interval: "${RENTAL_SCAN_INTERVAL:1m}"
 
 instance:
   qos:
-    scan-interval: "${INSTANCE_QOS_SCAN_INTERVAL:30s}"
+    scan-interval: "${INSTANCE_QOS_SCAN_INTERVAL:1m}"
     parent-port:
       min-mbps: "${INSTANCE_QOS_PARENT_PORT_MIN_MBPS:20}"
       max-mbps: "${INSTANCE_QOS_PARENT_PORT_MAX_MBPS:100}"

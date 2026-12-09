@@ -79,8 +79,7 @@ public final class PekkoRuntime {
       HypervisorPlacement hypervisorPlacement,
       FundWalletService fundWalletService,
       RentalPriceService rentalPriceService,
-      TrialVoucherService trialVoucherService,
-      Duration rentalScanInterval) {
+      TrialVoucherService trialVoucherService) {
     try {
       HypervisorSettings hypervisorSettings = new HypervisorSettings(
           config.getReservationOutcomeRetention(), config.getReservationOutcomeCleanupInterval());
@@ -113,7 +112,7 @@ public final class PekkoRuntime {
                   InstanceWorkflowActor.create(
                       context.getEntityId(), hypervisorPlacement, openStackClient, cloudInitRenderer,
                       floatingIpForwardings, dependencyPreparer, instanceSettings)));
-      LeaseSettings leaseSettings = new LeaseSettings(config.getRentalRetryInterval(), rentalScanInterval);
+      LeaseSettings leaseSettings = new LeaseSettings(config.getRentalRetryInterval());
       sharding.init(Entity.of(LeaseActor.TYPE_KEY,
           context -> LeaseActor.create(context.getEntityId(), this, leaseSettings, rentalPriceService)));
       OrderSettings orderSettings = new OrderSettings(config.getRentalRetryInterval());

@@ -32,6 +32,26 @@ Spring Boot Maven 插件会创建应用 JVM；只设置 Maven 自身的 JVM 参�
 java --add-opens=java.base/java.lang=ALL-UNNAMED -jar target/arcreactor-0.0.1-SNAPSHOT.jar
 ```
 
+## 定时扫描锁
+
+租约到期扫描和实例 QoS 到期扫描使用 ShedLock 7.12.0 的 Spring、Redis 集成，
+通过 `RedisLockProvider` 复用现有 `RedisConnectionFactory`，各节点共用同一个 Redis 数据库中的锁。
+连接参数见 [Redis 会话](#redis-会话)，参见 [ShedLock Redis 官方说明](https://github.com/lukas-krecan/ShedLock#redis-using-spring-redisconnectionfactory)。
+
+| 锁名 | 扫描间隔配置 | 环境变量 | 默认值 |
+| --- | --- | --- | --- |
+| `RentalDueScanner.scan` | `rental.scan-interval` | `RENTAL_SCAN_INTERVAL` | `1m` |
+| `InstanceQosExpiryScanner.scan` | `instance.qos.scan-interval` | `INSTANCE_QOS_SCAN_INTERVAL` | `1m` |
+
+两个 scanner 的 `scan()` 方法直接叠加 `@Scheduled` 和 `@SchedulerLock`，
+获取锁后在方法内检查应用就绪状态及租约扫描的投影开关；提前返回也遵守 `lockAtLeastFor`。
+每个锁的 `lockAtLeastFor` 使用对应扫描间隔；竞争锁失败的节点跳过本次执行，不等待。
+`ShedLockConfig` 通过 `@EnableSchedulerLock(defaultLockAtMostFor = "10m")` 将最长锁时间固定为 `10m`；
+同步扫描耗时须小于该值，任一扫描间隔不得超过该值。
+锁保护同步扫描和消息派发，不等待异步 Actor 或 QoS 业务结束。
+租约扫描的时间窗口进度与 QoS 扫描的分页游标均只保存在各节点内存中，不会因加锁成为全局进度。
+租约重启后从当前时间前一天重新扫描；每轮成功派发后从本轮结束时间前 5 秒继续，可补扫回看范围内的晚到或回填投影，超过该范围的历史投影不会补扫，具体规则见[租约说明](rentals.md)。
+
 ## 虚拟线程负载指标告警
 
 `Failed to get the default scheduler of virtual thread` 表示 Pekko 无法访问默认调度器。

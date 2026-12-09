@@ -1,7 +1,6 @@
 package cn.veryai.arcreactor.mapper;
 
 import cn.veryai.arcreactor.actor.lease.model.LeaseState;
-import cn.veryai.arcreactor.entity.LeaseDueEntry;
 import cn.veryai.arcreactor.entity.LeaseViewEntity;
 import cn.veryai.arcreactor.entity.OrderViewEntity;
 import java.time.Instant;
@@ -11,10 +10,9 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface RentalViewMapper {
-    List<LeaseDueEntry> findDueLeases(
-            @Param("cutoff") Instant cutoff,
-            @Param("after") LeaseDueEntry after,
-            @Param("limit") int limit);
+    List<String> findDueLeases(
+            @Param("startTime") Instant startTime,
+            @Param("endTime") Instant endTime);
 
     List<LeaseViewEntity> findLeasesByUser(@Param("userId") String userId);
 

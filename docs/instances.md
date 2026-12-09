@@ -1144,11 +1144,12 @@ Actor 在邮箱中校验实例状态、管理互斥和 `expectedVersion`，但�
 调用方若需要再次更新，须发起新的请求；service 不从业务记录恢复尚未送达 Actor 的命令，也不补偿已失败更新。
 Actor 只恢复自己已持久化且仍为 `UPDATING` 的执行；远端部分失败时已完成的端口修改不自动回滚。
 
-`InstanceQosExpiryScanner` 使用 Spring `@Scheduled` 固定延迟执行，由 `@EnableScheduling` 启用，任务生命周期由 Spring 管理。
-应用就绪前跳过扫描，应用关闭时由 Spring 停止任务；该任务不依赖 `cloud.projection.enabled`。
+`InstanceQosExpiryScanner.scan()` 直接叠加 Spring `@Scheduled` 和 `@SchedulerLock`，按固定延迟执行，由 `@EnableScheduling` 启用，任务生命周期由 Spring 管理。
+扫描使用 ShedLock Redis 共享锁 `InstanceQosExpiryScanner.scan`，竞争失败时跳过；连接与参数见[定时扫描锁](running.md#定时扫描锁)。锁只覆盖同步扫描与派发，不等待异步 QoS 业务完成。
+获取锁后在方法内检查应用就绪状态，未就绪时提前返回，仍遵守 `lockAtLeastFor`；应用关闭时由 Spring 停止任务，该任务不依赖 `cloud.projection.enabled`。
 关闭投影时，service 的过期处理仍运行，但实例视图不会随成功资源事件更新。
-扫描间隔由 `instance.qos.scan-interval` 配置，默认 `30s`，可通过 `INSTANCE_QOS_SCAN_INTERVAL` 覆盖。
-任务只扫描当前表中的实例，按 `instance_id` 游标分页，每页 200 条、每次最多 50 页；未扫描完时跨 tick 保留游标。
+扫描间隔由 `instance.qos.scan-interval` 配置，默认 `1m`，可通过 `INSTANCE_QOS_SCAN_INTERVAL` 覆盖。
+任务只扫描当前表中的实例，按 `instance_id` 游标分页，每页 200 条、每次最多 50 页；未扫描完时在本节点内存跨 tick 保留游标。
 初始 QoS 字段随 `NetworkPrepared` 投影写入，不等待定时扫描。
 内部直接更新不创建或取消当前记录；已有公开当前记录到期后仍会进入以下重置流程，可能覆盖内部调整。
 

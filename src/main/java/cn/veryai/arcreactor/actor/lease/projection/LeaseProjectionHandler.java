@@ -5,8 +5,6 @@ import cn.veryai.arcreactor.actor.lease.event.AutoRenewConfigured;
 import cn.veryai.arcreactor.actor.lease.event.InstanceCreationRequested;
 import cn.veryai.arcreactor.actor.lease.event.LeaseCreated;
 import cn.veryai.arcreactor.actor.lease.event.LeaseEvent;
-import cn.veryai.arcreactor.actor.lease.event.LeaseReconciliationScheduled;
-import cn.veryai.arcreactor.actor.lease.event.LeaseRetryScheduled;
 import cn.veryai.arcreactor.actor.lease.event.LeaseSuspended;
 import cn.veryai.arcreactor.actor.lease.event.LeaseTerminated;
 import cn.veryai.arcreactor.actor.lease.event.LeaseTerminationPrepared;
@@ -83,9 +81,6 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
                     prepared.terminatedAt(), prepared.reason(), version, updatedAt);
             case LeaseTerminated ignored -> mapper.updateTerminated(leaseId, version, updatedAt);
             case InstanceCreationRequested ignored -> mapper.updateVersion(leaseId, version, updatedAt);
-            case LeaseRetryScheduled retry -> mapper.updateError(leaseId, retry.error(), version, updatedAt);
-            case LeaseReconciliationScheduled scheduled ->
-                    mapper.updateNextAction(leaseId, scheduled.nextActionAt(), version, updatedAt);
         };
         if (written != 1) {
             throw new IllegalStateException("Lease projection changed while applying " + leaseId + " event " + version);

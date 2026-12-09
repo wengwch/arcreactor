@@ -1,7 +1,6 @@
 package cn.veryai.arcreactor.repo;
 
 import cn.veryai.arcreactor.actor.lease.model.LeaseState;
-import cn.veryai.arcreactor.entity.LeaseDueEntry;
 import cn.veryai.arcreactor.entity.LeaseViewEntity;
 import cn.veryai.arcreactor.entity.OrderViewEntity;
 import cn.veryai.arcreactor.mapper.RentalViewMapper;
@@ -16,8 +15,8 @@ import org.springframework.stereotype.Repository;
 public class RentalViewRepo {
     private final RentalViewMapper mapper;
 
-    public List<LeaseDueEntry> findDueLeases(Instant cutoff, LeaseDueEntry after, int limit) {
-        return mapper.findDueLeases(cutoff, after, limit);
+    public List<String> findDueLeases(Instant startTime, Instant endTime) {
+        return mapper.findDueLeases(startTime, endTime);
     }
 
     public List<LeaseViewEntity> findLeasesByUser(String userId) {

@@ -3,6 +3,8 @@ package cn.veryai.arcreactor.service;
 import cn.veryai.arcreactor.repo.InstanceQosRepo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.core.LockAssert;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -26,8 +28,10 @@ public class InstanceQosExpiryScanner {
         ready = true;
     }
 
-    @Scheduled(fixedDelayString = "${instance.qos.scan-interval:30s}")
+    @Scheduled(fixedDelayString = "${instance.qos.scan-interval:1m}")
+    @SchedulerLock(name = "InstanceQosExpiryScanner.scan", lockAtLeastFor = "${instance.qos.scan-interval:1m}")
     public void scan() {
+        LockAssert.assertLocked();
         if (!ready) return;
         try {
             for (int page = 0; page < MAX_PAGES_PER_TICK; page++) {

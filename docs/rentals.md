@@ -73,7 +73,7 @@ ID 与创建时间由服务生成，创建时校验小时数为正整数、过�
 仅首期券订单跳过取价、钱包冻结和钱包扣款，零金额不代表免费钱包订单。券在锁定后永久绑定订单 ID，不能改绑或释放给其他订单；单张券只能支付一个订单。
 提前退租、故障暂停和尚未交付实例时的零金额结算也核销整张券，剩余时长不返还。
 已成功锁定的同一订单重试，即使券已过期也返回原结果；核销同样幂等，核销后迟到的同订单锁券重试不会重新打开券。
-数据库异常保留原操作重试。明确的券归属、GPU 类型、状态或绑定错误使订单进入 REJECTED，租约终止并推进资源清理，错误可从订单和租约查询。
+数据库异常保留原操作重试。明确的券归属、GPU 类型、状态或绑定错误使订单进入 REJECTED，租约终止并推进资源清理；拒绝原因可从订单查询，触发租约终止时由终止业务事件保存相应原因。
 
 `autoRenew` 沿用普通租约规则：开启时首期结束后自动按正常方案钱包续租，关闭时当前或已受理购买形成的租期到期自动删除实例。选券不限制修改续租方案、配置自动续租、renew 或 resume，这些命令仍受租约阶段和订单待办约束。
 故障进入 SUSPENDED 后仍结算核销原券；实例修复且结算完成后，显式 resume 按正常方案创建新的钱包订单，不再次使用该券。即使首期尚未交付、`periodSeq=0`，恢复购买也走钱包。
@@ -104,14 +104,15 @@ WAITING_LOCK 内查询原订单、按需取价创建及等待冻结；确认 LOC
 SUSPENDED 表示实例 FAILED 后已停止计费，保留实例；只推进已有结算，不自动恢复购买。
 
 业务命令为 `CreateLease`、`GetLeaseState`、`ChangeRenewalPlan`、`ConfigureAutoRenew`、`RenewLease`、`ResumeLease` 和 `TerminateLease`。
-外部扫描发送 `ReconcileLease` 检查使用中的实例、触发到期续租或终止；内部 `PollLeaseProgress` 推进已有订单及实例待办，
+外部扫描发送 `ReconcileLease` 触发无待办租约的到期实例检查、续租或终止；内部 `PollLeaseProgress` 推进已有订单及实例待办，
 订单请求通过 `OrderOperationCompleted` 返回，实例查询和创建/删除分别通过 `InstanceQueryCompleted`、
 `InstanceOperationCompleted` 返回，恢复前的实例检查通过 `ResumeInstanceChecked` 返回，报价通过 `PriceQuoteCompleted` 返回。
 
 事件为 `LeaseCreated`、`RenewalPlanChanged`、`AutoRenewConfigured`、`RenewalStarted`、`PurchaseRequested`、`PurchasePriced`、`PurchaseLocked`、
 `SettlementRequested`、`SettlementCompleted`、`PeriodStarted`、`PeriodEnded`、`InstanceCreationRequested`、
-`LeaseSuspended`、`LeaseTerminationStarted`、`LeaseTerminationPrepared`、`LeaseTerminated`、`LeaseRetryScheduled` 和 `LeaseReconciliationScheduled`。
+`LeaseSuspended`、`LeaseTerminationStarted`、`LeaseTerminationPrepared` 和 `LeaseTerminated`。
 两个 Actor 均直接持久化具体事件，由各自 eventHandler 更新状态。
+LeaseActor 的订单调用及结果校验、报价、实例查询和操作中的重试错误仅记录日志，不更新持久化租约 `error`。订单结算完成、暂停和终止仍保存相应业务事件；暂停、终止等业务事件继续保存其业务原因。
 
 ## 创建与连续续租
 
@@ -152,7 +153,7 @@ RenewalStarted → RENEWING，保留当前租期 → 查询实例
 旧单结果未知时，不创建 pendingRenewal 或新订单。旧单扣款或新单冻结明确余额不足时，终止租约并删除实例；
 其他错误保留实例运行、保留同一待办并重试。
 关闭自动续租后，当前租期到期且没有已受理续租时，自动进入 TERMINATING，结算当前订单并删除实例；`terminatedAt` 固定为本期 `endsAt`。
-到期前仍检查实例，FAILED 时暂停计费；到期检查或跨越到期时间返回的实例查询优先推进终止，实例 FAILED 或处于过渡状态不会取消已开始的到期清理。
+到期检查或跨越到期时间返回的实例查询优先推进终止，实例 FAILED 或处于过渡状态不会取消已开始的到期清理。
 已受理的 RENEWING 或 pendingRenewal 继续推进，该次购买形成的租期到期后再自动终止。到期终止一旦开始，不能再通过续租或开启自动续租保留实例。
 到期处理由外部扫描触发，实际删除还需等待实例管理操作完成并执行删除工作流，不保证恰在到期时刻完成。
 终止流程固定结算金额后，资金结算和实例删除独立推进，结算失败不会阻止资源清理。
@@ -165,7 +166,8 @@ RenewalStarted → RENEWING，保留当前租期 → 查询实例
 
 ## 暂停计费与恢复
 
-使用中的租约由外部扫描定期查询实例，不必等到租期结束才检查。nextActionAt 取下次扫描间隔与本期结束时间的较小值。
+正常 ACTIVE 租约的 `nextActionAt` 固定为 `currentPeriod.endsAt`，仅在租期到期时由外部扫描触发实例检查和后续业务。
+周期内不安排实例状态检查，因此实例故障或删除可能直到到期处理或用户主动退租时才被租约发现；查询到更早的 `failedAt` 时，仍按既有规则确定结算截止时间。
 尚未触发到期终止时，查询到实例 FAILED 会同批保存 LeaseSuspended 和按需生成的 SettlementRequested：
 
 - 清空 currentPeriod 和 pendingRenewal，租约进入 SUSPENDED；不调用删除接口、不写 terminatedAt，保留 autoRenew 配置。
@@ -184,13 +186,13 @@ SUSPENDED，pendingSettlement 为空 → 查询原实例，确认 ACTIVE
 
 不处于 SUSPENDED 返回 LEASE_NOT_SUSPENDED，旧结算未完成返回 ORDER_PENDING；已有恢复检查在途返回 LEASE_BUSY。
 实例未恢复 ACTIVE 返回 INSTANCE_NOT_ACTIVE；查询失败返回错误，均保持 SUSPENDED，不创建订单，调用方可重试。
-确认可用并持久化购买待办后才返回受理；此后 Actor 重启会继续同一笔购买，仍在暂停状态的租约不会因 Actor 重启自行恢复。
+确认可用并持久化购买待办后才返回受理；此后 Actor 被重新激活并完成恢复时，会继续同一笔购买，仍在暂停状态的租约不会因 Actor 恢复自行购买。
 退租可以中断尚未受理的恢复检查，旧回调返回 RESUME_SUPERSEDED，不得创建订单或干扰新的轮询。
 恢复购买受理后沿用订单待办限制，不能修改方案或退租；重复 resume 返回 LEASE_NOT_SUSPENDED，可查询已有待办进度。
 冻结后实例再次 FAILED 会重新暂停并按零消费结算该新单；余额不足仍按原策略终止租约并删除实例。
 首期选择过体验券的租约也使用该恢复流程；原券订单先整券核销，新购买按正常 `renewalPlan` 钱包支付。判断原券订单使用永久保存的 `trialOrderId`，不依赖 `periodSeq`，因此首期交付前失败也不会在恢复时再次锁券。
 
-例如旧期 10:00–11:00，10:20 实例失败，12:00 恢复后的订单已冻结且确认实例可用，新一期为 12:00–13:00。
+例如旧期 10:00–11:00，10:20 实例失败，到期续租检查发现 FAILED 且 `failedAt=10:20` 后暂停并按故障时间结算；12:00 恢复后的订单已冻结且确认实例可用，新一期为 12:00–13:00。
 故障至恢复之间不计费，普通续租仍沿用上一期结束时间；周期、报价和整分钟结算规则不变。
 SUSPENDED 下可修改下一期方案，也可在结算完成后退租。调用 renew 返回 LEASE_SUSPENDED，不能绕过恢复流程。
 ResumeLease 只确认原实例可用，不执行实例修复；实例恢复仍通过现有管理流程或运维完成，不修改 InstanceWorkflowActor。
@@ -229,7 +231,7 @@ LeaseTerminationPrepared 保存终止时间和原因，清空当前租期及购�
 尚未发起实例创建时直接完成资源收尾；已经创建的实例等待工作流进入 ACTIVE/FAILED/DELETE_FAILED 且无在途管理操作后，
 调用既有删除接口，DELETE_FAILED 会触发删除重试。退租流程不再补发实例创建请求。
 `TERMINATED` 表示资源清理完成，资金待办仍可继续重试；`settled` 表示租约处于 TERMINATING 或 TERMINATED，且当前租期和两个待办均为空。
-余额不足通过订单阶段和租约 error 展示，settled 不等同于扣款成功。
+余额不足通过订单阶段展示；若它触发租约终止，终止业务事件还会保存相应原因。settled 不等同于扣款成功。
 SUSPENDED 不属于终止状态，settled=false；待结算完成后退租不会再次结算已清空的租期，直接删除实例。
 
 ## 方案、价格与配置
@@ -246,29 +248,38 @@ RentalPriceService 通过现有 HypervisorTypeRepo / MyBatis 查询 hypervisor_t
 元单价乘以 quantity，使用 HALF_UP 保留两位小数；钱包租期按已保存的报价计费。
 
 - `cloud.ask-timeout`：Actor 请求、取价的等待时间，以及钱包 HTTP 连接和读取的超时时间。
-- `cloud.rental.retry-interval`：订单钱包重试及租约待办轮询间隔。
-- `rental.scan-interval`：租约扫描间隔，也用于安排当前租期的实例状态检查；在 `application.yaml` 中配置，默认 `30s`，可通过 `RENTAL_SCAN_INTERVAL` 覆盖。
+- `cloud.rental.retry-interval`：订单钱包重试及租约待办轮询间隔，默认 `5s`。
+- `rental.scan-interval`：租约扫描间隔，仅用于触发无待办租约的到期业务；在 `application.yaml` 中配置，默认 `1m`，可通过 `RENTAL_SCAN_INTERVAL` 覆盖。
 - `cloud.projection.enabled`：启用查询投影和外部租约扫描。
 - `fund-service.base-url`：FundWalletService 的资金服务地址，按其现有 Spring 配置读取。
 
 其余 Actor 配置继续通过 PekkoRuntime.Config getter 读取，资金服务配置沿用 FundWalletService。
-`RentalDueScanner` 与 QoS 扫描统一使用 Spring `@Scheduled` 固定延迟执行，任务生命周期由 Spring 管理。
-租约扫描通过 `@Scheduled` 的 `${rental.scan-interval:30s}` 占位符读取间隔；同一项配置由 `RentalProperties` 绑定后传入 `LeaseSettings.scanInterval`，供 `LeaseActor` 安排当前租期的实例状态检查。
-应用就绪前或投影禁用时跳过扫描；每次最多扫描 50 页、每页 200 条，未完成时保留截止时间和游标供下一次继续。
-两个 Actor 在 RecoveryCompleted 时清除内存请求标记，按持久化中间状态立即恢复已有待办。
+`RentalDueScanner.scan()` 直接叠加 Spring `@Scheduled` 和 `@SchedulerLock`，按固定延迟执行，任务生命周期由 Spring 管理。
+扫描使用 ShedLock Redis 共享锁 `RentalDueScanner.scan`，竞争失败时跳过；连接与参数见[定时扫描锁](running.md#定时扫描锁)。锁只覆盖同步扫描与消息派发，不等待 Actor 业务完成。
+租约扫描通过 `@Scheduled` 的 `${rental.scan-interval:1m}` 占位符读取间隔。正常 ACTIVE 租约按本期结束时间安排 `nextActionAt`，不使用扫描间隔生成周期内检查事件。
+`nextActionAt` 在业务事件应用时由租约状态直接派生：无待办且有当前租期的 ACTIVE 使用 `currentPeriod.endsAt`，无待办的历史 EXPIRED 使用 `lastPeriodEndsAt`，其他状态均为 `null`。
+购买、续租、结算和终止等未完成流程因此自动清空原到期时间，新租期开始后自动使用新的结束时间；这些变化随业务事件更新，无需独立调度事件。
+扫描 SQL 只按 `next_action_at` 的时间范围读取租约 ID；未完成流程的 `nextActionAt` 为 `null`，自然排除。RENEWING 即使两个订单待办均为空，仍属于未完成流程，不参与扫描。
+获取锁后在方法内检查应用就绪状态和投影开关，未就绪或投影禁用时提前返回，仍遵守 `lockAtLeastFor`。
+每轮取当前时间为 `endTime`，首次从 `endTime` 前一天开始，此后从上次成功派发窗口的结束时间前 5 秒继续，完整读取 `[startTime, endTime)` 内的租约 ID，不分页或用 `LIMIT` 截断。
+全部 `tell` 正常返回后才将下轮 `startTime` 更新为本轮 `endTime` 减 5 秒；查询或同步派发异常时保留原起点，下一轮重新取当前时间作为 `endTime` 重试。
+时间进度只保存在本节点内存，重启后重新从一天前开始。每轮回看 5 秒，可补扫此范围内的晚到或回填投影，超过回看范围的历史投影不会补扫。
+两个 Actor 被重新激活并完成 RecoveryCompleted 时，清除内存请求标记，按持久化中间状态继续已有待办。
+未完成流程保留 Actor 内部 timer，默认轮询间隔为 `5s`。服务重启或 Actor 空闲回收后，租约待办依赖后续公开详情 `getWithInstance` 访问或其他发送到 Actor 的业务消息重新激活；没有后续访问时，流程可能保持未完成，外部扫描不会代为唤醒。
 LeaseActor 每轮依次推进订单和实例请求，等待响应期间不启动下一轮定时器；本轮完成或失败后，仍有进行中的续租、订单或资源清理才安排一次延迟轮询。
 RENEWING 期间等待旧单结算确认后再检查实例；TERMINATING 期间即使结算尚未完成或失败，仍推进实例检查和删除。
-实例创建、删除被拒绝时保存拒绝原因，下一轮先查询实例状态，再决定是否重试操作。
-外部扫描不会打断进行中的轮询或跳过重试间隔。LeaseActor 只在内存中保存当前 `pollId`；
+实例创建、删除被拒绝时记录日志，下一轮先查询实例状态，再决定是否重试操作。
+LeaseActor 只在内存中保存当前 `pollId`；
 退租和 Actor 恢复使旧轮次失效，旧回调不会改变状态或调度下一轮。ResumeLease 的检查也使用 pollId，不能与其他实例请求并发推进。
 手动续租沿用进行中的实例查询或旧单结算，完成后按 RENEWING 继续推进。
 OrderActor 对异常、HTTP 超时、空响应或任务提交失败安排延迟重试。
-使用中实例检查、到期续租和到期自动终止由外部扫描触发；SUSPENDED 已清空当前租期，只重试已有结算，不按原租期安排实例删除或自动恢复。
+到期实例检查、续租和自动终止由外部扫描触发；SUSPENDED 已清空当前租期，只重试已有结算，不按原租期安排实例删除或自动恢复。
 
 ## 投影与查询
 
 租约和订单投影消费具体事件，通过 MyBatis Mapper 更新 lease_view / order_view 的具体列。
 lease_view 保存当前租期、续租/结算待办、terminated_at 和 next_action_at；order_view 保存订单金额、资金阶段、消费金额和该订单对应租期的 `period_starts_at`、`period_ends_at`。
+租约投影应用事件时，同步按阶段、当前租期和待办字段派生 `next_action_at`，规则与 LeaseState 一致。
 租期起止时间由租约投影消费 `PeriodStarted` 时按订单 ID 写入，与租约当前租期和 offset 在同一事务提交。
 首期和暂停恢复后的起点以实例交付确认为准，普通续租接续上一期结束时间；结束时间为该期约定的到期时间。
 每笔订单保留自己的租期，后续续租、暂停或终止不清除原订单的起止时间；从未起租的订单两项均为空。
@@ -277,12 +288,15 @@ lease_view 保存当前租期、续租/结算待办、terminated_at 和 next_act
 RenewalStarted 写入 RENEWING，PeriodEnded 保留已受理的续租阶段；PurchaseRequested 写入 WAITING_LOCK，PurchaseLocked 写入 PROVISIONING。
 PurchasePriced 更新待购买金额；查询直接使用租约 phase，不另存购买子阶段。订单投影从 OrderCreated 开始建立。
 投影单独保存待购买期的订单 ID、金额、起点、方案和方案版本，首期券的小时方案可以与后续续租方案不同。
-结算完成只清空结算待办，保留 RENEWING；到期查询按 next_action_at 扫描，两个待办均为空的 RENEWING 也会被选中。
+结算完成只清空结算待办，保留 RENEWING；即使两个订单待办均为空，RENEWING 仍由内部轮询继续购买下一期，不参与到期扫描。
+兼容历史 EXPIRED 租约时，旧结算完成且无待办后，将 `nextActionAt` 恢复为 `lastPeriodEndsAt`，由到期扫描决定续租或终止。
 LeaseSuspended 写入 SUSPENDED，清空当前租期和购买字段，保留结算及自动续租配置；结算完成后仍为 SUSPENDED。
 LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当前租期和购买待办，SettlementRequested 写入结算金额。查询按当前租期及两个待办是否为空计算 settled。
 
 投影使用 workflow_version 检查事件顺序并去重，字段更新与 offset 在同一事务提交，不调用 Actor。
 公开租约列表和详情按登录用户查询 `lease_view`，内部租约接口按指定的 `userId` 查询同一张表。
+公开详情 `getWithInstance` 在投影查询完成存在性及归属校验后，额外向 LeaseActor 发送 `GetLeaseState`，回复交给 `ignoreRef` 丢弃；HTTP 仍同步返回投影数据，不等待 Actor 状态或待办完成。该消息可以重新激活已停止的 Actor，由 RecoveryCompleted 继续待办；已存活 Actor 的 `onGetState` 仅回复状态。
+租约列表、内部详情和订单查询仍只读取投影，不增加 Actor 唤醒。
 租约的 `createdAt` 来自 `LeaseCreated` 事件，保存在 `lease_view.created_at`。续租、结算和退租时均保留首次创建时间。
 公开列表中的每条租约和公开详情都保留租约的顶层字段，并在 `instance` 子对象中返回当前用户在 `instance_view` 中与租约 ID 相同的实例。实例投影尚未写入时，仍返回租约，`instance` 为 `null`。实例视图中的连接凭据 `sshPasswd` 和 `jupyterToken` 从租约查询结果中省略。
 公开订单详情按登录用户和订单 ID 查询 `order_view`，同一条记录提供资金状态和租期。租约和订单查询都反映已完成的投影进度。

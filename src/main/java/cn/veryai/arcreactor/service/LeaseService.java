@@ -125,6 +125,8 @@ public class LeaseService {
     @Transactional(readOnly = true)
     public LeaseView.WithInstance getWithInstance(String userId, String leaseId) {
         LeaseView lease = get(userId, leaseId);
+        pekkoRuntime.leaseActor(leaseId).tell(
+                new GetLeaseState(pekkoRuntime.getActorSystem().ignoreRef()));
         var instance = instanceViewRepo.findByUserAndId(userId, lease.getLeaseId());
         return new LeaseView.WithInstance(lease, InstanceView.from(instance));
     }

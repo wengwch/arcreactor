@@ -17,8 +17,8 @@
 @hypervisorType = demo-hv-t4
 @instanceName = test-instance-003
 @instanceId = 68aff3e5-cf9a-4042-a9f8-40ad0ec98155
-@requestId = rental-example-005
-@leaseId = 4045bece-8e75-3cff-b294-bea6fa1260b7
+@requestId = rental-example-006
+@leaseId = 591c89f8-e9e7-3fd8-9d47-5e348ff385cf
 @orderId = replace-with-current-renewal-or-settlement-orderId
 @targetPeriodSeq = 7
 @expectedPlanRevision = 1

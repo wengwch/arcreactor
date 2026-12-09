@@ -31,6 +31,14 @@ public record LeaseState(
     if (pendingRenewal != null && pendingSettlement != null) {
       throw new IllegalArgumentException("Purchase and settlement cannot be pending together");
     }
+    // Derive the scan deadline from business state on every transition.
+    if (pendingRenewal != null || pendingSettlement != null) {
+      nextActionAt = null;
+    } else if (phase == Phase.ACTIVE && currentPeriod != null) {
+      nextActionAt = currentPeriod.endsAt();
+    } else {
+      nextActionAt = phase == Phase.EXPIRED ? lastPeriodEndsAt : null;
+    }
   }
 
   public static LeaseState empty(String leaseId) {
@@ -139,18 +147,6 @@ public record LeaseState(
     return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal,
         pendingSettlement, true, terminatedAt, nextActionAt, error, trialVoucher, trialOrderId, createdAt);
-  }
-
-  public LeaseState withError(String nextError) {
-    return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq,
-        currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal,
-        pendingSettlement, instanceCreationRequested, terminatedAt, nextActionAt, nextError, trialVoucher, trialOrderId, createdAt);
-  }
-
-  public LeaseState reconciliationScheduled(Instant scheduledAt) {
-    return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq,
-        currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal,
-        pendingSettlement, instanceCreationRequested, terminatedAt, scheduledAt, error, trialVoucher, trialOrderId, createdAt);
   }
 
   /** Only the initial order uses the voucher; every subsequent purchase uses the wallet. */

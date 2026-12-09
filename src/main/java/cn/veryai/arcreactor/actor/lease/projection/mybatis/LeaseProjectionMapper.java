@@ -122,18 +122,6 @@ public interface LeaseProjectionMapper {
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 
-    int updateError(
-            @Param("leaseId") String leaseId,
-            @Param("error") String error,
-            @Param("version") long version,
-            @Param("updatedAt") Instant updatedAt);
-
-    int updateNextAction(
-            @Param("leaseId") String leaseId,
-            @Param("nextActionAt") Instant nextActionAt,
-            @Param("version") long version,
-            @Param("updatedAt") Instant updatedAt);
-
     int updateVersion(
             @Param("leaseId") String leaseId,
             @Param("version") long version,
