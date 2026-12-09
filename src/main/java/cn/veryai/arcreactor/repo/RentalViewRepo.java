@@ -36,4 +36,8 @@ public class RentalViewRepo {
     public OrderViewEntity findOrderByUserAndId(String userId, String orderId) {
         return mapper.findOrderByUserAndId(userId, orderId);
     }
+
+    public List<OrderViewEntity> findOrdersByUserAndLeaseId(String userId, String leaseId) {
+        return mapper.findOrdersByUserAndLeaseId(userId, leaseId);
+    }
 }

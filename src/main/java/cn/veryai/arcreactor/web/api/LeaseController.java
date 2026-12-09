@@ -5,6 +5,7 @@ import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.service.LeaseService;
 import cn.veryai.arcreactor.vo.LeaseView;
+import cn.veryai.arcreactor.vo.OrderView;
 import cn.veryai.arcreactor.vo.RespWrapper;
 import cn.veryai.arcreactor.web.LeaseResponses;
 import cn.veryai.arcreactor.web.params.ChangeRenewalPlanParam;
@@ -60,6 +61,16 @@ public class LeaseController {
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("leaseId") String leaseId) {
         return leaseService.getWithInstance(userId, leaseId);
+    }
+
+    @Operation(
+        summary = "查询租约订单列表",
+        description = "查询当前用户指定租约的全部订单，包含支付、结算状态和租期信息，按订单更新时间倒序排列。")
+    @GetMapping("/{leaseId}/orders")
+    public List<OrderView> listOrders(
+            @CurrentSecurityContext(expression = "authentication.name") String userId,
+            @PathVariable("leaseId") String leaseId) {
+        return leaseService.listOrders(userId, leaseId);
     }
 
     @Operation(

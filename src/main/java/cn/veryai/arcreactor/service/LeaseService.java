@@ -170,6 +170,13 @@ public class LeaseService {
         return OrderView.from(order);
     }
 
+    @Transactional(readOnly = true)
+    public List<OrderView> listOrders(String userId, String leaseId) {
+        get(userId, leaseId);
+        return rentalViewRepo.findOrdersByUserAndLeaseId(userId, leaseId).stream()
+                .map(OrderView::from).toList();
+    }
+
     private CompletionStage<LeaseState> getState(String leaseId) {
         return AskPattern.ask(pekkoRuntime.leaseActor(leaseId), GetLeaseState::new,
                 pekkoRuntime.getConfig().getAskTimeout(), pekkoRuntime.getActorSystem().scheduler());

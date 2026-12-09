@@ -127,6 +127,13 @@ Accept: application/json
 POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/resume?userId={{userId}}
 Accept: application/json
 
+### 查询租约订单列表
+# result 为订单数组，每项与订单详情结构一致，按订单更新时间降序排列。
+# 租约不存在或不属于当前用户时返回业务 code=404；租约存在但尚无订单投影时返回空列表。
+GET {{baseUrl}}/api/v1/leases/{{leaseId}}/orders
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
 ### 按已知 orderId 查询订单
 # 查询首期券订单时，将租约的 trialOrderId 填入 orderId。
 # 查询读取 order_view。订单创建事件完成投影前，详情返回业务 code=404。

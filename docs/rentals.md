@@ -287,6 +287,7 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 公开列表中的每条租约和公开详情都保留租约的顶层字段，并在 `instance` 子对象中返回当前用户在 `instance_view` 中与租约 ID 相同的实例。实例投影尚未写入时，仍返回租约，`instance` 为 `null`。实例视图中的连接凭据 `sshPasswd` 和 `jupyterToken` 从租约查询结果中省略。
 公开订单详情按登录用户和订单 ID 查询 `order_view`，同一条记录提供资金状态和租期。租约和订单查询都反映已完成的投影进度。
 `GET /api/v1/orders/{orderId}` 返回 `periodStartsAt`（起租时间）、`periodEndsAt`（约定到期时间）和 `periodActualEndsAt`（实际结束时间）。各字段在对应租约事件完成投影后可见。
+`GET /api/v1/leases/{leaseId}/orders` 返回当前用户指定租约的全部订单，每项与订单详情结构一致，按 `order_view.updated_at` 降序、`order_id` 升序排列。租约不存在、尚未投影或属于其他用户时返回业务 `code = 404`；租约存在但尚无订单投影时返回空列表。
 详情记录尚未投影或属于其他用户时返回业务 `code = 404`。
 
 建表使用 [sql/rentals.sql](../sql/rentals.sql)，金额列统一为 `DECIMAL(19,2)`，单位为元。
@@ -310,6 +311,7 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 | 创建租约，返回 lease 和首次创建凭据 | `POST /api/v1/leases` | `POST /iapi/v1/leases` |
 | 查询租约详情 | `GET /api/v1/leases/{leaseId}` | `GET /iapi/v1/leases/{leaseId}` |
 | 查询用户租约列表 | `GET /api/v1/leases` | `GET /iapi/v1/leases` |
+| 查询租约订单列表 | `GET /api/v1/leases/{leaseId}/orders` | — |
 | 查询冻结、扣款、错误状态和订单租期起止时间 | `GET /api/v1/orders/{orderId}` | — |
 | 修改下期方案 | `PUT /api/v1/leases/{leaseId}/renewal-plan` | `PUT /iapi/v1/leases/{leaseId}/renewal-plan` |
 | 配置后续自动续租 | `PUT /api/v1/leases/{leaseId}/auto-renew` | `PUT /iapi/v1/leases/{leaseId}/auto-renew` |

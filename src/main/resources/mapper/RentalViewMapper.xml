@@ -107,12 +107,24 @@
           AND user_id = #{userId}
     </select>
 
+    <sql id="orderColumns">
+        order_id, user_id, lease_id, amount, phase, deduct_amount, error, trial_voucher_id,
+        gpu_type, trial_hours, period_starts_at, period_ends_at, period_actual_ends_at
+    </sql>
+
     <select id="findOrderByUserAndId" resultType="cn.veryai.arcreactor.entity.OrderViewEntity">
-        SELECT order_id, user_id, lease_id, amount, phase, deduct_amount, error, trial_voucher_id,
-               gpu_type, trial_hours, period_starts_at, period_ends_at, period_actual_ends_at
+        SELECT <include refid="orderColumns"/>
         FROM order_view
         WHERE order_id = #{orderId}
           AND user_id = #{userId}
+    </select>
+
+    <select id="findOrdersByUserAndLeaseId" resultType="cn.veryai.arcreactor.entity.OrderViewEntity">
+        SELECT <include refid="orderColumns"/>
+        FROM order_view
+        WHERE lease_id = #{leaseId}
+          AND user_id = #{userId}
+        ORDER BY updated_at DESC, order_id
     </select>
 
 </mapper>

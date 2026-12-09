@@ -25,4 +25,7 @@ public interface RentalViewMapper {
     LeaseViewEntity findLeaseByUserAndId(@Param("userId") String userId, @Param("leaseId") String leaseId);
 
     OrderViewEntity findOrderByUserAndId(@Param("userId") String userId, @Param("orderId") String orderId);
+
+    List<OrderViewEntity> findOrdersByUserAndLeaseId(
+            @Param("userId") String userId, @Param("leaseId") String leaseId);
 }
