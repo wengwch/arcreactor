@@ -1437,7 +1437,7 @@ Actor 的计数为空不能证明外部操作已经结束。
 `resource_version` 保存最近一次资源或状态事件的日志序号，同一行内的容量、资源增减、
 维护状态和维护计划共用该版本保护，重复或旧事件不会重复计数或覆盖新状态。
 设置维护计划时，宿主机 Actor 将 `allocations` 中已确认且未释放的实例 ID 写入排空事件。投影按这些 ID 批量更新对应实例视图的预计维护时间，与宿主机的更新在同一事务中提交。
-重新启用宿主机时，投影将 `hypervisor_host.hypervisor_status` 更新为 `ACTIVE`，同时清空该宿主机的 `expected_maintenance_time`。
+重新启用宿主机时，投影将 `hypervisor_host.hypervisor_status` 更新为 `ACTIVE`，并在同一事务中清空宿主机和本次维护计划所记录实例的预计维护时间。
 实例视图通过 `expectedMaintenanceTime` 返回维护时间，格式为 `yyyy-MM-dd HH:mm:ss`。
 已有数据库在升级前需执行[实例维护时间迁移](../sql/migrations/add-instance-expected-maintenance-time.sql)添加该列。初始值为 `NULL`，在设置维护计划时按事件中的实例 ID 写入。
 `running_vms` 只统计 Actor 已确认且未释放的实例分配，与资源增减在同一条 SQL 中更新，

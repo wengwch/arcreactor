@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The sole authoritative writer for one hypervisor's resources.
@@ -211,7 +212,7 @@ public final class HypervisorActor
             command.replyTo().tell(ActionReply.rejected("update host capacity before enabling"));
             return Effect().none();
         }
-        return Effect().persist(new HypervisorEnabled(clock.instant()))
+        return Effect().persist(new HypervisorEnabled(clock.instant(), state.maintenanceInstanceIds()))
                 .thenRun(next -> command.replyTo().tell(ActionReply.succeeded(false)));
     }
 
@@ -272,9 +273,9 @@ public final class HypervisorActor
                         (state, event) -> state.cleanReservationOutcomes(event.reservationIds(), event.cleanedAt()))
                 .onEvent(CapacityUpdated.class,
                         (state, event) -> state.withCapacity(event.capacity(), event.baselineUsage()))
-                .onEvent(HypervisorEnabled.class, (state, event) -> state.withStatus(HypervisorStatus.ACTIVE))
-                .onEvent(HypervisorDrainStarted.class,
-                        (state, event) -> state.withStatus(HypervisorStatus.DRAINING))
+                .onEvent(HypervisorEnabled.class, (state, event) -> state.withStatus(HypervisorStatus.ACTIVE, Set.of()))
+                .onEvent(HypervisorDrainStarted.class, (state, event) -> state.withStatus(HypervisorStatus.DRAINING,
+                        event.expectedMaintenanceTime() == null ? Set.of() : event.instanceIds()))
                 .onEvent(HypervisorMaintenanceEntered.class,
                         (state, event) -> state.withStatus(HypervisorStatus.MAINTENANCE))
                 .build();

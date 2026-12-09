@@ -42,8 +42,11 @@ public final class HypervisorProjectionHandler
             written = mapper.applyResourceDelta(hypervisorId, cancelled.reservation().resources(), -1, 0, version, timestamp);
         } else if (event instanceof ResourcesReleased released) {
             written = mapper.applyResourceDelta(hypervisorId, released.allocation().resources(), 0, -1, version, timestamp);
-        } else if (event instanceof HypervisorEnabled) {
+        } else if (event instanceof HypervisorEnabled enabled) {
             written = mapper.updateStatus(hypervisorId, HypervisorStatus.ACTIVE, null, version, timestamp);
+            if (written > 0 && !enabled.instanceIds().isEmpty()) {
+                mapper.updateInstanceMaintenanceTime(enabled.instanceIds(), null);
+            }
         } else if (event instanceof HypervisorDrainStarted started) {
             written = mapper.updateStatus(hypervisorId, HypervisorStatus.DRAINING,
                     started.expectedMaintenanceTime(), version, timestamp);
