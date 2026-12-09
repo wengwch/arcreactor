@@ -3,10 +3,10 @@
 # 已有库先执行 sql/migrations/add-gpu-driver.sql，再执行 add-gpu-type-driver-id.sql 和 rename-image-gpu-driver-id.sql。
 # 镜像接口还需要执行 sql/migrations/add-image-created-at.sql。
 # 更新应用后，对已有库执行 sql/migrations/remove-image-gpu-driver-installed.sql。
-@baseUrl = http://localhost:8080
-@gpuDriverId = replace-with-created-driver-id
+@baseUrl = http://localhost:9001
+@gpuDriverId = db75c358-1ec4-4f26-802d-d95d6b12f9b6
 @regionId = Test-SH-01
-@osImageId = replace-with-glance-image-id
+@osImageId = d49498ae-a797-4f93-b08b-06fe1d34646c
 
 ### 新增 GPU 驱动配置；name、version 必填，二者组合唯一，id 由服务端生成
 POST {{baseUrl}}/iapi/v1/gpu-drivers

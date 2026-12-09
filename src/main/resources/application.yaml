@@ -114,6 +114,7 @@ fund-service:
   base-url: https://test-fund-management.veryai.cn
 server:
   port: ${SERVER_PORT:9001}
+  forward-headers-strategy: framework
 
 springdoc:
   packages-to-scan: cn.veryai.arcreactor.web

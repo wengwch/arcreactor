@@ -7,10 +7,10 @@ import java.util.Objects;
 /** Fixed-duration rental periods. A month always contains thirty 24-hour days. */
 public record RentalPlan(Unit unit, int quantity) implements Serializable {
     public enum Unit {
-        HOUR(3_600), DAY(86_400), WEEK(604_800), MONTH(2_592_000);
-        private final long seconds;
-        Unit(long seconds) { this.seconds = seconds; }
-        public long seconds() { return seconds; }
+        HOUR(Duration.ofHours(1)), DAY(Duration.ofDays(1)), WEEK(Duration.ofDays(7)), MONTH(Duration.ofDays(30));
+        private final Duration duration;
+        Unit(Duration duration) { this.duration = duration; }
+        public Duration duration() { return duration; }
     }
 
     public RentalPlan {
@@ -18,5 +18,5 @@ public record RentalPlan(Unit unit, int quantity) implements Serializable {
         if (quantity <= 0) throw new IllegalArgumentException("quantity must be positive");
     }
 
-    public Duration duration() { return Duration.ofSeconds(Math.multiplyExact(unit.seconds(), quantity)); }
+    public Duration duration() { return unit.duration().multipliedBy(quantity); }
 }
