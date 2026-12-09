@@ -16,7 +16,6 @@ import cn.veryai.arcreactor.actor.instance.event.InstanceForwardingsDeleted;
 import cn.veryai.arcreactor.actor.instance.event.InstanceNetworkDeleted;
 import cn.veryai.arcreactor.actor.instance.event.InstanceProvisioningFailed;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdateFailed;
-import cn.veryai.arcreactor.actor.instance.event.InstanceQosAcknowledged;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdateRequested;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdated;
 import cn.veryai.arcreactor.actor.instance.event.InstanceServerOperationRequested;
@@ -81,9 +80,10 @@ public final class InstanceProjectionHandler
         } else if (event instanceof ForwardingCreated created) {
             var forwarding = created.forwarding();
             mapper.updateConnection(instanceId, forwarding.internalPort(), forwarding.resources(), version, timestamp);
+        } else if (event instanceof InstanceQosUpdated updated) {
+            mapper.updateQos(instanceId, updated.resources(), version, timestamp);
         } else if (event instanceof InstanceForwardingEvent
-                || event instanceof InstanceQosUpdateRequested || event instanceof InstanceQosUpdateFailed
-                || event instanceof InstanceQosUpdated || event instanceof InstanceQosAcknowledged) {
+                || event instanceof InstanceQosUpdateRequested || event instanceof InstanceQosUpdateFailed) {
             mapper.updateVersion(instanceId, version, timestamp);
         } else if (event instanceof InstanceServerOperationRequested requested) {
             mapper.updateServerOperation(instanceId, requested.operation().type().instancePhase(), requested.operation(),

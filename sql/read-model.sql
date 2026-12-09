@@ -153,7 +153,6 @@ CREATE TABLE IF NOT EXISTS instance_view (
   failed_at TIMESTAMP(6) NULL,
   deleted_at TIMESTAMP(6) NULL,
   workflow_version BIGINT NOT NULL,
-  qos_version BIGINT NOT NULL DEFAULT 0,
   created_at TIMESTAMP(6),
   updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   INDEX idx_instance_hypervisor (hypervisor_id),
@@ -161,51 +160,42 @@ CREATE TABLE IF NOT EXISTS instance_view (
   INDEX idx_instance_nova_server (os_nova_server_id),
   INDEX idx_instance_user_region_created (user_id, region_id, created_at),
   INDEX idx_instance_region_phase_created (region_id, phase, created_at),
-  INDEX idx_instance_request (request_id),
-  INDEX idx_instance_qos_sync (phase, qos_version, instance_id)
+  INDEX idx_instance_request (request_id)
 ) ENGINE=InnoDB;
 
--- QoS history and the last successfully activated record are maintained atomically by InstanceQosService.
+-- QoS target history and the current target are registered atomically before remote submission.
 CREATE TABLE IF NOT EXISTS instance_qos_record (
+  id VARCHAR(255) NOT NULL PRIMARY KEY,
   instance_id VARCHAR(255) NOT NULL,
-  operation_id VARCHAR(255) NOT NULL,
-  phase VARCHAR(32) NOT NULL COMMENT 'UPDATING, READY, FAILED, EXPIRING, EXPIRY_FAILED, EXPIRED, CANCELLED',
+  phase VARCHAR(32) NOT NULL COMMENT 'READY: registered target; EXPIRED; CANCELLED',
   expires_at TIMESTAMP(6) NOT NULL,
-  switched_at TIMESTAMP(6) NULL COMMENT 'Confirmed activation time from InstanceQosUpdated',
-  replaced_qos_id VARCHAR(255) NULL COMMENT 'Previously active QoS operation ID',
+  switched_at TIMESTAMP(6) NOT NULL COMMENT 'Service registration switch time',
+  replaced_record_id VARCHAR(255) NULL COMMENT 'Previously registered QoS record ID',
   parent_max_kbps INT NULL,
   parent_max_burst_kbits INT NULL,
   sub_max_kbps INT NULL,
   sub_max_burst_kbits INT NULL,
-  expiry_parent_max_kbps INT NULL,
-  expiry_parent_max_burst_kbits INT NULL,
-  expiry_sub_max_kbps INT NULL,
-  expiry_sub_max_burst_kbits INT NULL,
-  failure_message TEXT,
-  resource_version BIGINT NOT NULL,
-  pending BOOLEAN NOT NULL DEFAULT FALSE COMMENT 'Service submission or result acknowledgement is pending',
   created_at TIMESTAMP(6) NOT NULL,
   updated_at TIMESTAMP(6) NOT NULL,
   cancelled_at TIMESTAMP(6) NULL,
   expired_at TIMESTAMP(6) NULL,
-  PRIMARY KEY (instance_id, operation_id),
-  INDEX idx_instance_qos_history (instance_id, created_at, operation_id),
-  INDEX idx_instance_qos_pending (pending, instance_id),
+  INDEX idx_instance_qos_history (instance_id, created_at, id),
   INDEX idx_instance_qos_phase (phase, instance_id)
 ) ENGINE=InnoDB;
 
--- The last successfully activated QoS per instance, retained until replacement or confirmed expiry.
--- Rates and saved expiry reset parameters are in instance_qos_record under the same operation_id.
+-- The current service-registered QoS target per instance, retained until replacement or expiry registration.
+-- Registered target rates are in instance_qos_record, referenced by record_id.
 CREATE TABLE IF NOT EXISTS instance_current_qos (
-  instance_id VARCHAR(255) NOT NULL PRIMARY KEY,
-  operation_id VARCHAR(255) NOT NULL,
-  phase VARCHAR(32) NOT NULL COMMENT 'READY, EXPIRING, EXPIRY_FAILED',
+  id VARCHAR(255) NOT NULL PRIMARY KEY,
+  instance_id VARCHAR(255) NOT NULL,
+  record_id VARCHAR(255) NOT NULL COMMENT 'Current instance_qos_record ID',
+  phase VARCHAR(32) NOT NULL COMMENT 'READY: registered target, not remote confirmation',
   expires_at TIMESTAMP(6) NOT NULL,
-  switched_at TIMESTAMP(6) NOT NULL,
-  replaced_qos_id VARCHAR(255) NULL,
-  resource_version BIGINT NOT NULL,
+  switched_at TIMESTAMP(6) NOT NULL COMMENT 'Service registration switch time',
+  replaced_record_id VARCHAR(255) NULL COMMENT 'Previously registered QoS record ID',
   created_at TIMESTAMP(6) NOT NULL,
   updated_at TIMESTAMP(6) NOT NULL,
+  UNIQUE KEY uk_instance_current_qos_instance (instance_id),
   INDEX idx_instance_current_qos_expiry (phase, expires_at, instance_id)
 ) ENGINE=InnoDB;
 

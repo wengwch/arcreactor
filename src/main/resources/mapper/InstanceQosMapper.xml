@@ -2,23 +2,16 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.veryai.arcreactor.mapper.InstanceQosMapper">
     <resultMap id="record" type="cn.veryai.arcreactor.entity.InstanceQosRecordEntity">
-        <id column="instance_id" property="instanceId"/>
-        <id column="operation_id" property="operationId"/>
+        <id column="id" property="id"/>
+        <result column="instance_id" property="instanceId"/>
         <result column="phase" property="phase"/>
         <result column="expires_at" property="expiresAt"/>
         <result column="switched_at" property="switchedAt"/>
-        <result column="replaced_qos_id" property="replacedQosId"/>
+        <result column="replaced_record_id" property="replacedRecordId"/>
         <result column="parent_max_kbps" property="parentMaxKbps"/>
         <result column="parent_max_burst_kbits" property="parentMaxBurstKbits"/>
         <result column="sub_max_kbps" property="subMaxKbps"/>
         <result column="sub_max_burst_kbits" property="subMaxBurstKbits"/>
-        <result column="expiry_parent_max_kbps" property="expiryParentMaxKbps"/>
-        <result column="expiry_parent_max_burst_kbits" property="expiryParentMaxBurstKbits"/>
-        <result column="expiry_sub_max_kbps" property="expirySubMaxKbps"/>
-        <result column="expiry_sub_max_burst_kbits" property="expirySubMaxBurstKbits"/>
-        <result column="failure_message" property="failureMessage"/>
-        <result column="resource_version" property="resourceVersion"/>
-        <result column="pending" property="pending"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
         <result column="cancelled_at" property="cancelledAt"/>
@@ -26,64 +19,51 @@
     </resultMap>
 
     <resultMap id="current" type="cn.veryai.arcreactor.entity.InstanceCurrentQosEntity">
-        <id column="instance_id" property="instanceId"/>
-        <result column="operation_id" property="operationId"/>
+        <id column="id" property="id"/>
+        <result column="instance_id" property="instanceId"/>
+        <result column="record_id" property="recordId"/>
         <result column="phase" property="phase"/>
         <result column="expires_at" property="expiresAt"/>
         <result column="switched_at" property="switchedAt"/>
-        <result column="replaced_qos_id" property="replacedQosId"/>
-        <result column="resource_version" property="resourceVersion"/>
+        <result column="replaced_record_id" property="replacedRecordId"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
     </resultMap>
 
     <sql id="recordColumns">
-        instance_id, operation_id, phase, expires_at, switched_at, replaced_qos_id,
+        id, instance_id, phase, expires_at, switched_at, replaced_record_id,
         parent_max_kbps, parent_max_burst_kbits, sub_max_kbps, sub_max_burst_kbits,
-        expiry_parent_max_kbps, expiry_parent_max_burst_kbits,
-        expiry_sub_max_kbps, expiry_sub_max_burst_kbits,
-        failure_message, resource_version, pending, created_at, updated_at, cancelled_at, expired_at
+        created_at, updated_at, cancelled_at, expired_at
+    </sql>
+
+    <sql id="currentColumns">
+        id, instance_id, record_id, phase, expires_at, switched_at, replaced_record_id,
+        created_at, updated_at
     </sql>
 
     <select id="findHistoryByInstanceId" resultMap="record">
         SELECT <include refid="recordColumns"/>
         FROM instance_qos_record
         WHERE instance_id = #{instanceId}
-        ORDER BY created_at DESC, operation_id ASC
-    </select>
-
-    <select id="findRecordForUpdate" resultMap="record">
-        SELECT <include refid="recordColumns"/>
-        FROM instance_qos_record
-        WHERE instance_id = #{instanceId} AND operation_id = #{operationId}
-        FOR UPDATE
-    </select>
-
-    <select id="findPendingByInstanceId" resultMap="record">
-        SELECT <include refid="recordColumns"/>
-        FROM instance_qos_record
-        WHERE instance_id = #{instanceId} AND pending = TRUE
-        ORDER BY created_at, operation_id
+        ORDER BY created_at DESC, id ASC
     </select>
 
     <select id="findCurrentByInstanceId" resultMap="current">
-        SELECT instance_id, operation_id, phase, expires_at, switched_at, replaced_qos_id,
-               resource_version, created_at, updated_at
+        SELECT <include refid="currentColumns"/>
         FROM instance_current_qos
         WHERE instance_id = #{instanceId}
     </select>
 
+    <select id="findCurrentForUpdate" resultMap="current">
+        SELECT <include refid="currentColumns"/>
+        FROM instance_current_qos
+        WHERE instance_id = #{instanceId}
+        FOR UPDATE
+    </select>
+
     <select id="findTrackedInstanceIds" resultType="java.lang.String">
         SELECT instance_id
-        FROM (
-            SELECT instance_id FROM instance_qos_record WHERE pending = TRUE
-            UNION
-            SELECT instance_id FROM instance_qos_record WHERE phase = 'FAILED'
-            UNION
-            SELECT instance_id FROM instance_current_qos
-            UNION
-            SELECT instance_id FROM instance_view WHERE phase = 'ACTIVE' AND qos_version = 0
-        ) tracked
+        FROM instance_current_qos
         <if test="afterInstanceId != null">
             WHERE instance_id &gt; #{afterInstanceId}
         </if>
@@ -91,142 +71,59 @@
         LIMIT #{limit}
     </select>
 
-    <update id="cancelOutstanding">
-        UPDATE instance_qos_record SET
-            cancelled_at = CASE WHEN phase NOT IN ('EXPIRED', 'CANCELLED')
-                THEN #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP} ELSE cancelled_at END,
-            phase = CASE WHEN phase IN ('EXPIRED', 'CANCELLED') THEN phase ELSE 'CANCELLED' END,
-            pending = FALSE,
-            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, resource_version = #{version}
-        WHERE instance_id = #{instanceId} AND resource_version &lt; #{version}
-    </update>
-
-    <update id="cancelReplaced">
-        UPDATE instance_qos_record SET phase = 'CANCELLED', pending = FALSE, cancelled_at = #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, resource_version = #{version}
-        WHERE instance_id = #{instanceId} AND operation_id = #{operationId}
-          AND phase NOT IN ('EXPIRED', 'CANCELLED') AND resource_version &lt; #{version}
-    </update>
-
-    <insert id="insertRequested">
+    <insert id="insertRecord">
         INSERT INTO instance_qos_record (
-            instance_id, operation_id, phase, expires_at,
+            id, instance_id, phase, expires_at, switched_at, replaced_record_id,
             parent_max_kbps, parent_max_burst_kbits, sub_max_kbps, sub_max_burst_kbits,
-            resource_version, pending, created_at, updated_at
+            created_at, updated_at
         ) VALUES (
-            #{instanceId}, #{update.operationId}, #{update.phase}, #{expiresAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-            #{update.parentPort.maxKbps,jdbcType=INTEGER}, #{update.parentPort.maxBurstKbits,jdbcType=INTEGER},
-            #{update.subPort.maxKbps,jdbcType=INTEGER}, #{update.subPort.maxBurstKbits,jdbcType=INTEGER},
-            #{version}, TRUE, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
+            #{id}, #{instanceId}, 'READY', #{expiresAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+            #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{replacedRecordId,jdbcType=VARCHAR},
+            #{parentPort.maxKbps,jdbcType=INTEGER}, #{parentPort.maxBurstKbits,jdbcType=INTEGER},
+            #{subPort.maxKbps,jdbcType=INTEGER}, #{subPort.maxBurstKbits,jdbcType=INTEGER},
+            #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+            #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
         )
     </insert>
 
     <insert id="upsertCurrent">
-        INSERT INTO instance_current_qos (instance_id, operation_id, phase, expires_at, switched_at, replaced_qos_id,
-            resource_version, created_at, updated_at)
-        VALUES (#{instanceId}, #{update.operationId}, #{update.phase}, #{expiresAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-            #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{replacedQosId,jdbcType=VARCHAR}, #{version}, #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+        INSERT INTO instance_current_qos (
+            id, instance_id, record_id, phase, expires_at, switched_at, replaced_record_id,
+            created_at, updated_at
+        ) VALUES (
+            #{id}, #{instanceId}, #{recordId}, 'READY', #{expiresAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+            #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{replacedRecordId,jdbcType=VARCHAR},
+            #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+            #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
+        )
         ON DUPLICATE KEY UPDATE
-            operation_id = IF(resource_version &lt; VALUES(resource_version), VALUES(operation_id), operation_id),
-            phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
-            expires_at = IF(resource_version &lt; VALUES(resource_version), VALUES(expires_at), expires_at),
-            switched_at = IF(resource_version &lt; VALUES(resource_version), VALUES(switched_at), switched_at),
-            replaced_qos_id = IF(resource_version &lt; VALUES(resource_version), VALUES(replaced_qos_id), replaced_qos_id),
-            created_at = IF(resource_version &lt; VALUES(resource_version), VALUES(created_at), created_at),
-            updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-            resource_version = GREATEST(resource_version, VALUES(resource_version))
+            record_id = VALUES(record_id),
+            phase = VALUES(phase),
+            expires_at = VALUES(expires_at),
+            switched_at = VALUES(switched_at),
+            replaced_record_id = VALUES(replaced_record_id),
+            created_at = VALUES(created_at),
+            updated_at = VALUES(updated_at)
     </insert>
 
-    <update id="activateRecord">
-        UPDATE instance_qos_record SET phase = #{update.phase}, pending = TRUE, switched_at = #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-            replaced_qos_id = #{replacedQosId,jdbcType=VARCHAR},
-            failure_message = #{update.failure,jdbcType=LONGVARCHAR},
-            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, resource_version = #{version}
-        WHERE instance_id = #{instanceId} AND operation_id = #{update.operationId}
-          AND resource_version &lt; #{version}
+    <update id="cancelRecord">
+        UPDATE instance_qos_record SET
+            phase = 'CANCELLED',
+            cancelled_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
+        WHERE instance_id = #{instanceId} AND id = #{recordId} AND phase = 'READY'
     </update>
 
-    <update id="updateRecord">
-        UPDATE instance_qos_record SET phase = #{phase}, pending = TRUE,
-            <if test="update.expiresAt == null">
-                expiry_parent_max_kbps = #{update.parentPort.maxKbps,jdbcType=INTEGER},
-                expiry_parent_max_burst_kbits = #{update.parentPort.maxBurstKbits,jdbcType=INTEGER},
-                expiry_sub_max_kbps = #{update.subPort.maxKbps,jdbcType=INTEGER},
-                expiry_sub_max_burst_kbits = #{update.subPort.maxBurstKbits,jdbcType=INTEGER},
-            </if>
-            failure_message = #{update.failure,jdbcType=LONGVARCHAR},
-            expired_at = CASE WHEN #{phase} = 'EXPIRED' THEN #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP} ELSE expired_at END,
-            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, resource_version = #{version}
-        WHERE instance_id = #{instanceId} AND operation_id = #{update.operationId}
-          AND resource_version &lt; #{version}
-    </update>
-
-    <update id="updateCurrent">
-        UPDATE instance_current_qos SET phase = #{phase},
-            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, resource_version = #{version}
-        WHERE instance_id = #{instanceId} AND operation_id = #{update.operationId}
-          AND resource_version &lt; #{version}
+    <update id="expireRecord">
+        UPDATE instance_qos_record SET
+            phase = 'EXPIRED',
+            expired_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
+        WHERE instance_id = #{instanceId} AND id = #{recordId} AND phase = 'READY'
     </update>
 
     <delete id="deleteCurrent">
         DELETE FROM instance_current_qos
-        WHERE instance_id = #{instanceId} AND resource_version &lt; #{version}
-        <if test="operationId != null">AND operation_id = #{operationId}</if>
+        WHERE instance_id = #{instanceId} AND record_id = #{recordId}
     </delete>
-
-    <update id="markAcknowledged">
-        UPDATE instance_qos_record SET pending = FALSE
-        WHERE instance_id = #{instanceId} AND operation_id = #{operationId}
-          AND resource_version = #{version}
-    </update>
-
-    <update id="rejectRequested">
-        UPDATE instance_qos_record SET
-            phase = CASE WHEN phase = 'EXPIRING' THEN 'EXPIRY_FAILED' ELSE 'FAILED' END,
-            pending = FALSE,
-            failure_message = #{failure,jdbcType=LONGVARCHAR},
-            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
-        WHERE instance_id = #{instanceId} AND operation_id = #{operationId}
-          AND pending = TRUE AND resource_version = #{expectedVersion}
-          AND phase IN ('UPDATING', 'EXPIRING')
-    </update>
-
-    <update id="rejectCurrent">
-        UPDATE instance_current_qos SET phase = 'EXPIRY_FAILED',
-            updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
-        WHERE instance_id = #{instanceId} AND operation_id = #{operationId}
-          AND resource_version = #{expectedVersion} AND phase = 'EXPIRING'
-    </update>
-
-    <update id="beginReset">
-        UPDATE instance_qos_record r
-        JOIN instance_current_qos c ON c.instance_id = r.instance_id AND c.operation_id = r.operation_id
-        SET r.phase = 'EXPIRING', r.pending = TRUE,
-            r.expiry_parent_max_kbps = #{parentPort.maxKbps,jdbcType=INTEGER},
-            r.expiry_parent_max_burst_kbits = #{parentPort.maxBurstKbits,jdbcType=INTEGER},
-            r.expiry_sub_max_kbps = #{subPort.maxKbps,jdbcType=INTEGER},
-            r.expiry_sub_max_burst_kbits = #{subPort.maxBurstKbits,jdbcType=INTEGER},
-            r.failure_message = NULL,
-            r.resource_version = #{expectedVersion},
-            r.updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
-        WHERE r.instance_id = #{instanceId} AND r.operation_id = #{operationId}
-          AND r.pending = FALSE AND r.phase IN ('READY', 'EXPIRY_FAILED')
-          AND r.resource_version &lt; #{expectedVersion}
-    </update>
-
-    <update id="updateResources">
-        UPDATE instance_view SET
-            os_parent_qos_policy_id = #{network.parentQos.osPolicyId,jdbcType=VARCHAR},
-            os_parent_qos_ingress_rule_id = #{network.parentQos.osIngressRuleId,jdbcType=VARCHAR},
-            os_parent_qos_egress_rule_id = #{network.parentQos.osEgressRuleId,jdbcType=VARCHAR},
-            parent_max_kbps = #{network.parentQos.bandwidthLimit.maxKbps,jdbcType=INTEGER},
-            parent_max_burst_kbits = #{network.parentQos.bandwidthLimit.maxBurstKbits,jdbcType=INTEGER},
-            os_sub_qos_policy_id = #{network.subQos.osPolicyId,jdbcType=VARCHAR},
-            os_sub_qos_ingress_rule_id = #{network.subQos.osIngressRuleId,jdbcType=VARCHAR},
-            os_sub_qos_egress_rule_id = #{network.subQos.osEgressRuleId,jdbcType=VARCHAR},
-            sub_max_kbps = #{network.subQos.bandwidthLimit.maxKbps,jdbcType=INTEGER},
-            sub_max_burst_kbits = #{network.subQos.bandwidthLimit.maxBurstKbits,jdbcType=INTEGER},
-            qos_version = #{version}
-        WHERE instance_id = #{instanceId} AND qos_version &lt; #{version}
-    </update>
 </mapper>

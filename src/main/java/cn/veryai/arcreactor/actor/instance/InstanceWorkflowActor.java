@@ -2,7 +2,6 @@ package cn.veryai.arcreactor.actor.instance;
 
 
 import cn.veryai.arcreactor.actor.fip.model.ForwardingKind;
-import cn.veryai.arcreactor.actor.instance.command.AcknowledgeInstanceQos;
 import cn.veryai.arcreactor.actor.instance.command.CreateInstanceForwarding;
 import cn.veryai.arcreactor.actor.instance.command.DeleteInstanceForwarding;
 import cn.veryai.arcreactor.actor.instance.command.UpdateInstanceQos;
@@ -17,7 +16,6 @@ import cn.veryai.arcreactor.actor.instance.model.InstanceForwardingState;
 import cn.veryai.arcreactor.actor.instance.model.InstanceForwardingState.Phase;
 import cn.veryai.arcreactor.actor.instance.event.InstanceForwardingEvent;
 import cn.veryai.arcreactor.actor.instance.event.ForwardingDeleted;
-import cn.veryai.arcreactor.actor.instance.event.InstanceQosAcknowledged;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdateRequested;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdated;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdateFailed;
@@ -220,7 +218,6 @@ public final class InstanceWorkflowActor
         .onCommand(DeleteInstanceForwarding.class, forwardings::onDelete)
         .onCommand(ReconcileInstanceForwardings.class, this::onReconcileInstanceForwardings)
         .onCommand(UpdateInstanceQos.class, qos::onUpdate)
-        .onCommand(AcknowledgeInstanceQos.class, qos::onAcknowledged)
         .onCommand(QosUpdateCompleted.class, qos::onCompleted)
         .onCommand(RebootInstance.class, serverOperations::onReboot)
         .onCommand(RebuildInstance.class, serverOperations::onRebuild)
@@ -978,10 +975,9 @@ public final class InstanceWorkflowActor
             (state, event) -> state.created(event.requestId(), event.spec()))
         .onEvent(InstanceForwardingEvent.class, (state, event) -> event instanceof ForwardingDeleted
             ? state.forwardingDeleted(event.forwarding()) : state.forwardingChanged(event.forwarding()))
-        .onEvent(InstanceQosUpdateRequested.class, (state, event) -> state.pendingQosChanged(event.update()))
+        .onEvent(InstanceQosUpdateRequested.class, (state, event) -> state.qosUpdateChanged(event.update()))
         .onEvent(InstanceQosUpdated.class, (state, event) -> state.qosUpdated(event.update(), event.resources()))
-        .onEvent(InstanceQosUpdateFailed.class, (state, event) -> state.pendingQosChanged(event.update()))
-        .onEvent(InstanceQosAcknowledged.class, (state, event) -> state.qosAcknowledged(event.operationId(), event.version()))
+        .onEvent(InstanceQosUpdateFailed.class, (state, event) -> state.qosUpdateChanged(event.update()))
         .onEvent(InstanceServerOperationRequested.class,
             (state, event) -> state.serverOperationChanged(event.operation(), null, null, null, null))
         .onEvent(InstanceServerOperationSubmitted.class,

@@ -1,10 +1,8 @@
 package cn.veryai.arcreactor.actor.instance;
 
-import cn.veryai.arcreactor.actor.instance.command.AcknowledgeInstanceQos;
 import cn.veryai.arcreactor.actor.instance.command.QosUpdateCompleted;
 import cn.veryai.arcreactor.actor.instance.command.UpdateInstanceQos;
 import cn.veryai.arcreactor.actor.instance.command.WorkflowCommand;
-import cn.veryai.arcreactor.actor.instance.event.InstanceQosAcknowledged;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdateFailed;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdateRequested;
 import cn.veryai.arcreactor.actor.instance.event.InstanceQosUpdated;
@@ -48,14 +46,8 @@ final class InstanceQosWorkflow {
 
   Effect<InstanceWorkflowEvent, InstanceWorkflowState> onUpdate(
       InstanceWorkflowState state, UpdateInstanceQos command) {
-    if (matches(state.pendingQos(), command)
-        || (command.expiresAt() != null && matches(state.activeQos(), command))) {
+    if (matches(state.qosUpdate(), command)) {
       command.replyTo().tell(InstanceMutationReply.accepted(command.operationId()));
-      return effects.none();
-    }
-    if (command.expectedOperationId() != null && (state.activeQos() == null
-        || !command.expectedOperationId().equals(state.activeQos().operationId()))) {
-      command.replyTo().tell(new InstanceMutationReply(true, command.operationId(), "QoS record is no longer current"));
       return effects.none();
     }
     if (state.version() != command.expectedVersion()) {
@@ -67,24 +59,11 @@ final class InstanceQosWorkflow {
       return effects.none();
     }
     InstanceQosUpdate update = new InstanceQosUpdate(command.operationId(), InstanceQosUpdate.Phase.UPDATING,
-        command.parentPort(), command.subPort(), null, command.expiresAt(), state.version() + 1, null, null);
+        command.parentPort(), command.subPort(), null, state.version() + 1, null);
     return effects.persist(new InstanceQosUpdateRequested(instanceId, update)).thenRun(next -> {
       command.replyTo().tell(InstanceMutationReply.accepted(update.operationId()));
       request(next);
     });
-  }
-
-  Effect<InstanceWorkflowEvent, InstanceWorkflowState> onAcknowledged(
-      InstanceWorkflowState state, AcknowledgeInstanceQos command) {
-    InstanceQosUpdate pending = state.pendingQos();
-    if (pending == null || !pending.operationId().equals(command.operationId())
-        || pending.version() != command.version()
-        || (pending.phase() != InstanceQosUpdate.Phase.READY && pending.phase() != InstanceQosUpdate.Phase.FAILED)) {
-      command.replyTo().tell(InstanceMutationReply.accepted(command.operationId()));
-      return effects.none();
-    }
-    return effects.persist(new InstanceQosAcknowledged(instanceId, command.operationId(), command.version()))
-        .thenRun(next -> command.replyTo().tell(InstanceMutationReply.accepted(command.operationId())));
   }
 
   private void request(InstanceWorkflowState state) {
@@ -117,10 +96,8 @@ final class InstanceQosWorkflow {
           completedAt, state.version() + 1);
       return effects.persist(new InstanceQosUpdateFailed(instanceId, failed));
     }
-    String replacedQosId = state.activeQos() == null ? null : state.activeQos().operationId();
     return effects.persist(new InstanceQosUpdated(instanceId,
-        update.completed(completedAt, replacedQosId, state.version() + 1), command.resources(),
-        completedAt, replacedQosId));
+        update.completed(completedAt, state.version() + 1), command.resources()));
   }
 
   void reset() {
@@ -128,15 +105,14 @@ final class InstanceQosWorkflow {
   }
 
   void recover(InstanceWorkflowState state) {
-    // Reapply only saved in-progress intent; completed results wait for the service's acknowledgement.
+    // Reapply only saved in-progress intent; completed results remain available for diagnostics.
     request(state);
   }
 
   private static boolean matches(InstanceQosUpdate update, UpdateInstanceQos command) {
     return update != null && update.operationId().equals(command.operationId())
         && Objects.equals(update.parentPort(), command.parentPort())
-        && Objects.equals(update.subPort(), command.subPort())
-        && Objects.equals(update.expiresAt(), command.expiresAt());
+        && Objects.equals(update.subPort(), command.subPort());
   }
 
   private static OpenStackClient.ServerTarget target(InstanceWorkflowState state) {

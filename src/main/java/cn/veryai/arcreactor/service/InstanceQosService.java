@@ -1,19 +1,14 @@
 package cn.veryai.arcreactor.service;
 
 import cn.veryai.arcreactor.actor.PekkoRuntime;
-import cn.veryai.arcreactor.actor.instance.command.AcknowledgeInstanceQos;
 import cn.veryai.arcreactor.actor.instance.command.GetInstanceState;
 import cn.veryai.arcreactor.actor.instance.command.UpdateInstanceQos;
 import cn.veryai.arcreactor.actor.instance.command.WorkflowCommand;
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
-import cn.veryai.arcreactor.actor.instance.model.InstanceQosUpdate;
-import cn.veryai.arcreactor.actor.instance.model.InstanceQosUpdate.Phase;
 import cn.veryai.arcreactor.actor.instance.model.InstanceWorkflowState;
 import cn.veryai.arcreactor.actor.instance.model.PortBandwidthLimit;
-import cn.veryai.arcreactor.actor.instance.reply.InstanceMutationReply;
 import cn.veryai.arcreactor.config.InstanceCreationProperties;
 import cn.veryai.arcreactor.entity.InstanceCurrentQosEntity;
-import cn.veryai.arcreactor.entity.InstanceQosRecordEntity;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.mapper.InstanceQosMapper;
@@ -22,20 +17,15 @@ import cn.veryai.arcreactor.web.params.UpdateInstanceQosParam;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.pekko.actor.typed.javadsl.AskPattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Submits durable QoS requests and commits confirmed results before acknowledging the actor. */
-@Slf4j
+/** Registers QoS targets before dispatch; execution outcomes do not change the business records. */
 @Service
 @RequiredArgsConstructor
 public class InstanceQosService {
@@ -48,165 +38,66 @@ public class InstanceQosService {
         if (param.getParentPort() == null && param.getSubPort() == null) {
             return CompletableFuture.completedFuture(new InstanceMutationResult(null));
         }
-        return readyState(instanceId).thenCompose(state -> {
+        PortBandwidthLimit parentPort = param.getParentPort() == null ? null : param.getParentPort().toLimit();
+        PortBandwidthLimit subPort = param.getSubPort() == null ? null : param.getSubPort().toLimit();
+        return getState(instanceId).thenCompose(state -> {
             if (state.phase() != InstancePhase.ACTIVE || state.hasPendingOperation()) {
                 throw new BaseException(ErrorCode.INSTANCE_MUTATION_REJECTED);
             }
-            InstanceQosUpdate intent = new InstanceQosUpdate(UUID.randomUUID().toString(), Phase.UPDATING,
-                    param.getParentPort() == null ? null : param.getParentPort().toLimit(),
-                    param.getSubPort() == null ? null : param.getSubPort().toLimit(), null,
-                    param.getExpiresAt(), state.version(), null, null);
+            String recordId = UUID.randomUUID().toString();
             return database(() -> {
-                mapper.insertRequested(instanceId, intent, intent.expiresAt(), intent.version(), Instant.now());
-                return intent;
-            }).thenCompose(saved -> submit(instanceId, saved));
-        });
-    }
-
-    /** Also discovers completed work after a lost reply, process restart, or database failure. */
-    public CompletionStage<Void> reconcile(String instanceId) {
-        return getState(instanceId).thenCompose(state -> {
-            InstanceQosUpdate pending = state.pendingQos();
-            if (pending != null) {
-                return pending.phase() == Phase.UPDATING
-                        ? CompletableFuture.completedFuture(null) : saveAndAcknowledge(instanceId, state);
-            }
-            return database(() -> {
-                InstanceCurrentQosEntity current = mapper.findCurrentByInstanceId(instanceId);
-                // Network deletion retains resource IDs in the actor but clears its active QoS record.
-                if (state.phase() == InstancePhase.DELETED || state.networkPreparation() == null
-                        || (state.activeQos() == null && (current != null || state.phase().isDeleting()
-                                || state.phase() == InstancePhase.DELETE_FAILED))) {
-                    mapper.cancelOutstanding(instanceId, state.version(), Instant.now());
-                    mapper.deleteCurrent(instanceId, null, state.version());
-                    return new Reconciliation(null, null);
+                InstanceCurrentQosEntity current = mapper.findCurrentForUpdate(instanceId);
+                String currentId = current == null ? UUID.randomUUID().toString() : current.getId();
+                String replacedRecordId = current == null ? null : current.getRecordId();
+                Instant switchedAt = Instant.now();
+                mapper.insertRecord(recordId, instanceId, parentPort, subPort, param.getExpiresAt(),
+                        switchedAt, replacedRecordId);
+                if (replacedRecordId != null) {
+                    mapper.cancelRecord(instanceId, replacedRecordId, switchedAt);
                 }
-                // Initial limits and subsequent changes have a separate version from the instance projection.
-                mapper.updateResources(instanceId, state.networkPreparation().resources(), state.version());
-                InstanceQosRecordEntity request = null;
-                for (InstanceQosRecordEntity record : mapper.findPendingByInstanceId(instanceId)) {
-                    if (record.getPhase() == Phase.UPDATING || record.getPhase() == Phase.EXPIRING) {
-                        if (request == null) request = record;
-                    } else if (record.getResourceVersion() < state.version()) {
-                        // The actor has already consumed the acknowledgement; only its reply was lost.
-                        mapper.markAcknowledged(instanceId, record.getOperationId(), record.getResourceVersion());
-                    }
-                }
-                return new Reconciliation(request, current);
-            }).thenCompose(plan -> {
-                if (plan.request() != null) return submit(instanceId, intent(plan.request())).thenApply(ignored -> null);
-                InstanceCurrentQosEntity current = plan.current();
-                if (current == null || current.getExpiresAt().isAfter(Instant.now())
-                        || state.phase() != InstancePhase.ACTIVE || state.hasPendingOperation()) {
-                    return CompletableFuture.completedFuture(null);
-                }
-                return reset(instanceId, state, current);
+                mapper.upsertCurrent(currentId, instanceId, recordId, param.getExpiresAt(), switchedAt, replacedRecordId);
+                return recordId;
+            }).thenApply(savedRecordId -> {
+                dispatch(instanceId, savedRecordId, parentPort, subPort, state.version());
+                return new InstanceMutationResult(savedRecordId);
             });
         });
     }
 
-    private CompletionStage<InstanceWorkflowState> readyState(String instanceId) {
+    /** Expires registered targets or removes them after confirmed network deletion. */
+    public CompletionStage<Void> expire(String instanceId) {
         return getState(instanceId).thenCompose(state -> {
-            if (state.pendingQos() != null && state.pendingQos().phase() != Phase.UPDATING) {
-                return saveAndAcknowledge(instanceId, state).thenCompose(ignored -> getState(instanceId));
+            boolean deleted = qosResourcesDeleted(state);
+            if (!deleted && (state.phase() != InstancePhase.ACTIVE || state.hasPendingOperation())) {
+                return CompletableFuture.completedFuture(null);
             }
-            return CompletableFuture.completedFuture(state);
+            PortBandwidthLimit parentPort = creationProperties.getParentPortBandwidthLimit();
+            PortBandwidthLimit subPort = creationProperties.getSubPortBandwidthLimit();
+            return database(() -> {
+                InstanceCurrentQosEntity current = mapper.findCurrentForUpdate(instanceId);
+                if (current == null) return false;
+                Instant now = Instant.now();
+                if (deleted) {
+                    mapper.cancelRecord(instanceId, current.getRecordId(), now);
+                    mapper.deleteCurrent(instanceId, current.getRecordId());
+                    return false;
+                }
+                if (current.getExpiresAt().isAfter(now)) return false;
+                mapper.expireRecord(instanceId, current.getRecordId(), now);
+                mapper.deleteCurrent(instanceId, current.getRecordId());
+                return true;
+            }).thenAccept(reset -> {
+                // Reset is a separate execution and does not create a new business history record.
+                if (reset) dispatch(instanceId, UUID.randomUUID().toString(), parentPort, subPort, state.version());
+            });
         });
     }
 
-    private CompletionStage<Void> reset(String instanceId, InstanceWorkflowState state,
-            InstanceCurrentQosEntity current) {
-        if (state.activeQos() == null || !current.getOperationId().equals(state.activeQos().operationId())) {
-            return CompletableFuture.completedFuture(null);
-        }
-        InstanceQosUpdate intent = new InstanceQosUpdate(current.getOperationId(), Phase.UPDATING,
-                creationProperties.getParentPortBandwidthLimit(), creationProperties.getSubPortBandwidthLimit(),
-                null, null, state.version(), null, null);
-        return database(() -> {
-            Instant now = Instant.now();
-            int changed = mapper.beginReset(instanceId, intent.operationId(), intent.parentPort(), intent.subPort(),
-                    intent.version(), now);
-            if (changed != 0) mapper.updateCurrent(instanceId, intent, Phase.EXPIRING, intent.version(), now);
-            return changed != 0;
-        }).thenCompose(changed -> changed ? submit(instanceId, intent).thenApply(ignored -> null)
-                : CompletableFuture.completedFuture(null));
-    }
-
-    private CompletionStage<InstanceMutationResult> submit(String instanceId, InstanceQosUpdate intent) {
-        return AskPattern.<WorkflowCommand, InstanceMutationReply>ask(runtime.instanceActor(instanceId),
-                replyTo -> new UpdateInstanceQos(intent.operationId(), intent.parentPort(), intent.subPort(),
-                        intent.expiresAt(), intent.expiresAt() == null ? intent.operationId() : null,
-                        intent.version(), replyTo), runtime.getConfig().getAskTimeout(),
-                runtime.getActorSystem().scheduler()).handle((reply, error) -> {
-                    if (error != null) throw mutationError(error);
-                    if (reply == null) throw new BaseException(ErrorCode.INSTANCE_MUTATION_UNCONFIRMED);
-                    return reply;
-                }).thenCompose(reply -> {
-                    if (!reply.accepted()) {
-                        return database(() -> {
-                            Instant now = Instant.now();
-                            mapper.rejectRequested(instanceId, intent.operationId(), intent.version(), reply.detail(), now);
-                            if (intent.expiresAt() == null) {
-                                mapper.rejectCurrent(instanceId, intent.operationId(), intent.version(), now);
-                            }
-                            return new InstanceMutationResult(intent.operationId());
-                        }).thenApply(ignored -> {
-                            throw new BaseException(ErrorCode.INSTANCE_MUTATION_REJECTED);
-                        });
-                    }
-                    // Completion may still be in flight. The scheduled reconciliation is the durable fallback.
-                    getState(instanceId).thenCompose(state -> state.pendingQos() != null
-                                    && state.pendingQos().phase() != Phase.UPDATING
-                            ? saveAndAcknowledge(instanceId, state) : CompletableFuture.completedFuture(null))
-                            .whenComplete((ignored, error) -> {
-                                if (error != null) log.warn("QoS result persistence will be retried: instanceId={}", instanceId, error);
-                            });
-                    return CompletableFuture.completedFuture(new InstanceMutationResult(intent.operationId()));
-                });
-    }
-
-    private CompletionStage<Void> saveAndAcknowledge(String instanceId, InstanceWorkflowState state) {
-        InstanceQosUpdate result = state.pendingQos();
-        return database(() -> {
-            InstanceQosRecordEntity record = mapper.findRecordForUpdate(instanceId, result.operationId());
-            if (record == null) throw new IllegalStateException("QoS request is missing: " + result.operationId());
-            if (record.getResourceVersion() < result.version()) {
-                if (result.expiresAt() == null) {
-                    Phase phase = result.phase() == Phase.READY ? Phase.EXPIRED : Phase.EXPIRY_FAILED;
-                    mapper.updateRecord(instanceId, result, phase, result.version(), result.completedAt());
-                    if (phase == Phase.EXPIRED) {
-                        mapper.deleteCurrent(instanceId, result.operationId(), result.version());
-                    } else {
-                        mapper.updateCurrent(instanceId, result, phase, result.version(), result.completedAt());
-                    }
-                } else if (result.phase() == Phase.READY) {
-                    if (result.replacedQosId() != null) {
-                        mapper.cancelReplaced(instanceId, result.replacedQosId(), result.completedAt(),
-                                result.version(), result.completedAt());
-                    }
-                    mapper.activateRecord(instanceId, result, result.completedAt(), result.replacedQosId(),
-                            result.version(), result.completedAt());
-                    mapper.upsertCurrent(instanceId, result, result.expiresAt(), result.completedAt(),
-                            result.replacedQosId(), result.version(), result.completedAt());
-                } else {
-                    mapper.updateRecord(instanceId, result, Phase.FAILED, result.version(), result.completedAt());
-                }
-                if (result.phase() == Phase.READY) {
-                    mapper.updateResources(instanceId, state.networkPreparation().resources(), result.version());
-                }
-            }
-            return null;
-        }).thenCompose(ignored -> AskPattern.<WorkflowCommand, InstanceMutationReply>ask(
-                runtime.instanceActor(instanceId),
-                replyTo -> new AcknowledgeInstanceQos(result.operationId(), result.version(), replyTo),
-                runtime.getConfig().getAskTimeout(), runtime.getActorSystem().scheduler()))
-                .thenCompose(reply -> {
-                    if (!reply.accepted()) throw new BaseException(ErrorCode.INSTANCE_MUTATION_UNCONFIRMED);
-                    return database(() -> {
-                        mapper.markAcknowledged(instanceId, result.operationId(), result.version());
-                        return null;
-                    });
-                });
+    private void dispatch(String instanceId, String operationId, PortBandwidthLimit parentPort,
+            PortBandwidthLimit subPort, long expectedVersion) {
+        // The database transaction has committed. Sending the command completes the service operation.
+        runtime.instanceActor(instanceId).tell(new UpdateInstanceQos(operationId, parentPort, subPort,
+                expectedVersion, runtime.getActorSystem().ignoreRef()));
     }
 
     private CompletionStage<InstanceWorkflowState> getState(String instanceId) {
@@ -224,28 +115,8 @@ public class InstanceQosService {
                 runtime.getBlockingExecutor());
     }
 
-    private static InstanceQosUpdate intent(InstanceQosRecordEntity record) {
-        boolean reset = record.getPhase() == Phase.EXPIRING;
-        return new InstanceQosUpdate(record.getOperationId(), Phase.UPDATING,
-                limit(reset ? record.getExpiryParentMaxKbps() : record.getParentMaxKbps(),
-                        reset ? record.getExpiryParentMaxBurstKbits() : record.getParentMaxBurstKbits()),
-                limit(reset ? record.getExpirySubMaxKbps() : record.getSubMaxKbps(),
-                        reset ? record.getExpirySubMaxBurstKbits() : record.getSubMaxBurstKbits()),
-                null, reset ? null : record.getExpiresAt(), record.getResourceVersion(), null, null);
+    private static boolean qosResourcesDeleted(InstanceWorkflowState state) {
+        return state.networkPreparation() == null || state.phase() == InstancePhase.DELETED
+                || state.networkPreparation().deleted();
     }
-
-    private static PortBandwidthLimit limit(Integer maxKbps, Integer maxBurstKbits) {
-        return maxKbps == null ? null : new PortBandwidthLimit(maxKbps, maxBurstKbits);
-    }
-
-    private static BaseException mutationError(Throwable error) {
-        Throwable cause = error;
-        while ((cause instanceof CompletionException || cause instanceof ExecutionException) && cause.getCause() != null) {
-            cause = cause.getCause();
-        }
-        return new BaseException(cause instanceof TimeoutException
-                ? ErrorCode.INSTANCE_MUTATION_TIMEOUT : ErrorCode.INSTANCE_MUTATION_UNCONFIRMED, cause);
-    }
-
-    private record Reconciliation(InstanceQosRecordEntity request, InstanceCurrentQosEntity current) {}
 }

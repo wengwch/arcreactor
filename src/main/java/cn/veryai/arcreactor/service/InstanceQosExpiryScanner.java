@@ -8,7 +8,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Reconciles service-owned QoS records and triggers resets after their deadlines. */
+/** Scans current QoS targets and dispatches resets after their deadlines. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -33,7 +33,7 @@ public class InstanceQosExpiryScanner {
             for (int page = 0; page < MAX_PAGES_PER_TICK; page++) {
                 var entries = repository.findTrackedInstanceIds(cursor, PAGE_SIZE);
                 for (String instanceId : entries) {
-                    reconcile(instanceId);
+                    expire(instanceId);
                 }
                 if (entries.size() < PAGE_SIZE) {
                     cursor = null;
@@ -41,19 +41,19 @@ public class InstanceQosExpiryScanner {
                 }
                 cursor = entries.getLast();
             }
-            // Continue from this cursor next tick so busy or failed instances cannot starve later rows.
+            // Continue from this cursor next tick so large instance sets cannot starve later rows.
         } catch (RuntimeException error) {
-            log.warn("QoS reconciliation scan failed; the next tick will retry", error);
+            log.warn("QoS expiry scan failed; the next tick will retry", error);
         }
     }
 
-    private void reconcile(String instanceId) {
+    private void expire(String instanceId) {
         try {
-            instanceQosService.reconcile(instanceId).whenComplete((result, error) -> {
-                if (error != null) log.warn("QoS reconciliation failed: instanceId={}", instanceId, error);
+            instanceQosService.expire(instanceId).whenComplete((result, error) -> {
+                if (error != null) log.warn("QoS expiry failed: instanceId={}", instanceId, error);
             });
         } catch (RuntimeException error) {
-            log.warn("QoS reconciliation failed: instanceId={}", instanceId, error);
+            log.warn("QoS expiry failed: instanceId={}", instanceId, error);
         }
     }
 }

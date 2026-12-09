@@ -86,6 +86,12 @@ public interface InstanceProjectionMapper {
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 
+    int updateQos(
+            @Param("instanceId") String instanceId,
+            @Param("network") PreparedNetwork network,
+            @Param("version") long version,
+            @Param("updatedAt") Instant updatedAt);
+
     int updateServerOperation(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,

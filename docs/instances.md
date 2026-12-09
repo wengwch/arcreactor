@@ -979,17 +979,18 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 
 实例处于 `ACTIVE` 且没有进行中的管理操作时，才接受新的用户转发创建、删除和 QoS 修改。
 管理操作拥有独立状态，不改变实例的 `ACTIVE` 生命周期阶段；转发或 QoS 操作之间串行执行。
-接口持久化操作意图后返回 HTTP `202`，响应为 `{"code":200,"result":{"operationId":"..."}}`，
-不等待 OpenStack 完成。处理 QoS 更新前，服务按用户 ID 和实例 ID 查询 `instance_view`，确认实例属于该用户且 `phase` 为 `ACTIVE`。校验失败时，服务在登记更新操作前返回错误。
+用户转发接口持久化操作意图后返回 HTTP `202`，不等待 OpenStack 完成；QoS 接口在业务记录提交并发送更新命令后返回 HTTP `202`。
+响应为 `{"code":200,"result":{"operationId":"..."}}`。QoS 响应不代表 Actor 已受理或远端更新成功。
+处理 QoS 更新前，服务按用户 ID 和实例 ID 查询 `instance_view`，确认实例属于该用户且 `phase` 为 `ACTIVE`；非空更新还会查询 Actor 检查实例状态、管理互斥并取得版本。校验失败时，在登记更新操作前返回错误。
 通过校验且两个端口参数均为空时，接口返回 HTTP `200` 和 `{"code":200,"result":{"operationId":null}}`，不登记更新操作。
-实例 Actor 拒绝操作时返回 `11722`，受理等待超时和结果未确认分别为 `11723`、`11724`；
-结果不确定时先查询实例状态，再决定是否重试。接口示例见 `http/instances.http`。
+等待 Actor 受理的用户转发操作被拒绝时返回 `11722`，受理等待超时和结果未确认分别为 `11723`、`11724`；
+结果不确定时先查询实例状态，再决定是否重试。QoS 发送后的 Actor 拒绝或执行失败不回传接口，也不修改已登记的业务记录。接口示例见 `http/instances.http`。
 
 | 接口 | 请求内容 | `operationId` |
 | --- | --- | --- |
 | `POST /api/v1/instances/{instanceId}/forwardings` | `{"internalPort":8080}`，端口范围 `1–65535` | 新建用户转发的 `claimId` |
 | `DELETE /api/v1/instances/{instanceId}/forwardings/{claimId}` | 无请求体，仅允许 `USER` | 被删除用户转发的 `claimId` |
-| `PUT /api/v1/instances/{instanceId}/qos` | `parentPort`、`subPort` 可选。更新任一端口时必填 `expiresAt` | 有更新时为本次 QoS 操作的独立 ID，否则为 `null` |
+| `PUT /api/v1/instances/{instanceId}/qos` | `parentPort`、`subPort` 可选。更新任一端口时必填 `expiresAt` | 有更新时为本次 `instance_qos_record.id`，否则为 `null` |
 
 创建用户转发前，服务根据数据库当前记录确认实例属于该用户且处于 `ACTIVE`，并检查内部端口在 1–65535 范围内。
 同一实例上，未删除的 `SYSTEM` 和 `USER` 转发均占用内部端口。用户转发删除后，可再次申请该端口。
@@ -1015,9 +1016,12 @@ FloatingIpActor 在位图空闲范围内按随机起点分配公网端口，同�
 
 QoS 由独立的 `InstanceQosWorkflow` 负责更新受理、OpenStack 请求、回调校验、请求 token 和恢复，
 与实例 Actor 共用邮箱和事件日志。普通更新和定时过期重置统一使用 `UpdateInstanceQos`，
-由 `InstanceQosService` 登记请求并发送命令，完成后也由 service 写数据库；Workflow 不扫描截止时间或写 QoS 数据库表。
-`InstanceWorkflowActor` 分发命令、回放事件，
-并在恢复时重置 token；实例处于 `ACTIVE` 时，继续执行 `pendingQos.UPDATING` 中已持久化的目标参数。
+命令包含 `operationId`、父子端口目标、`expectedVersion` 和回复地址。
+`InstanceQosService` 先提交 QoS 业务记录，再通过 `tell` 发送更新命令，回复地址使用 `ignoreRef`；
+service 不等待 Actor 受理或 OpenStack 执行结果，发送后即完成调用。
+Workflow 不保存截止时间、当前业务记录或替换关系，也不区分普通更新与过期重置。
+`InstanceWorkflowActor` 分发命令、回放事件，并在恢复时重置 token；
+实例处于 `ACTIVE` 时，继续执行 `qosUpdate.UPDATING` 中已持久化的目标参数。
 
 QoS 修改示例：
 
@@ -1030,8 +1034,8 @@ QoS 修改示例：
 ```
 
 省略或传 `null` 的端口保持不变；每个指定端口的两个字段均必填且不得为负。
-实际更新必须提供格式为 `yyyy-MM-dd HH:mm:ss` 的过期时间 `expiresAt`。服务按 `API_TIME_ZONE` 指定的时区将其解析为 `Instant`，并随操作持久化。
-同一条记录的父子端口共用这个截止时间；已经到期的请求也可受理，生效后由内置定时任务触发过期重置，便于按原参数重试。
+实际更新必须提供格式为 `yyyy-MM-dd HH:mm:ss` 的过期时间 `expiresAt`。服务按 `API_TIME_ZONE` 指定的时区将其解析为 `Instant`，并随业务记录持久化。
+同一条记录的父子端口共用这个截止时间；已经到期的请求也可登记，后续由内置定时任务处理过期。
 `OpenStackClient.updateInstanceQos()` 只校验和更新非空参数对应的端口；两个参数都为空时直接返回原网络记录，不调用 OpenStack。
 管理 API 支持用 `{}` 或 `{"parentPort":null,"subPort":null}` 提交空更新。空更新可以省略 `expiresAt`，通过实例归属和状态校验后直接完成。
 `maxKbps` 单位为 kbit/s，`maxBurstKbits` 单位为 kbit，同一端口的 ingress 和 egress 使用相同参数。
@@ -1039,102 +1043,88 @@ QoS 修改示例：
 操作只修改已有实例端口绑定的专属 policy，不重建端口或替换 policy。
 QoS 修改保留初始规则查询和 409 冲突重查，按目标值更新已有规则或创建缺失规则；目标为 `0 / 0` 时删除规则，确认成功或 404 后移除本地记录。
 创建、更新须返回非空结果，直接使用返回规则生成 `PreparedPortQos`，不重复校验内容或完整性，也不在末尾重新查询。
-通过 QoS 历史和当前记录接口查看 `UPDATING`、`READY`、`FAILED`、`EXPIRING`、`EXPIRY_FAILED`、`EXPIRED`、`CANCELLED` 等状态、请求参数、截止时间和失败信息；
-成功后 `network.parentQos`、`network.subQos` 记录返回规则 ID 及请求目标 `bandwidthLimit`。
-失败不回滚已经修改的远端规则，实例仍为 `ACTIVE`；无进行中的管理操作时，可以使用不同的端口参数和 `expiresAt` 创建新更新，也可以沿用原参数重试。
-普通更新或过期重置失败后，service 先保存并确认旧结果，再受理新更新；新请求不受旧参数限制，成功后才取消旧的生效记录，未指定的端口仍按空值语义跳过。
+OpenStack 成功后，Actor 通过 `InstanceQosUpdated(instanceId, update, resources)` 保存返回规则和目标限速；
+`network.parentQos`、`network.subQos` 保存最后确认的资源。失败不回滚已修改的远端规则，实例仍为 `ACTIVE`。
 
 管理意图分别使用 `ForwardingCreationRequested`、`ForwardingDeletionRequested`、
 `InstanceQosUpdateRequested` 持久化，成功和失败使用各自明确的结果事件。
 重启后独立恢复已持久化的创建、删除和 QoS 修改意图：用户转发创建使用原 claim ID 和规格重复提交，再补充未完成的安全组规则；删除使用原 claim ID 直接重复提交，确认删除后清理安全组规则。
-QoS 恢复由 `InstanceQosWorkflow.recover()` 按保存的目标参数检查并修复部分修改，不重新分配操作标识；已失败的普通更新由调用方重试，过期重置由定时任务重试。
-`InstanceQosUpdate` 保存 `operationId`、`phase`、`parentPort`、`subPort`、`failure`、`expiresAt`，
-以及请求或结果的 `version`、结果的 `completedAt`、被替换记录的 `replacedQosId`。
-Actor 内部更新阶段使用 `UPDATING`、`READY`、`FAILED`，数据库中的过期阶段由 service 根据操作结果维护。
-`InstanceWorkflowState.activeQos` 保存最后成功生效的普通更新；普通更新或重置失败时保留它，普通更新成功后替换它，重置成功后清空它。
-`pendingQos` 保存进行中的意图及完成后尚未确认的结果，包括成功和失败。service 提交数据库事务后发送
-`AcknowledgeInstanceQos(operationId, version)`，Actor 持久化 `InstanceQosAcknowledged` 后才清空匹配的结果；重复或过时确认不会清除新结果。
-`inProgressQos()` 只选择 `UPDATING`，供请求、回调和恢复使用；`pendingQos` 非空时始终阻止新的更新、删除、重启、重建等管理操作，避免结果落库前被覆盖。
-远端部分失败时，已完成的操作不会自动回滚。实例查询返回最后确认的端口资源和速率。
+QoS 恢复由 `InstanceQosWorkflow.recover()` 继续执行已持久化的 `UPDATING` 意图，沿用原目标参数和操作标识；已结束的成功或失败结果不自动重试。
+`InstanceQosUpdate` 保存 `operationId`、`phase`、`parentPort`、`subPort`、`failure`，以及请求或结果的 `version`、结果的 `completedAt`。
+`InstanceWorkflowState` 只保留一个 `InstanceQosUpdate qosUpdate`，用于保存最新执行及其结果。
+Actor 执行阶段为 `UPDATING`、`READY`、`FAILED`，只有 `UPDATING` 阻止新的更新、删除、重启、重建等管理操作；
+完成或失败后自动解除互斥，最新结果保留到下一次执行覆盖，无需外部确认。
+`inProgressQos()` 只选择 `UPDATING`，供请求、回调和恢复使用。网络删除后也保留最新 `qosUpdate` 供诊断。
+Actor 在邮箱中校验实例状态、管理互斥和 `expectedVersion`，但 service 不处理发送后的拒绝回复。
+数据库中的业务阶段由独立的 `InstanceQosPhase` 表示，与 Actor 的执行阶段无关。
 
 ### QoS 历史、当前记录和定时过期重置
 
-`InstanceQosService` 发起 QoS 更新，并使用 Spring `TransactionTemplate` 写入历史、当前记录和 `instance_view` 的 QoS 字段。
-service 先读取 Actor 状态并处理上一次未确认结果，再登记待处理请求，随后发送带 `expectedVersion` 的 `UpdateInstanceQos`。
-受理后立即尝试对账，尚未完成的操作由后续定时扫描继续处理。投影不更新 QoS 表或实例 QoS 字段。
+`InstanceQosService` 先读取 Actor，检查实例为 `ACTIVE` 且没有进行中的管理操作，并取得本次提交使用的实例版本。
+随后在数据库事务中锁定当前记录，将旧当前记录标为 `CANCELLED`，插入新的 `READY` 记录并切换当前记录。
+事务提交后发送 `UpdateInstanceQos`，不等待受理、完成或失败结果，不进行结果对账、补偿或重发。
+QoS 接口返回 HTTP `202` 仅表示业务记录已登记且更新命令已发送，不保证 Actor 已受理或远端已成功。
 
 | 表 | 内容 |
 | --- | --- |
-| `instance_qos_record` | service 登记的更新记录，主键为 `(instance_id, operation_id)`，保存父子端口目标、`expires_at`、阶段、切换字段、过期重置目标、失败原因、取消/过期时间、`resource_version` 和 `pending` 标记 |
-| `instance_current_qos` | 每个实例最后成功生效的 QoS，保存 `operation_id`、`expires_at`、阶段、`switched_at`、`replaced_qos_id` 和日志版本；具体端口参数关联历史表读取 |
-| `instance_view` 的 QoS 字段 | service 保存最后确认的父子端口 policy、规则和速率，使用独立 `qos_version` 防止旧结果覆盖新资源；实例整体 `workflow_version` 仍由实例投影维护 |
+| `instance_qos_record` | 已登记的 QoS 目标历史，以 UUID 字符串 `id` 为主键；保存 `instance_id`、原请求父子端口目标、`expires_at`、业务阶段、登记切换字段及取消/过期时间 |
+| `instance_current_qos` | 每个实例最新登记且尚未过期或取消的 QoS 目标，以独立 UUID 字符串 `id` 为主键，`instance_id` 唯一；通过 `record_id` 关联同一实例的历史记录 `id`，并保存 `expires_at`、`READY` 阶段、`switched_at` 和 `replaced_record_id` |
+| `instance_view` 的 QoS 字段 | `InstanceProjection` 根据 `NetworkPrepared` 和 `InstanceQosUpdated` 保存最后确认的父子端口 policy、规则和速率，统一使用 `workflow_version` 做投影幂等保护 |
+
+业务记录阶段只有 `READY`、`EXPIRED`、`CANCELLED`。`READY` 表示已登记当前目标，`switchedAt` 表示数据库登记切换时间，二者均不表示远端更新已确认。
+更新命令的 `expectedVersion` 使用提交前读取的 Actor 版本，由 Actor 在受理时校验；QoS 业务表不保存该版本。
+旧记录的 `cancelledAt` 与新记录的 `switchedAt` 使用同一个登记时间；两张业务表的 `replacedRecordId` 均保存上一条历史记录的 `id`，由事务中锁定的旧当前记录的 `recordId` 确定，首次登记时为 `null`。
+当前表仅保存 `READY` 记录，直到新目标登记、过期处理或实例资源清理时切换或移除。
+初次登记当前记录时生成独立的 UUID `id`；替换当前目标时保留该行的 `id`，仅更新关联历史记录的 `recordId` 等目标字段。
+当前行删除后再次登记会生成新的 `id`；`instance_id` 唯一约束保证每个实例最多一行当前记录。
+每次非空普通更新生成新历史记录的 UUID `id`，并将同一个值用于 Workflow 命令和通用 API 响应中的 `operationId`；历史表不再单独保存 `operation_id`。
+历史记录取消或过期时保留其 `id`，更新条件使用 `instanceId` 与 `recordId`，其中 `recordId` 就是历史记录的 `id`。空更新和登记前校验失败不产生记录。
 
 两个内部查询接口先通过 `instance_view` 核对 `userId` 和实例 ID，再按实例 ID 读取 QoS 表。
 若该用户的实例记录尚未投影或不存在，返回业务 `code = 404`。归属校验通过后，查询成功返回 HTTP `200`。
 
 | 接口 | 数据来源 | `result` |
 | --- | --- | --- |
-| `GET /iapi/v1/instances/{instanceId}/qos/history?userId={userId}` | `instance_qos_record` | 包含全部阶段的历史记录数组，按 `createdAt` 倒序、`operationId` 升序排列，不分页，无记录时为 `[]` |
-| `GET /iapi/v1/instances/{instanceId}/qos/current?userId={userId}` | `instance_current_qos` | 当前记录对象，无记录时为 `null` |
+| `GET /iapi/v1/instances/{instanceId}/qos/history?userId={userId}` | `instance_qos_record` | 全部已登记目标的历史记录数组，按 `createdAt` 倒序、`id` 升序排列，不分页，无记录时为 `[]` |
+| `GET /iapi/v1/instances/{instanceId}/qos/current?userId={userId}` | `instance_current_qos` | 最新登记的当前目标，无记录时为 `null` |
 
-字段按表结构平铺为 camelCase。历史记录返回 `instanceId`、`operationId`、`phase`、`expiresAt`、`switchedAt`、`replacedQosId`，
+字段按表结构平铺为 camelCase。历史记录返回 `id`、`instanceId`、`phase`、`expiresAt`、`switchedAt`、`replacedRecordId`，
 父子端口的 `parentMaxKbps`、`parentMaxBurstKbits`、`subMaxKbps`、`subMaxBurstKbits`，
-以及同名加 `expiry` 前缀的重置参数、`failureMessage`、`resourceVersion`、`pending`、`createdAt`、`updatedAt`、`cancelledAt`、`expiredAt`。
-当前记录仅返回该表的九个字段：`instanceId`、`operationId`、`phase`、`expiresAt`、`switchedAt`、`replacedQosId`、`resourceVersion`、`createdAt`、`updatedAt`；
-需要速率或过期失败信息时，通过 `operationId` 匹配历史查询中的记录。新更新的处理状态和失败信息按其受理返回的 `operationId` 查询历史。
-响应中的时间字段使用 `yyyy-MM-dd HH:mm:ss` 格式。未生效记录的 `switchedAt`、首次生效记录的 `replacedQosId`、未指定的端口参数或未发生的取消/过期时间为 `null`。
-Actor 完成操作与 service 对账之间，查询可能短暂返回旧状态；查询本身不触发 QoS 更新或过期处理。
+以及 `createdAt`、`updatedAt`、`cancelledAt`、`expiredAt`。
+当前记录返回 `id`、`instanceId`、`recordId`、`phase`、`expiresAt`、`switchedAt`、`replacedRecordId`、`createdAt`、`updatedAt`；
+通过 `recordId` 匹配历史记录的 `id` 获取目标参数，普通更新接口响应中的 `operationId` 也可直接匹配该历史 `id`。查询接口不返回执行失败信息，也不触发更新或过期处理。
+响应中的时间字段使用 `yyyy-MM-dd HH:mm:ss` 格式。首次登记的 `replacedRecordId`、未指定的端口参数或未发生的取消/过期时间为 `null`。
 
-发送普通更新命令前，service 插入 `UPDATING` 历史记录并设置 `pending=true`，当前记录保持原值；首次更新尚未成功时当前表无记录。
-请求登记时 `resourceVersion` 保存读取到的 Actor 版本，即命令的 `expectedVersion`；完成后保存 Actor 结果版本。
-`pending` 表示 service 尚需处理请求或确认结果，数据库已保存成功或失败结果但 Actor 尚未确认时也保持为 `true`，确认完成后才清除。
-更新失败只将新历史记录改为 `FAILED`，不取消原生效记录、不替换当前记录。后续新请求不会批量取消这些失败历史。
-OpenStack 返回成功后，Actor 持久化结果的 `completedAt` 和被替换记录的 `replacedQosId`；首次生效时后者为 `null`。
-service 在同一事务中将新记录改为 `READY`、使用结果完成时间保存 `switchedAt`，仅取消 `replacedQosId` 对应的旧记录，再切换当前记录并更新实例 QoS 字段。
-旧记录的 `cancelledAt` 与新记录的 `switchedAt` 使用同一个结果时间；对账重试不会重新读取当前时间，后续重置也不会覆盖原切换字段。
-旧记录即使已到截止时间、但尚未完成重置，也在替换成功时标记为 `CANCELLED`。
-当前表只出现 `READY`、`EXPIRING`、`EXPIRY_FAILED`，直到替换成功、过期重置成功或实例清理才切换/移除。实例详情通过 `parentMaxKbps` 等字段展示已确认的端口速率，内部详情还提供 `osParentQosPolicyId` 等资源 ID。
-历史记录的 `createdAt` 是 service 登记请求的时间，当前记录的 `createdAt` 是本次切换时间。后续退款可按切换字段确定替换关系和时间，本次不接入退款流程。
-普通更新和显式失败重试生成新的 `operationId`；同一已登记请求的恢复重发沿用原 ID，定时重置沿用到期记录 ID。空请求和入库前校验失败不产生记录，已登记请求的结果写回原记录。
-`EXPIRED` 只表示重置已成功完成，时间到达本身不会写入该状态。
+`instance_view` 的 QoS 速率和配套资源字段统一由 `InstanceProjection` 根据成功资源事件写入，service 不写实例视图。
+数据库中的当前目标与实例详情中的最后确认速率可能暂时或持续不一致：数据库提交后进程中断、Actor 拒绝命令或 OpenStack 更新失败，都不会回滚已登记业务记录。
+调用方若需要再次更新，须发起新的请求；service 不从业务记录恢复尚未送达 Actor 的命令，也不补偿已失败更新。
+Actor 只恢复自己已持久化且仍为 `UPDATING` 的执行；远端部分失败时已完成的端口修改不自动回滚。
 
 `InstanceQosExpiryScanner` 使用 Spring `@Scheduled` 固定延迟执行，由 `@EnableScheduling` 启用，任务生命周期由 Spring 管理。
 应用就绪前跳过扫描，应用关闭时由 Spring 停止任务；该任务不依赖 `cloud.projection.enabled`。
+关闭投影时，service 的过期处理仍运行，但实例视图不会随成功资源事件更新。
 扫描间隔由 `instance.qos.scan-interval` 配置，默认 `30s`，可通过 `INSTANCE_QOS_SCAN_INTERVAL` 覆盖。
-任务扫描历史表中 `pending=true` 或仍有 `FAILED` 记录的实例、当前表中的全部实例，以及 `instance_view` 中 `ACTIVE` 且 `qos_version=0` 的实例。
-扫描按 `instance_id` 游标分页，每页 200 条、每次最多 50 页；未扫描完时跨 tick 保留游标，避免失败记录长期占据首页。
-未到期的当前记录也参与扫描，以便确认实例删除、补处理结果或重试确认；没有更新历史的新实例由 service 补齐初始 QoS 字段。
-service 查询 Actor 时会唤醒实例；`remember-entities` 关闭时，仍可在进程重启后继续执行已持久化的 `UPDATING` 意图。
-对于已登记但尚未发出、回执丢失或状态不确定的请求，service 使用数据库中保存的同一 `expectedVersion` 重发，过时请求不能重新绑定到较新的实例状态。
-已完成结果先在数据库事务中提交，再发送确认；确认丢失时，后续扫描继续对账并重试。
+任务只扫描当前表中的实例，按 `instance_id` 游标分页，每页 200 条、每次最多 50 页；未扫描完时跨 tick 保留游标。
+初始 QoS 字段随 `NetworkPrepared` 投影写入，不等待定时扫描。
 
-当前记录到期后，service 使用普通 `UpdateInstanceQos` 提交重置：
-`operationId` 和 `expectedOperationId` 均使用当前表中的记录 ID，内部意图的 `expiresAt` 为 `null`，
-父子端口目标取自 `InstanceCreationProperties` 当前默认限速。普通更新省略的端口也会重置；`0 / 0` 表示取消限速。
-`expiresAt = null` 只用于内部重置，对外更新 API 的必填校验不变，数据库原记录的非空截止时间保持不变。
+service 的 `expire` 处理先查询 Actor；实例有进行中的管理操作时暂不处理过期，后续扫描仍可处理尚存的当前记录。
+当前目标到期且实例为 `ACTIVE` 时，在事务中锁定当前记录并重新核验截止时间，
+先将关联历史记录的 `phase` 改为 `EXPIRED`，更新 `expiredAt`、`updatedAt`，再删除当前记录。
+事务提交后，通过普通 `UpdateInstanceQos` 发送 `InstanceCreationProperties` 当前配置的父子端口默认限速；本次重置使用新生成的独立 UUID 作为命令 `operationId`，不新增历史记录。
+普通更新省略的端口也会重置；`0 / 0` 表示取消限速。命令不携带截止时间，Workflow 按普通限速更新执行。
+`EXPIRED` 表示业务记录已完成过期登记，不表示默认限速已在远端生效。
+已发出的重置不等待结果、不重试；当前记录已移除，之后扫描不会因为该次命令被拒绝、丢失或执行失败而再次重置。
+过期处理保留原 `expiresAt`、`switchedAt`、`replacedRecordId` 和原请求父子端口目标，不新增业务历史行，也不在历史表保存默认限速快照。
 
-Actor 在邮箱中校验 `expectedOperationId` 仍匹配 `activeQos`、`expectedVersion` 等于当前状态版本，并检查实例为 `ACTIVE` 且没有其他进行中的管理操作。
-记录已经重置、被替换或随实例清理时，过时重置命令幂等返回成功，不调用 OpenStack，延迟重试或多节点扫描不会覆盖新配置。
-截止时间判断和重置参数选择由 service、定时任务负责，Workflow 只执行条件更新。
-进行中或完成待确认的意图若 `operationId`、父子端口参数和 `expiresAt` 均与命令相同，仅幂等返回受理，不新增事件或 OpenStack 请求；已经生效的普通更新也按同样参数识别重复提交。
-参数不同或其他管理操作进行中时拒绝重置，任务后续再处理；重置进行中及完成待确认期间同样阻止重启、重建、删除和其他管理操作并发。
+实例网络删除成功时将 `NetworkPreparation.deleted` 标为 `true`，保留网络资源 ID 和最新执行结果供诊断。
+该标记在后续删除步骤失败进入 `DELETE_FAILED` 时仍然保留。service 发现网络准备状态为空、网络已确认删除或实例为 `DELETED` 时，
+在事务中取消当前业务记录并删除当前记录，不再发送 QoS 命令；仅开始删除或网络删除前发生失败时不按已删除网络清理。
+租约 Actor 直接发起的实例删除也由同一扫描流程清理，不依赖 HTTP 删除入口。
 
-重置复用普通更新的三个事件：`InstanceQosUpdateRequested`、`InstanceQosUpdated`、`InstanceQosUpdateFailed`。
-service 根据内部意图的空截止时间更新原记录，不插入新的历史行：登记请求时将历史和当前记录标为 `EXPIRING`，
-并把本次重置目标保存到 `expiry_*`；失败改为 `EXPIRY_FAILED` 并保留当前记录；成功改为 `EXPIRED`，
-按实例 ID 和操作 ID 删除当前记录。整个过程保留原 `expiresAt`、`switchedAt`、`replacedQosId` 和原更新参数。
-重置成功时保存返回的端口 QoS 资源并清空 Actor 的 `activeQos`，完成结果仍保留在 `pendingQos`，直到 service 写库并确认。
-受理回复只表示意图已持久化，不能据此标记已过期；只有 OpenStack 确认成功并由 Actor 保存结果后，service 才完成成功写库。
-失败记录由后续扫描重试，Actor 恢复则继续使用已持久化的重置目标；不会在恢复途中重新读取默认配置。
-实例网络删除成功时清空 Actor 内部两项 QoS 状态；service 对账确认网络或实例已删除后，取消尚存记录并清除当前记录，保留历史。
-没有生效 QoS 的实例进入删除流程后，也会取消仍保留的失败历史记录。
-租约 Actor 直接发起的实例删除也由同一对账流程清理，不依赖 HTTP 删除入口。
-
-尚未上线，直接使用新状态和事件结构，不提供旧 `qosUpdate` 快照或旧 QoS 事件的兼容转换。
-新库使用 `sql/read-model.sql`；`sql/migrations/add-instance-qos-records.sql` 提供独立 QoS 建表脚本。
-已有表执行 `sql/migrations/service-managed-instance-qos.sql` 增加 `pending`、`qos_version` 及所需索引。
-QoS 表由 service 直接维护，不通过重放实例投影重建；Actor 事件和快照用于恢复在途请求及尚未确认的结果。
-过期处理由内置定时任务通过统一更新命令触发，不提供单独的过期 HTTP API。
+尚未上线，直接使用新状态和事件结构，不提供旧 QoS 快照或事件的兼容转换。
+QoS 业务表按 `sql/read-model.sql` 的最终定义创建；已有旧表删除后重建 `instance_qos_record` 和 `instance_current_qos`，不迁移旧记录。
+QoS 业务表由 service 直接维护，不通过重放实例投影重建；
+Actor 事件和快照用于恢复已经受理且未完成的执行。过期处理由内置定时任务触发，不提供单独的过期 HTTP API。
 
 ## 用户资源清理
 
@@ -1327,8 +1317,9 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 
 ## 实例读模型
 
-`InstanceProjection` 将实例工作流状态写入 `instance_view`。`InstanceQosService` 直接维护该表的 QoS 字段，以及
-`instance_qos_record`、`instance_current_qos`。端口转发记录统一由 `FloatingIpProjection` 写入 `port_forwarding`，建表定义均位于 `sql/read-model.sql`。
+`InstanceProjection` 将实例工作流状态和已确认的 QoS 速率、配套资源字段写入 `instance_view`。
+`InstanceQosService` 维护 `instance_qos_record`、`instance_current_qos` 中的已登记目标，不写实例视图。
+端口转发记录统一由 `FloatingIpProjection` 写入 `port_forwarding`，建表定义均位于 `sql/read-model.sql`。
 `instance_view.os_security_group_id` 保存实例专属安全组 ID；本次状态和事件结构调整不提供历史数据兼容转换。
 网络准备统一使用 `PREPARING_NETWORK`、`NetworkPreparationStarted` 和 `NetworkPrepared`，
 不提供旧网络阶段、事件或快照的兼容转换。
@@ -1344,14 +1335,21 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 `DependenciesPrepared` 补齐项目 ID、实际复用的逻辑 Share ID、父子网络和子网 ID；
 `SecurityGroupPreparationStarted` 更新安全组准备阶段，`SecurityGroupPrepared` 写入专属安全组 ID；
 `NetworkPreparationStarted` 更新为 `PREPARING_NETWORK`，`NetworkPrepared` 一次写入父子端口、
-子端口浮动 IP 和 Trunk 资源。`ForwardingPreparationStarted` 将实例投影置为 `PREPARING_FORWARDING`。
+子端口浮动 IP、Trunk 资源，以及初始的父子端口 QoS policy、规则 ID 和限速值。`ForwardingPreparationStarted` 将实例投影置为 `PREPARING_FORWARDING`。
 `ForwardingCreated` 写入内部端口 `22` 或 `8888` 对应的浮动 IP、可选域名和公网端口。其他转发事件只推进实例投影版本和时间，删除后保留最后确认的连接信息。
 转发详情及历史统一由 FIP 事件投影到 `port_forwarding`。
-QoS 更新与过期重置的请求、完成、失败和确认事件只推进实例投影版本及更新时间。
-父子端口的 QoS policy、规则 ID 和当前限速字段 `parent_max_kbps`、`parent_max_burst_kbits`、`sub_max_kbps`、`sub_max_burst_kbits`
-均由 `InstanceQosService` 写入，并使用 `qos_version` 独立保护，避免实例投影先推进 `workflow_version` 后丢掉合法的 QoS 更新。
-`instance_view` 不再保存 `qos_update` JSON，操作状态、截止时间和历史由独立 QoS 表及查询接口提供；过期成功时写入重置后的速率。
-初始端口 QoS 字段也由 service 从 Actor 状态同步；刚进入 `ACTIVE` 的实例可能需要等待下一轮扫描才在数据库列表中看到初始限速和规则。
+`InstanceQosUpdated` 使用事件中的完整 `PreparedNetwork` 写入父子端口的 QoS policy、规则 ID 和当前限速字段
+`parent_max_kbps`、`parent_max_burst_kbits`、`sub_max_kbps`、`sub_max_burst_kbits`；成功的到期重置同样通过该事件写入重置后的资源和速率。
+未指定更新的端口保留在完整资源结果中，投影按结果中的两组 QoS 资源一起写入。
+QoS 请求和失败事件只推进实例投影版本及更新时间，不改写这些资源字段。
+QoS 资源更新与其他实例投影统一使用 `workflow_version` 做幂等保护，防止旧事件或重复事件覆盖新状态。
+`instance_view` 按 `sql/read-model.sql` 的最终定义创建。
+`instance_view` 不再保存 `qos_update` JSON，已登记目标的业务阶段、截止时间和历史由独立 QoS 表及查询接口提供；重置执行成功且事件被投影时写入重置后的速率。
+初始端口 QoS 字段在 `NetworkPrepared` 被投影后即可查询，不等待实例进入 `ACTIVE` 或下一轮过期扫描。
+业务记录先登记目标，实例视图在成功资源事件被投影后才更新；发送或执行失败不会撤销业务登记，因此两者也可能持续不一致。
+关闭 `cloud.projection.enabled` 后视图停止更新，service 仍执行业务登记和过期处理。
+部署这项写入职责调整不会自动补齐已消费事件对应的缺失 QoS 字段；这些字段会在下一次成功资源事件投影时更新，
+或通过重建实例读模型并从创建事件开始重放补齐。仅重置投影进度会被已有 `workflow_version` 拦截。
 这些管理事件不改变实例的 `ACTIVE` 阶段。
 重启、重建的请求、Nova 受理、完成和失败事件同步实例生命周期阶段。
 完成事件更新已确认的 `os_image_id` 和 Nova 状态。重建成功时同时写入目标镜像的 `image_category_id`、`image_id`、`image_name`，失败事件保存失败代码及原因。

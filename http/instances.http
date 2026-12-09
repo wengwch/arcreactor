@@ -143,17 +143,19 @@ X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 9. 修改 ACTIVE 实例父子端口的 QoS 速率
-# 返回 HTTP 202 和 result.operationId，通过第 10b/10c 项观察 QoS 操作状态，第 5 项查看已确认资源。
+# 返回 HTTP 202 和 result.operationId，该值对应第 10b 项历史记录的 id；第 10c 项查看已登记目标，第 5 项查看已确认资源。
 # maxKbps 单位为 kbit/s，maxBurstKbits 单位为 kbit；同一端口的 ingress/egress 使用相同限制。
 # 服务先从数据库确认实例属于当前用户且状态为 ACTIVE，空更新也要通过此校验。
 # 省略或传 null 的端口保持不变。两个端口参数均为空时返回 HTTP 200 和空的 operationId。
 # 指定端口的 maxKbps/maxBurstKbits 均为 0 表示不限速。
-# 实际更新必填 expiresAt，格式为 yyyy-MM-dd HH:mm:ss，按 API_TIME_ZONE 解析。成功后切换当前记录并将旧记录标记 CANCELLED，失败保留原生效记录。
-# 成功记录返回 switchedAt 和 replacedQosId；旧记录的 cancelledAt 与本次 switchedAt 相同。
-# service 先登记请求再发给 Actor，确认实际完成结果后写历史、当前记录和实例 QoS 字段；HTTP 202 不代表更新已完成。
-# 到期后内置定时任务恢复父子端口默认限速，确认成功后标记 EXPIRED；失败保留当前记录并自动重试。
-# FAILED/EXPIRY_FAILED 结果保存并确认后可提交不同的速率和 expiresAt 创建新操作；进行中或完成待确认的操作仍需等待。
-# 资源变更尚未完成时应先查询结果；Actor 拒绝返回业务 code=11722，受理结果不确定为 11723/11724。
+# 实际更新必填 expiresAt，格式为 yyyy-MM-dd HH:mm:ss，按 API_TIME_ZONE 解析。
+# service 先在事务中登记 READY 目标、切换当前记录并将旧记录标为 CANCELLED，提交后发送更新命令；发送或执行失败不回滚记录。
+# switchedAt 是登记切换时间，replacedRecordId 是上一条历史记录的 id；旧记录的 cancelledAt 与本次 switchedAt 相同。
+# HTTP 202 只表示已登记并发送，不保证 Actor 受理或 OpenStack 成功；实例 QoS 字段由成功资源事件投影更新。
+# 到期任务先将历史标为 EXPIRED、更新 expiredAt/updatedAt 并移除当前记录，再以独立 UUID 发送 InstanceCreationProperties 当前配置的父子端口默认限速。
+# 重置不新增历史、不保存默认限速快照，不确认结果、不重试已发出的重置；历史保留原请求的父子端口目标。
+# 非空更新发送前检查 Actor 的 ACTIVE 状态及管理互斥；只有 UPDATING 执行阻止新管理操作，完成或失败后无需确认即可继续。
+# 发送后的 Actor 拒绝或执行失败不回传接口，业务记录只使用 READY、EXPIRED、CANCELLED 阶段。
 PUT {{baseUrl}}/api/v1/instances/{{instanceId}}/qos
 X-TEST-USERID: {{userId}}
 Content-Type: application/json
@@ -177,7 +179,7 @@ Accept: application/json
 }
 
 ### 10a. 两个端口均为空，直接返回成功
-# 核对实例归属后直接返回 HTTP 200，result.operationId 为 null。请求体为 {} 时语义相同。
+# 核对实例归属和 ACTIVE 状态后直接返回 HTTP 200，result.operationId 为 null。请求体为 {} 时语义相同。
 PUT {{baseUrl}}/api/v1/instances/{{instanceId}}/qos
 X-TEST-USERID: {{userId}}
 Content-Type: application/json
@@ -189,19 +191,20 @@ Accept: application/json
 }
 
 ### 10b. 内部服务查询实例 QoS 历史记录
-# HTTP 200，result 为数组；按 createdAt 倒序、operationId 升序，无记录时为 []。
+# HTTP 200，result 为数组；按 createdAt 倒序、id 升序，无记录时为 []。
 # 按 userId 和 instanceId 在 instance_view 核对归属后读取 instance_qos_record，包含 CANCELLED、EXPIRED 等全部阶段。
 # 该用户的实例记录尚未投影或不存在时返回业务 code=404。
-# 新更新的 UPDATING/FAILED 状态按受理返回的 operationId 在历史中查询。
-# pending=true 表示 service 仍需处理请求或确认结果，定时任务会继续对账。
+# 通过普通更新返回的 operationId 匹配历史记录 id，查看原请求目标速率、过期时间和 replacedRecordId。
+# READY 表示已登记目标，EXPIRED 表示已完成过期登记，均不代表远端执行成功；历史不记录执行失败结果。
 GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/qos/history?userId={{userId}}
 Accept: application/json
 
 ### 10c. 内部服务查询实例当前 QoS 记录
 # 通过 instance_view 核对实例归属后返回 HTTP 200，result 为 instance_current_qos 记录，无当前记录时为 null。
-# 返回当前表的九个字段，包含 switchedAt/replacedQosId；速率与过期失败信息通过 operationId 匹配历史记录。
-# 当前记录指向最后成功生效的 QoS；新请求受理或失败不会切换，首次更新尚未成功时为 null。
-# 两个查询接口读取 service 维护的数据表；Actor 完成与 service 对账之间可能短暂返回旧状态。
+# 返回 id、instanceId、recordId、phase、expiresAt、switchedAt、replacedRecordId、createdAt、updatedAt。
+# recordId 匹配历史记录的 id，可读取原请求目标速率；replacedRecordId 指向上一条历史记录的 id。
+# 当前记录表示最新登记目标；替换目标时保留当前行 id，更新 recordId；远端更新失败不会回滚登记。
+# 两个查询接口读取 service 维护的业务表；实例已确认速率独立由成功资源事件投影，可能与登记目标不一致。
 GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/qos/current?userId={{userId}}
 Accept: application/json
 

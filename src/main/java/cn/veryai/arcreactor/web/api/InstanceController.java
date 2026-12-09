@@ -122,6 +122,7 @@ public class InstanceController {
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("instanceId") String instanceId,
             @Valid @RequestBody UpdateInstanceQosParam param) {
+        param.setSubPort(null);
         return instanceService.updateQos(userId, instanceId, param).thenApply(result -> ResponseEntity
                 .status(result.getOperationId() == null ? HttpStatus.OK : HttpStatus.ACCEPTED)
                 .body(RespWrapper.success(result)));
