@@ -10,14 +10,13 @@
         <result property="gpuType" column="gpu_type" jdbcType="VARCHAR"/>
         <result property="trialHours" column="trial_hours" jdbcType="INTEGER"/>
         <result property="trialOrderId" column="trial_order_id" jdbcType="VARCHAR"/>
+        <!-- Resolve enum handlers by javaType; an explicit EnumTypeHandler can reuse another enum's handler. -->
         <result property="phase" column="phase" jdbcType="VARCHAR"
-                javaType="cn.veryai.arcreactor.actor.lease.model.LeaseState$Phase"
-                typeHandler="org.apache.ibatis.type.EnumTypeHandler"/>
+                javaType="cn.veryai.arcreactor.actor.lease.model.LeaseState$Phase"/>
         <result property="periodSeq" column="period_seq" jdbcType="BIGINT"/>
         <result property="currentOrderId" column="current_order_id" jdbcType="VARCHAR"/>
         <result property="currentPlanUnit" column="current_plan_unit" jdbcType="VARCHAR"
-                javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"
-                typeHandler="org.apache.ibatis.type.EnumTypeHandler"/>
+                javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"/>
         <result property="currentPlanQuantity" column="current_plan_quantity" jdbcType="INTEGER"/>
         <result property="currentAmount" column="current_amount" jdbcType="DECIMAL"/>
         <result property="currentStartsAt" column="current_starts_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
@@ -27,15 +26,13 @@
         <result property="lastPeriodEndsAt" column="last_period_ends_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
                 typeHandler="org.apache.ibatis.type.InstantTypeHandler"/>
         <result property="renewalPlanUnit" column="renewal_plan_unit" jdbcType="VARCHAR"
-                javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"
-                typeHandler="org.apache.ibatis.type.EnumTypeHandler"/>
+                javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"/>
         <result property="renewalPlanQuantity" column="renewal_plan_quantity" jdbcType="INTEGER"/>
         <result property="planRevision" column="plan_revision" jdbcType="BIGINT"/>
         <result property="autoRenew" column="auto_renew" jdbcType="BOOLEAN"/>
         <result property="pendingOrderId" column="pending_order_id" jdbcType="VARCHAR"/>
         <result property="pendingPlanUnit" column="pending_plan_unit" jdbcType="VARCHAR"
-                javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"
-                typeHandler="org.apache.ibatis.type.EnumTypeHandler"/>
+                javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"/>
         <result property="pendingPlanQuantity" column="pending_plan_quantity" jdbcType="INTEGER"/>
         <result property="pendingPlanRevision" column="pending_plan_revision" jdbcType="BIGINT"/>
         <result property="pendingAmount" column="pending_amount" jdbcType="DECIMAL"/>
@@ -83,7 +80,7 @@
         <if test="phases != null and !phases.isEmpty()">
           AND phase IN
             <foreach collection="phases" item="phase" open="(" separator="," close=")">
-                #{phase,javaType=cn.veryai.arcreactor.actor.lease.model.LeaseState$Phase,jdbcType=VARCHAR,typeHandler=org.apache.ibatis.type.EnumTypeHandler}
+                #{phase,javaType=cn.veryai.arcreactor.actor.lease.model.LeaseState$Phase,jdbcType=VARCHAR}
             </foreach>
         </if>
     </select>
