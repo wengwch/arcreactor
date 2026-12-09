@@ -2,6 +2,7 @@ package cn.veryai.arcreactor.web.api;
 
 import cn.veryai.arcreactor.actor.fip.model.ForwardingClaim;
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
+import cn.veryai.arcreactor.service.InstanceQosService;
 import cn.veryai.arcreactor.service.InstanceQueryService;
 import cn.veryai.arcreactor.service.InstanceService;
 import cn.veryai.arcreactor.vo.CreateInstanceResult;
@@ -42,6 +43,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class InstanceController {
     private final InstanceService instanceService;
     private final InstanceQueryService instanceQueryService;
+    private final InstanceQosService instanceQosService;
 
     @Operation(summary = "修改实例备注", description = "修改当前用户的实例备注，传入空字符串可清空备注。")
     @PutMapping("/{instanceId}/remark")
@@ -123,7 +125,7 @@ public class InstanceController {
             @PathVariable("instanceId") String instanceId,
             @Valid @RequestBody UpdateInstanceQosParam param) {
         param.setSubPort(null);
-        return instanceService.updateQos(userId, instanceId, param).thenApply(result -> ResponseEntity
+        return instanceQosService.update(userId, instanceId, param).thenApply(result -> ResponseEntity
                 .status(result.getOperationId() == null ? HttpStatus.OK : HttpStatus.ACCEPTED)
                 .body(RespWrapper.success(result)));
     }

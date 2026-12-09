@@ -8,10 +8,10 @@
         <result column="expires_at" property="expiresAt"/>
         <result column="switched_at" property="switchedAt"/>
         <result column="replaced_record_id" property="replacedRecordId"/>
-        <result column="parent_max_kbps" property="parentMaxKbps"/>
-        <result column="parent_max_burst_kbits" property="parentMaxBurstKbits"/>
-        <result column="sub_max_kbps" property="subMaxKbps"/>
-        <result column="sub_max_burst_kbits" property="subMaxBurstKbits"/>
+        <result column="parent_max_mbps" property="parentMaxMbps"/>
+        <result column="parent_max_burst_mbits" property="parentMaxBurstMbits"/>
+        <result column="sub_max_mbps" property="subMaxMbps"/>
+        <result column="sub_max_burst_mbits" property="subMaxBurstMbits"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
         <result column="cancelled_at" property="cancelledAt"/>
@@ -32,7 +32,7 @@
 
     <sql id="recordColumns">
         id, instance_id, phase, expires_at, switched_at, replaced_record_id,
-        parent_max_kbps, parent_max_burst_kbits, sub_max_kbps, sub_max_burst_kbits,
+        parent_max_mbps, parent_max_burst_mbits, sub_max_mbps, sub_max_burst_mbits,
         created_at, updated_at, cancelled_at, expired_at
     </sql>
 
@@ -52,6 +52,13 @@
         SELECT <include refid="currentColumns"/>
         FROM instance_current_qos
         WHERE instance_id = #{instanceId}
+    </select>
+
+    <select id="findRecordForUpdate" resultMap="record">
+        SELECT <include refid="recordColumns"/>
+        FROM instance_qos_record
+        WHERE instance_id = #{instanceId} AND id = #{recordId}
+        FOR UPDATE
     </select>
 
     <select id="findCurrentForUpdate" resultMap="current">
@@ -74,13 +81,13 @@
     <insert id="insertRecord">
         INSERT INTO instance_qos_record (
             id, instance_id, phase, expires_at, switched_at, replaced_record_id,
-            parent_max_kbps, parent_max_burst_kbits, sub_max_kbps, sub_max_burst_kbits,
+            parent_max_mbps, parent_max_burst_mbits, sub_max_mbps, sub_max_burst_mbits,
             created_at, updated_at
         ) VALUES (
             #{id}, #{instanceId}, 'READY', #{expiresAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
             #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{replacedRecordId,jdbcType=VARCHAR},
-            #{parentPort.maxKbps,jdbcType=INTEGER}, #{parentPort.maxBurstKbits,jdbcType=INTEGER},
-            #{subPort.maxKbps,jdbcType=INTEGER}, #{subPort.maxBurstKbits,jdbcType=INTEGER},
+            #{parentPort.maxMbps,jdbcType=INTEGER}, #{parentPort.maxBurstMbits,jdbcType=INTEGER},
+            #{subPort.maxMbps,jdbcType=INTEGER}, #{subPort.maxBurstMbits,jdbcType=INTEGER},
             #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
             #{switchedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
         )

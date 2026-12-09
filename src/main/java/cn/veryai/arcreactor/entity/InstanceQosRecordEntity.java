@@ -18,10 +18,10 @@ public class InstanceQosRecordEntity {
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant switchedAt;
     private String replacedRecordId;
-    private Integer parentMaxKbps;
-    private Integer parentMaxBurstKbits;
-    private Integer subMaxKbps;
-    private Integer subMaxBurstKbits;
+    private Integer parentMaxMbps;
+    private Integer parentMaxBurstMbits;
+    private Integer subMaxMbps;
+    private Integer subMaxBurstMbits;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant createdAt;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")

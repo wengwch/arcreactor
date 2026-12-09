@@ -142,19 +142,28 @@ DELETE {{baseUrl}}/api/v1/instances/{{instanceId}}/forwardings/{{claimId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 9. 修改 ACTIVE 实例父子端口的 QoS 速率
+### 9. 修改 ACTIVE 实例父端口的 QoS 速率
 # 返回 HTTP 202 和 result.operationId，该值对应第 10b 项历史记录的 id；第 10c 项查看已登记目标，第 5 项查看已确认资源。
-# maxKbps 单位为 kbit/s，maxBurstKbits 单位为 kbit；同一端口的 ingress/egress 使用相同限制。
-# 服务先从数据库确认实例属于当前用户且状态为 ACTIVE，空更新也要通过此校验。
-# 省略或传 null 的端口保持不变。两个端口参数均为空时返回 HTTP 200 和空的 operationId。
-# 指定端口的 maxKbps/maxBurstKbits 均为 0 表示不限速。
-# 实际更新必填 expiresAt，格式为 yyyy-MM-dd HH:mm:ss，按 API_TIME_ZONE 解析。
+# 每个指定端口只需提供 maxMbps，单位为整数 Mbit/s，输入技术范围为 0..2097151；本项目约定 1 M = 1024 K。
+# 公开入口先按 maxMbps / 20 * 20 向下取整，再检查配置范围，之后比较当前基准；入库和发送命令均使用取整目标：119→100、50→40、1..19→0。内部更新使用原值，见第 9a 项。
+# 父端口使用 instance.qos.parent-port.min-mbps/max-mbps，环境变量 INSTANCE_QOS_PARENT_PORT_MIN_MBPS、INSTANCE_QOS_PARENT_PORT_MAX_MBPS，默认闭区间 20..100；子端口使用 instance.qos.sub-port.min-mbps/max-mbps，环境变量 INSTANCE_QOS_SUB_PORT_MIN_MBPS、INSTANCE_QOS_SUB_PORT_MAX_MBPS，默认 1000..10000。
+# 启动分别校验两组边界均在技术范围内且 min <= max。公开更新按取整目标检查范围，超出时返回 11737，提示包含对应端口实际上下限；例如父端口 119 取整为 100 后通过范围检查，19 取整为 0 后被拒绝。内部入口不使用这些业务范围。
+# 公开更新的每个指定端口优先以 current.recordId 关联历史中的 maxMbps 为基准；无当前记录或历史未指定该端口时回退 instance_view 对应值。当前历史丢失或最终基准缺失/非法返回 11735，取整目标低于基准返回 11736，相等允许。
+# 公开更新的限速对象保存取整后的 maxMbps，访问 maxBurstMbits() 时按该值 / 5 计算 20% 的突发额度：请求 119 得到目标 100、突发 20，请求 50 得到目标 40、突发 8；请求不传 maxBurstMbits，派生值仍随历史和成功资源投影返回。
+# 仅在 OpenStack 调用边界乘以 1024，Neutron 的 max_kbps/max_burst_kbps 字段及 K 单位保持不变；同一端口的 ingress/egress 使用相同限制。
+# 公开 QoS Controller 调用 InstanceQosService.update，先检查读模型中的用户归属和 ACTIVE 状态，再查询一次 Actor，确认 requestId 非空且用户归属匹配；内部 Controller 仅通过 Actor 校验，不查读模型，见第 9a 项。
+# 公开接口忽略 subPort；内部接口可同时传入父子端口，并跳过购买更新的带宽和租约到期上限限制。
+# 省略或传 null 的端口保持不变并跳过该端口速率检查。公开接口的两个端口参数均为空时，通过上述读模型及 Actor 校验即返回 HTTP 200 和 null 的 operationId，不检查 Actor ACTIVE/管理互斥、到期上限、配置范围或速率基准，不写库或发送更新命令。
+# 公开请求 0 或 1..19 取整为 0，默认范围先返回 11737；将对应端口 min-mbps 放宽为 0 后，当前基准为正数仍返回 11736；只有配置允许 0、基准为 0 且其他校验通过时才允许登记，仍表示不限速。
+# 公开非空更新必填 expiresAt，HTTP 入口先执行参数校验，直接调用 service 时缺失该值返回 11733；格式为 yyyy-MM-dd HH:mm:ss，按 API_TIME_ZONE 解析。允许过去时间，不要求至少 3 小时。
+# 公开更新按 userId 和 instanceId（即 leaseId）查询租约，上限优先 currentEndsAt，否则为 lastPeriodEndsAt；超过已知截止返回 11734，无租约或未知截止不附加上限。内部请求没有 expiresAt，不登记过期任务。
 # service 先在事务中登记 READY 目标、切换当前记录并将旧记录标为 CANCELLED，提交后发送更新命令；发送或执行失败不回滚记录。
 # switchedAt 是登记切换时间，replacedRecordId 是上一条历史记录的 id；旧记录的 cancelledAt 与本次 switchedAt 相同。
 # HTTP 202 只表示已登记并发送，不保证 Actor 受理或 OpenStack 成功；实例 QoS 字段由成功资源事件投影更新。
 # 到期任务先将历史标为 EXPIRED、更新 expiredAt/updatedAt 并移除当前记录，再以独立 UUID 发送 InstanceCreationProperties 当前配置的父子端口默认限速。
-# 重置不新增历史、不保存默认限速快照，不确认结果、不重试已发出的重置；历史保留原请求的父子端口目标。
-# 非空更新发送前检查 Actor 的 ACTIVE 状态及管理互斥；只有 UPDATING 执行阻止新管理操作，完成或失败后无需确认即可继续。
+# 创建和过期重置的默认配置也只设置 max-mbps，按 maxMbps / 5 派生 20% 的突发额度；默认配置和 Actor 模型不受 20 M 取整或新增配置范围影响，过期重置不执行购买更新的速率/到期上限限制。
+# 重置不新增历史、不保存默认限速快照，不确认结果、不重试已发出的重置；历史保留公开 Service 登记的取整目标。
+# 非空更新使用同一次 Actor 查询，检查 ACTIVE 状态及 hasPendingOperation()，并以该状态的版本提交；QoS 只有 UPDATING 阶段阻止新管理操作，完成或失败后无需确认即可继续。
 # 发送后的 Actor 拒绝或执行失败不回传接口，业务记录只使用 READY、EXPIRED、CANCELLED 阶段。
 PUT {{baseUrl}}/api/v1/instances/{{instanceId}}/qos
 X-TEST-USERID: {{userId}}
@@ -162,24 +171,43 @@ Content-Type: application/json
 Accept: application/json
 
 {
-  "parentPort": {"maxKbps": 102400, "maxBurstKbits": 10240},
-  "subPort": {"maxKbps": 51200, "maxBurstKbits": 5120},
+  "parentPort": {"maxMbps": 100},
   "expiresAt": "2026-12-01 00:00:00"
 }
 
-### 10. 取消父端口限速，保留子端口当前限制
+### 9a. 内部接口直接发送 Actor QoS 更新命令
+# InternalInstanceController 通过 PekkoRuntime 直接发送 UpdateInstanceQos，不经过 InstanceQosService，不执行数据库查询或写入，不依赖 instance_view 已有投影记录，不登记过期任务。
+# 不做 20 M 取整、min/max 业务范围、不得降速或当前基准配置检查，也不查询租约到期上限。
+# 此例直接发送父端口 119、子端口 50 原值，突发额度分别为 23、10；允许降速、超出公开配置范围，也可传 maxMbps=0 取消限速。
+# 请求类型 InternalUpdateInstanceQosParam 只有 parentPort/subPort，不含 expiresAt；每个指定端口的 maxMbps 仍必填且须为 0..2097151 整数。
+# 先检查 userId/instanceId 非空白且长度不超过 255，不符合时返回 BAD_REQUEST；再查询一次 Actor，确认 requestId 非空且 userId 匹配，不查询 instance_view。
+# 空更新通过 ID 格式及 Actor 存在/归属校验后返回 HTTP 200 和 null operationId，不检查 Actor ACTIVE/管理互斥，也不登记或发命令；非空更新继续检查 Actor ACTIVE/管理互斥。
+# 非空更新使用本次 Actor 版本、独立执行 UUID 和 ignoreRef 发送命令。HTTP 202 仅表示已发送，不保证 Actor 受理或执行成功；operationId 不对应历史 record.id，第 10b/10c 项查不到本次操作。
+# 成功仍通过 InstanceQosUpdated 投影写入实例 QoS 字段。已有公开 current 不变，其到期扫描仍可能发送默认重置覆盖本次内部调整，不保证永久保持速率。
+# 后续公开更新仍优先以已有 current 对应目标作不得降速基准，不自动改用内部执行值；无 current 时仍回退 instance_view。
+PUT {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/qos?userId={{userId}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "parentPort": {"maxMbps": 119},
+  "subPort": {"maxMbps": 50}
+}
+
+### 10. 提交父端口不限速目标，验证范围及不得降低速率的限制
+# 默认父端口最小值为 20，此请求先返回 11737；将父端口 min-mbps 放宽为 0 后，当前基准为正数仍返回 11736，不会取消限速；只有配置允许 0、基准为 0 且其他校验通过时允许登记。
 PUT {{baseUrl}}/api/v1/instances/{{instanceId}}/qos
 X-TEST-USERID: {{userId}}
 Content-Type: application/json
 Accept: application/json
 
 {
-  "parentPort": {"maxKbps": 0, "maxBurstKbits": 0},
+  "parentPort": {"maxMbps": 0},
   "expiresAt": "2026-12-01 00:00:00"
 }
 
 ### 10a. 两个端口均为空，直接返回成功
-# 核对实例归属和 ACTIVE 状态后直接返回 HTTP 200，result.operationId 为 null。请求体为 {} 时语义相同。
+# 先核对读模型中的实例归属和 ACTIVE 状态，再查询 Actor 确认 requestId 非空及用户归属；随后直接返回 HTTP 200，result.operationId 为 null，不检查 Actor ACTIVE/管理互斥、到期上限、配置范围或速率基准，也不写库或发命令。请求体为 {} 时语义相同。
 PUT {{baseUrl}}/api/v1/instances/{{instanceId}}/qos
 X-TEST-USERID: {{userId}}
 Content-Type: application/json
@@ -194,7 +222,7 @@ Accept: application/json
 # HTTP 200，result 为数组；按 createdAt 倒序、id 升序，无记录时为 []。
 # 按 userId 和 instanceId 在 instance_view 核对归属后读取 instance_qos_record，包含 CANCELLED、EXPIRED 等全部阶段。
 # 该用户的实例记录尚未投影或不存在时返回业务 code=404。
-# 通过普通更新返回的 operationId 匹配历史记录 id，查看原请求目标速率、过期时间和 replacedRecordId。
+# 通过公开更新返回的 operationId 匹配历史记录 id，查看 Service 登记的取整速率、过期时间和 replacedRecordId；不包含第 9a 项内部直接更新。
 # READY 表示已登记目标，EXPIRED 表示已完成过期登记，均不代表远端执行成功；历史不记录执行失败结果。
 GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/qos/history?userId={{userId}}
 Accept: application/json
@@ -202,17 +230,17 @@ Accept: application/json
 ### 10c. 内部服务查询实例当前 QoS 记录
 # 通过 instance_view 核对实例归属后返回 HTTP 200，result 为 instance_current_qos 记录，无当前记录时为 null。
 # 返回 id、instanceId、recordId、phase、expiresAt、switchedAt、replacedRecordId、createdAt、updatedAt。
-# recordId 匹配历史记录的 id，可读取原请求目标速率；replacedRecordId 指向上一条历史记录的 id。
-# 当前记录表示最新登记目标；替换目标时保留当前行 id，更新 recordId；远端更新失败不会回滚登记。
-# 两个查询接口读取 service 维护的业务表；实例已确认速率独立由成功资源事件投影，可能与登记目标不一致。
+# recordId 匹配历史记录的 id，可读取公开 Service 登记的取整速率；replacedRecordId 指向上一条历史记录的 id。
+# 当前记录表示公开 Service 最新登记目标；替换目标时保留当前行 id，更新 recordId；远端更新失败不会回滚登记，内部直接更新也不改变该记录。
+# 两个查询接口只读取 Service 维护的业务表，不能查询内部直接更新；实例已确认速率独立由成功资源事件投影，可能与登记目标不一致。
 GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/qos/current?userId={{userId}}
 Accept: application/json
 
 ### 11. 查询用户名下的实例列表（数据库读模型）
 # 直接查询 instance_view，不调用 Actor；HTTP 202 后可能需要等待异步投影。
 # result 为数组，按 createdAt 降序、instanceId 升序；无分页，默认包含所有阶段（含 DELETED）。
-# QoS 字段返回父子端口当前速率，操作记录见第 10b/10c 项。
-# 初始 QoS 字段由 service 扫描 ACTIVE 实例补齐，可能晚于其他实例字段。
+# QoS 字段返回父子端口当前速率，公开 Service 登记的业务记录见第 10b/10c 项，内部直接更新只通过成功资源事件更新这些速率。
+# 初始 QoS 字段随 NetworkPrepared 投影写入，速率和突发值均使用业务 M 单位。
 # 端口转发见第 13 项。响应中的时间格式为 yyyy-MM-dd HH:mm:ss。
 GET {{baseUrl}}/api/v1/instances
 X-TEST-USERID: {{userId}}

@@ -85,6 +85,12 @@ rental:
 instance:
   qos:
     scan-interval: "${INSTANCE_QOS_SCAN_INTERVAL:30s}"
+    parent-port:
+      min-mbps: "${INSTANCE_QOS_PARENT_PORT_MIN_MBPS:20}"
+      max-mbps: "${INSTANCE_QOS_PARENT_PORT_MAX_MBPS:100}"
+    sub-port:
+      min-mbps: "${INSTANCE_QOS_SUB_PORT_MIN_MBPS:1000}"
+      max-mbps: "${INSTANCE_QOS_SUB_PORT_MAX_MBPS:10000}"
   creation:
     dependency-poll-interval: "${INSTANCE_DEPENDENCY_POLL_INTERVAL:2s}"
     forwarding-ports: "${INSTANCE_FORWARDING_PORTS:22,8888}"
@@ -96,11 +102,9 @@ instance:
     network-gateway: "${INSTANCE_NETWORK_GATEWAY:}"
     segmentation-id: "${INSTANCE_SEGMENTATION_ID:100}"
     parent-port-bandwidth-limit:
-      max-kbps: "${INSTANCE_PARENT_PORT_MAX_KBPS:102400}"
-      max-burst-kbits: "${INSTANCE_PARENT_PORT_MAX_BURST_KBITS:10240}"
+      max-mbps: "${INSTANCE_PARENT_PORT_MAX_MBPS:20}"
     sub-port-bandwidth-limit:
-      max-kbps: "${INSTANCE_SUB_PORT_MAX_KBPS:102400}"
-      max-burst-kbits: "${INSTANCE_SUB_PORT_MAX_BURST_KBITS:10240}"
+      max-mbps: "${INSTANCE_SUB_PORT_MAX_MBPS:1000}"
     host-routes: {}
 
 openstack:

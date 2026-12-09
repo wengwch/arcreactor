@@ -1,6 +1,7 @@
 package cn.veryai.arcreactor.config;
 
 import cn.veryai.arcreactor.actor.instance.model.PortBandwidthLimit;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Duration;
 import java.util.HashMap;
@@ -30,7 +31,9 @@ public class InstanceCreationProperties {
     private String networkDns = "";
     private String networkGateway;
     private int segmentationId = 100;
-    private PortBandwidthLimit parentPortBandwidthLimit = new PortBandwidthLimit(1024*100, 1024*10);
-    private PortBandwidthLimit subPortBandwidthLimit = new PortBandwidthLimit(1024*100, 1024*10);
+    @NotNull
+    private PortBandwidthLimit parentPortBandwidthLimit = new PortBandwidthLimit(100);
+    @NotNull
+    private PortBandwidthLimit subPortBandwidthLimit = new PortBandwidthLimit(1000);
     private Map<String, String> hostRoutes = new HashMap<>();
 }

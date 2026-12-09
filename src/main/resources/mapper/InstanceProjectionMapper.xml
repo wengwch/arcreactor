@@ -14,13 +14,13 @@
         os_parent_qos_policy_id = #{network.parentQos.osPolicyId,jdbcType=VARCHAR},
         os_parent_qos_ingress_rule_id = #{network.parentQos.osIngressRuleId,jdbcType=VARCHAR},
         os_parent_qos_egress_rule_id = #{network.parentQos.osEgressRuleId,jdbcType=VARCHAR},
-        parent_max_kbps = #{network.parentQos.bandwidthLimit.maxKbps,jdbcType=INTEGER},
-        parent_max_burst_kbits = #{network.parentQos.bandwidthLimit.maxBurstKbits,jdbcType=INTEGER},
+        parent_max_mbps = #{network.parentQos.bandwidthLimit.maxMbps,jdbcType=INTEGER},
+        parent_max_burst_mbits = #{network.parentQos.bandwidthLimit.maxBurstMbits,jdbcType=INTEGER},
         os_sub_qos_policy_id = #{network.subQos.osPolicyId,jdbcType=VARCHAR},
         os_sub_qos_ingress_rule_id = #{network.subQos.osIngressRuleId,jdbcType=VARCHAR},
         os_sub_qos_egress_rule_id = #{network.subQos.osEgressRuleId,jdbcType=VARCHAR},
-        sub_max_kbps = #{network.subQos.bandwidthLimit.maxKbps,jdbcType=INTEGER},
-        sub_max_burst_kbits = #{network.subQos.bandwidthLimit.maxBurstKbits,jdbcType=INTEGER},
+        sub_max_mbps = #{network.subQos.bandwidthLimit.maxMbps,jdbcType=INTEGER},
+        sub_max_burst_mbits = #{network.subQos.bandwidthLimit.maxBurstMbits,jdbcType=INTEGER},
     </sql>
 
     <insert id="upsertCreated">

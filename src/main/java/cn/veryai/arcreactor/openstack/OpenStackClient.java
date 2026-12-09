@@ -1060,13 +1060,16 @@ public class OpenStackClient {
     Map<NetQosPolicyBandwidthLimitRule.Direction, NetQosPolicyBandwidthLimitRule> existing =
         portBandwidthRulesByDirection(service.list(osPolicyId));
     if (bandwidthLimit.limited()) {
+      // Business limits use M; Neutron bandwidth rule fields use K (1 M = 1024 K).
+      int maxKbps = Math.multiplyExact(bandwidthLimit.maxMbps(), 1024);
+      int maxBurstKbits = Math.multiplyExact(bandwidthLimit.maxBurstMbits(), 1024);
       for (NetQosPolicyBandwidthLimitRule.Direction direction : NetQosPolicyBandwidthLimitRule.Direction.values()) {
         if (existing.containsKey(direction)) continue;
         NetQosPolicyBandwidthLimitRule rule;
         try {
           rule = service.create(osPolicyId,
               NeutronNetQosPolicyBandwidthLimitRule.builder().direction(direction)
-                  .maxKbps(bandwidthLimit.maxKbps()).maxBurstKbps(bandwidthLimit.maxBurstKbits()).build());
+                  .maxKbps(maxKbps).maxBurstKbps(maxBurstKbits).build());
         } catch (ResponseException error) {
           if (error.getStatus() != 409) throw error;
           rule = portBandwidthRulesByDirection(service.list(osPolicyId)).get(direction);
@@ -1140,6 +1143,9 @@ public class OpenStackClient {
 
   private PreparedPortQos updatePortBandwidthRules(OSClient.OSClientV3 client, String osPolicyId,
       PortBandwidthLimit bandwidthLimit) {
+    // Keep SDK writes and comparisons in Neutron's K units; persisted resources retain business M units.
+    int maxKbps = Math.multiplyExact(bandwidthLimit.maxMbps(), 1024);
+    int maxBurstKbits = Math.multiplyExact(bandwidthLimit.maxBurstMbits(), 1024);
     var service = client.networking().netQosPolicyBandwidthLimitRule();
     Map<NetQosPolicyBandwidthLimitRule.Direction, NetQosPolicyBandwidthLimitRule> existing =
         portBandwidthRulesByDirection(service.list(osPolicyId));
@@ -1156,8 +1162,8 @@ public class OpenStackClient {
       if (rule == null) {
         try {
           rule = service.create(osPolicyId, NeutronNetQosPolicyBandwidthLimitRule.builder()
-              .direction(direction).maxKbps(bandwidthLimit.maxKbps())
-              .maxBurstKbps(bandwidthLimit.maxBurstKbits()).build());
+              .direction(direction).maxKbps(maxKbps)
+              .maxBurstKbps(maxBurstKbits).build());
         } catch (ResponseException error) {
           // The previous attempt may have created the rule before its response was lost.
           if (error.getStatus() != 409) throw error;
@@ -1166,10 +1172,10 @@ public class OpenStackClient {
         }
       }
       if (rule == null) throw new OpenStackOperationException("Neutron returned no bandwidth limit rule", null);
-      if (!Objects.equals(rule.getMaxKbps(), bandwidthLimit.maxKbps())
-          || Objects.requireNonNullElse(rule.getMaxBurstKbps(), 0) != bandwidthLimit.maxBurstKbits()) {
+      if (!Objects.equals(rule.getMaxKbps(), maxKbps)
+          || Objects.requireNonNullElse(rule.getMaxBurstKbps(), 0) != maxBurstKbits) {
         NetQosPolicyBandwidthLimitRule update = NeutronNetQosPolicyBandwidthLimitRule.builder()
-            .maxKbps(bandwidthLimit.maxKbps()).maxBurstKbps(bandwidthLimit.maxBurstKbits()).build();
+            .maxKbps(maxKbps).maxBurstKbps(maxBurstKbits).build();
         update.setId(rule.getId());
         rule = service.update(osPolicyId, update);
         if (rule == null) throw new OpenStackOperationException("Neutron returned no updated bandwidth limit rule", null);

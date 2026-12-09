@@ -53,7 +53,6 @@ import cn.veryai.arcreactor.vo.CreateInstanceResult;
 import cn.veryai.arcreactor.vo.InstanceMutationResult;
 import cn.veryai.arcreactor.web.params.CreateInstanceParam;
 import cn.veryai.arcreactor.web.params.CreateUserForwardingParam;
-import cn.veryai.arcreactor.web.params.UpdateInstanceQosParam;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Comparator;
@@ -94,7 +93,6 @@ public class InstanceService {
     private final InstanceViewRepo instanceViewRepo;
     private final PortForwardingRepo portForwardingRepo;
     private final InstanceQueryService instanceQueryService;
-    private final InstanceQosService instanceQosService;
     private final InstanceCreationProperties creationProperties;
     private final CloudInitRenderer cloudInitRenderer;
     private final PekkoRuntime pekkoRuntime;
@@ -223,11 +221,6 @@ public class InstanceService {
             throw new BaseException(inactiveError);
         }
         return instance;
-    }
-
-    public CompletionStage<InstanceMutationResult> updateQos(String userId, String instanceId, UpdateInstanceQosParam param) {
-        requireActiveInstance(userId, instanceId, ErrorCode.INSTANCE_QOS_REQUIRES_ACTIVE);
-        return getState(userId, instanceId).thenCompose(ignored -> instanceQosService.update(instanceId, param));
     }
 
     public CompletionStage<InstanceMutationResult> reboot(String userId, String instanceId) {
@@ -387,7 +380,8 @@ public class InstanceService {
                     new NetworkSpec(region.getId(), "veryai:net:" + userId,
                             creationProperties.getNetworkCidr(), creationProperties.getNetworkDns(),
                             creationProperties.getNetworkGateway()),
-                    creationProperties.getParentPortBandwidthLimit(), creationProperties.getSubPortBandwidthLimit());
+                    creationProperties.getParentPortBandwidthLimit(),
+                    creationProperties.getSubPortBandwidthLimit());
         } catch (IllegalArgumentException | NullPointerException | CloudInitRenderer.RenderingException exception) {
             throw new BaseException(ErrorCode.INSTANCE_CREATION_CONFIG_INVALID, exception);
         }

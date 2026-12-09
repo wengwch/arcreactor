@@ -54,15 +54,15 @@
         <result column="os_parent_qos_policy_id" property="osParentQosPolicyId"/>
         <result column="os_parent_qos_ingress_rule_id" property="osParentQosIngressRuleId"/>
         <result column="os_parent_qos_egress_rule_id" property="osParentQosEgressRuleId"/>
-        <result column="parent_max_kbps" property="parentMaxKbps"/>
-        <result column="parent_max_burst_kbits" property="parentMaxBurstKbits"/>
+        <result column="parent_max_mbps" property="parentMaxMbps"/>
+        <result column="parent_max_burst_mbits" property="parentMaxBurstMbits"/>
         <result column="os_sub_port_id" property="osSubPortId"/>
         <result column="sub_fixed_ip" property="subFixedIp"/>
         <result column="os_sub_qos_policy_id" property="osSubQosPolicyId"/>
         <result column="os_sub_qos_ingress_rule_id" property="osSubQosIngressRuleId"/>
         <result column="os_sub_qos_egress_rule_id" property="osSubQosEgressRuleId"/>
-        <result column="sub_max_kbps" property="subMaxKbps"/>
-        <result column="sub_max_burst_kbits" property="subMaxBurstKbits"/>
+        <result column="sub_max_mbps" property="subMaxMbps"/>
+        <result column="sub_max_burst_mbits" property="subMaxBurstMbits"/>
         <result column="os_sub_floating_ip_id" property="osSubFloatingIpId"/>
         <result column="sub_floating_ip_address" property="subFloatingIpAddress"/>
         <result column="os_trunk_id" property="osTrunkId"/>
@@ -86,9 +86,9 @@
         reservation_id, os_nova_server_id, nova_status,
         ssh_port, ssh_username, ssh_passwd, ssh_ip, ssh_domain, jupyter_ip, jupyter_domain, jupyter_token, jupyter_port,
         os_security_group_id, os_parent_port_id, parent_mac_address, parent_fixed_ip,
-        os_parent_qos_policy_id, os_parent_qos_ingress_rule_id, os_parent_qos_egress_rule_id, parent_max_kbps,
-        parent_max_burst_kbits, os_sub_port_id, sub_fixed_ip, os_sub_qos_policy_id,
-        os_sub_qos_ingress_rule_id, os_sub_qos_egress_rule_id, sub_max_kbps, sub_max_burst_kbits,
+        os_parent_qos_policy_id, os_parent_qos_ingress_rule_id, os_parent_qos_egress_rule_id, parent_max_mbps,
+        parent_max_burst_mbits, os_sub_port_id, sub_fixed_ip, os_sub_qos_policy_id,
+        os_sub_qos_ingress_rule_id, os_sub_qos_egress_rule_id, sub_max_mbps, sub_max_burst_mbits,
         os_sub_floating_ip_id, sub_floating_ip_address, os_trunk_id,
         failure_code, failure_message, failed_at, deleted_at, workflow_version,
         created_at, updated_at

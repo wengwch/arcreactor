@@ -4,6 +4,7 @@ import cn.veryai.arcreactor.actor.instance.model.PortBandwidthLimit;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -27,18 +28,11 @@ public class UpdateInstanceQosParam {
   public static class BandwidthLimitParam {
     @NotNull
     @Min(0)
-    private Integer maxKbps;
-    @NotNull
-    @Min(0)
-    private Integer maxBurstKbits;
-
-    @AssertTrue(message = "an unlimited port must have a zero burst size")
-    public boolean isBurstValid() {
-      return maxKbps == null || maxBurstKbits == null || maxKbps != 0 || maxBurstKbits == 0;
-    }
+    @Max(PortBandwidthLimit.MAX_MEGABITS)
+    private Integer maxMbps;
 
     public PortBandwidthLimit toLimit() {
-      return new PortBandwidthLimit(maxKbps, maxBurstKbits);
+      return PortBandwidthLimit.fromMaxMbps(maxMbps);
     }
   }
 }

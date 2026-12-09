@@ -103,10 +103,8 @@ MANILA_FS_NAME=<实际的 Ceph 文件系统名称>
 | `network-dns` | `INSTANCE_NETWORK_DNS` | 空，使用网络服务默认值 |
 | `network-gateway` | `INSTANCE_NETWORK_GATEWAY` | 空，由 Neutron 分配 |
 | `segmentation-id` | `INSTANCE_SEGMENTATION_ID` | 100 |
-| `parent-port-bandwidth-limit.max-kbps` | `INSTANCE_PARENT_PORT_MAX_KBPS` | 102400 kbit/s |
-| `parent-port-bandwidth-limit.max-burst-kbits` | `INSTANCE_PARENT_PORT_MAX_BURST_KBITS` | 10240 kbit |
-| `sub-port-bandwidth-limit.max-kbps` | `INSTANCE_SUB_PORT_MAX_KBPS` | 102400 kbit/s |
-| `sub-port-bandwidth-limit.max-burst-kbits` | `INSTANCE_SUB_PORT_MAX_BURST_KBITS` | 10240 kbit |
+| `parent-port-bandwidth-limit.max-mbps` | `INSTANCE_PARENT_PORT_MAX_MBPS` | 100 Mbit/s |
+| `sub-port-bandwidth-limit.max-mbps` | `INSTANCE_SUB_PORT_MAX_MBPS` | 100 Mbit/s |
 | `host-routes` | 在 YAML 中配置目标网段到下一跳的映射 | 空对象 |
 
 每个用户在同一区域内复用同一个共享存储和私有网络。区域应预先配置好工作流所需的
@@ -178,21 +176,24 @@ QoS policy，按需补建限速规则，再通过端口创建请求的 `qos_poli
 准备时不限速则不新建规则，已有规则仍保留并记录 ID；没有对应规则时 ID 为 NULL，policy ID 始终保留，后续子端口和 Trunk 创建沿用前序 QoS 记录。
 创建 Command 的 `spec.network.parentPortBandwidthLimit` 和 `spec.network.subPortBandwidthLimit`
 分别携带父、子端口限速，随实例创建事件持久化；恢复时沿用提交时的值。
-服务层从以上配置组装这两个参数，直接发送 `CreateInstance` 命令的调用方可以逐实例传入不同限速：
+服务层直接使用以上配置中的 `PortBandwidthLimit` 作为这两个参数，直接发送 `CreateInstance` 命令的调用方可以逐实例传入不同限速：
 
 ```java
 NetworkRequirement network = new NetworkRequirement(segmentationId, userNetworkSpec,
-    new PortBandwidthLimit(100_000, 10_000),   // 父端口：100 Mbps，突发 10,000 kbit
-    new PortBandwidthLimit(1_000_000, 100_000)); // 子端口：1 Gbps，突发 100,000 kbit
+    PortBandwidthLimit.fromMaxMbps(100),   // 父端口：100 Mbit/s，派生突发 20 Mbit
+    PortBandwidthLimit.fromMaxMbps(1000)); // 子端口：1000 Mbit/s，派生突发 200 Mbit
 // 将 network 传入 InstanceSpec，再通过 CreateInstance 命令提交。
 ```
 
-有限速时，每个端口按同一组参数补建缺失的 ingress、egress 规则。`maxKbps` 单位为 kbit/s，
-`maxBurstKbits` 单位为 kbit（对应 Neutron 的 `max_burst_kbps` 字段）。
-单位和方向遵循 [OpenStack 带宽限速规则 API](https://docs.openstack.org/api-ref/network/v2/index.html#create-bandwidth-limit-rule)。
-两个值均不得为负；`maxKbps = 0` 表示不创建限速规则，此时 `maxBurstKbits` 也必须为 0。
-YAML 中的默认值与 Java 配置类保持一致；环境变量仍可覆盖，排查空 policy 时先检查是否被配置为 `0 / 0`。
-调整默认配置仅影响之后提交的实例；创建中的工作流继续使用创建事件中持久化的限速值。
+有限速时，每个端口按同一组参数补建缺失的 ingress、egress 规则。配置、API、Actor 模型和业务数据库统一使用整数 M：
+`maxMbps` 表示 Mbit/s，`maxBurstMbits` 表示 Mbit；本项目约定 `1 M = 1024 K`，父子端口速率分别配置。
+仅在调用 OpenStack 的边界将两个值乘以 1024，分别写入 Neutron 原有的 `max_kbps` 和 `max_burst_kbps` 字段，远端仍使用 K 单位。
+规则字段和方向见 [OpenStack 带宽限速规则 API](https://docs.openstack.org/api-ref/network/v2/index.html#create-bandwidth-limit-rule)。
+`PortBandwidthLimit` 只保存 `maxMbps`，其值须为 `0..2097151` 范围内的整数；`maxMbps = 0` 表示不创建限速规则。
+父子端口的默认配置直接绑定 `PortBandwidthLimit`，只接受 `max-mbps`；上表 QoS 默认值以正式 YAML 为准，YAML 配置覆盖 Java 类内默认值，环境变量可继续覆盖。
+实例创建和过期重置直接读取配置中的 `PortBandwidthLimit`，公开 QoS 更新先按下文规则将请求速率向下取整为 20 M 的整数倍，内部 QoS 更新使用请求原值，再通过 `PortBandwidthLimit.fromMaxMbps(int)` 构造限速对象；访问 `maxBurstMbits()` 时按对象中的 `maxMbps / 5` 计算 20% 的突发额度，按整数 M 向下取整。通用限速对象的计算示例为 `100 → 20`、`12 → 2`、`0 → 0`；默认配置和 Actor 模型不做 20 M 取整。
+运行时限速对象及 Actor 事件、快照中的限速对象只保存 `maxMbps`，不保存突发额度；历史记录和实例投影仍写入并返回派生的突发值。默认配置和 HTTP 请求均不再单独指定突发额度。排查空 policy 时先检查 `maxMbps` 是否为 0。
+调整默认配置影响之后提交的实例和之后触发的过期重置；创建中的工作流继续使用创建事件中持久化的限速值。
 运行中实例的限速通过下文 QoS 管理 API 修改，修改意图和结果独立持久化，重启不从当前默认配置取值。
 准备时按方向直接复用已有规则，即使带宽或突发值与请求不同也不修改；需要调整已有速率时使用 QoS 管理 API。
 工作流按操作标记查找资源；人工触发实例删除后，先删除端口，再清理对应 QoS，包括未绑定端口的残留 policy。
@@ -858,7 +859,7 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 响应沿用 `RespWrapper`，字段按 `instance_view` 列名转为 camelCase，包含名称、描述、用户、区域、
 资源规格、实例阶段、已投影的资源 ID、限速值、失败信息和 `workflowVersion`。
 从旧版用户或内部实例详情迁移时，读取 `workflowVersion` 取代 `version`，
-并改从顶层读取 `parentMaxKbps` 等网络字段。内部实例详情还提供 `osParentPortId`。实例详情提供逻辑 `shareId`，
+并改从顶层读取 `parentMaxMbps` 等网络字段。内部实例详情还提供 `osParentPortId`。实例详情提供逻辑 `shareId`，
 对应的 Manila `osShareId` 可从共享存储详情读取。原先使用内嵌 `forwardings` 的客户端应调用端口转发接口，其结果包含各次尝试及删除历史。
 列表和详情均返回 `hostname`，直接读取事件投影写入的 `instance_view.hostname`；宿主机事件尚未投影时为 `null`。
 列表和详情均返回 `imageCategoryId`、`imageId` 和 `imageName`。内部接口还返回 `osImageId`。
@@ -883,7 +884,7 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 对应端口从未确认过转发时，公网端口为 `0`，IP 和域名均为 `null`。删除转发或整个实例后保留最后确认的 IP、域名和端口。同一内部端口的新转发就绪后同时更新三项。
 数据库 `instance_view` 的 `ssh_ip`、`jupyter_ip` 保存浮动 IP，`ssh_domain`、`jupyter_domain` 保存可选域名。
 已有数据库升级时，暂停写入并等待实例和浮动 IP 投影追平，再执行[实例连接域名迁移脚本](../sql/migrations/separate-instance-connection-domains.sql)。若历史转发无法唯一确定旧域名对应的 IP，迁移会保留域名并将 IP 留空。此时可重建实例读模型并重放实例事件来恢复 IP。
-QoS 返回父子端口当前已确认的 `parentMaxKbps`、`parentMaxBurstKbits`、`subMaxKbps`、`subMaxBurstKbits`，不返回 `qosUpdate`。
+QoS 返回父子端口当前已确认的 `parentMaxMbps`、`parentMaxBurstMbits`、`subMaxMbps`、`subMaxBurstMbits`，不返回 `qosUpdate`。
 QoS 操作记录通过历史和当前记录接口读取。端口转发通过转发查询接口读取。
 实例和端口转发响应中的时间字段按 `API_TIME_ZONE` 指定的时区展示，默认使用 `Asia/Shanghai`。格式为 `yyyy-MM-dd HH:mm:ss`，精确到秒。
 以下仅展示列表中的部分字段：
@@ -914,10 +915,10 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
       "jupyterDomain": "gateway.example.com",
       "jupyterToken": "创建时的 Jupyter token",
       "jupyterPort": 10001,
-      "parentMaxKbps": 102400,
-      "parentMaxBurstKbits": 10240,
-      "subMaxKbps": 51200,
-      "subMaxBurstKbits": 5120,
+      "parentMaxMbps": 100,
+      "parentMaxBurstMbits": 20,
+      "subMaxMbps": 50,
+      "subMaxBurstMbits": 10,
       "createdAt": "2026-11-17 10:00:00",
       "updatedAt": "2026-11-17 10:01:00"
     }
@@ -979,10 +980,13 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 
 实例处于 `ACTIVE` 且没有进行中的管理操作时，才接受新的用户转发创建、删除和 QoS 修改。
 管理操作拥有独立状态，不改变实例的 `ACTIVE` 生命周期阶段；转发或 QoS 操作之间串行执行。
-用户转发接口持久化操作意图后返回 HTTP `202`，不等待 OpenStack 完成；QoS 接口在业务记录提交并发送更新命令后返回 HTTP `202`。
+用户转发接口持久化操作意图后返回 HTTP `202`，不等待 OpenStack 完成；公开 QoS 接口在业务记录提交并发送更新命令后返回 HTTP `202`，内部 QoS 接口发送命令后即返回 HTTP `202`。
 响应为 `{"code":200,"result":{"operationId":"..."}}`。QoS 响应不代表 Actor 已受理或远端更新成功。
-处理 QoS 更新前，服务按用户 ID 和实例 ID 查询 `instance_view`，确认实例属于该用户且 `phase` 为 `ACTIVE`；非空更新还会查询 Actor 检查实例状态、管理互斥并取得版本。校验失败时，在登记更新操作前返回错误。
-通过校验且两个端口参数均为空时，接口返回 HTTP `200` 和 `{"code":200,"result":{"operationId":null}}`，不登记更新操作。
+公开 QoS Controller 调用 `InstanceQosService.update(userId, instanceId, param)`；内部 Controller 直接通过 `PekkoRuntime` 取得实例 Actor 并发送 `UpdateInstanceQos`，不经过 QoS Service，也不执行数据库查询或写入。
+公开入口先按用户 ID 和实例 ID 查询 `instance_view`，确认实例属于该用户且 `phase` 为 `ACTIVE`，再查询一次 Actor，确认 `requestId` 非空且实例属于该用户。
+内部入口只检查 `userId`、`instanceId` 非空白且长度不超过 255，再查询一次 Actor，确认 `requestId` 非空且 `userId` 匹配；ID 格式不符合要求时返回 `BAD_REQUEST`。内部更新不查询 `instance_view`，不要求实例已有投影记录。校验失败时，在发送更新命令前返回错误。
+两个入口各自通过上述校验后，若两个端口参数均为空，即返回 HTTP `200` 和 `{"code":200,"result":{"operationId":null}}`，不检查 Actor 的 `ACTIVE` 状态或管理互斥，不写库或发送更新命令。
+非空更新再检查这次查询得到的 Actor 状态为 `ACTIVE` 且 `hasPendingOperation()` 为 `false`，并使用同一状态中的版本提交更新。
 等待 Actor 受理的用户转发操作被拒绝时返回 `11722`，受理等待超时和结果未确认分别为 `11723`、`11724`；
 结果不确定时先查询实例状态，再决定是否重试。QoS 发送后的 Actor 拒绝或执行失败不回传接口，也不修改已登记的业务记录。接口示例见 `http/instances.http`。
 
@@ -990,7 +994,12 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 | --- | --- | --- |
 | `POST /api/v1/instances/{instanceId}/forwardings` | `{"internalPort":8080}`，端口范围 `1–65535` | 新建用户转发的 `claimId` |
 | `DELETE /api/v1/instances/{instanceId}/forwardings/{claimId}` | 无请求体，仅允许 `USER` | 被删除用户转发的 `claimId` |
-| `PUT /api/v1/instances/{instanceId}/qos` | `parentPort`、`subPort` 可选。更新任一端口时必填 `expiresAt` | 有更新时为本次 `instance_qos_record.id`，否则为 `null` |
+| `PUT /api/v1/instances/{instanceId}/qos` | `parentPort` 可选，指定时必填 `expiresAt`；公开接口忽略 `subPort` | 有更新时为本次 `instance_qos_record.id`，否则为 `null` |
+| `PUT /iapi/v1/instances/{instanceId}/qos?userId={userId}` | 仅有可选的 `parentPort`、`subPort`，不含 `expiresAt` | 有更新时为独立执行 UUID，不对应历史记录；否则为 `null` |
+
+内部接口使用 `InternalUpdateInstanceQosParam`，按原始速率直接发送命令，允许降速、`0` 不限速以及超出公开更新配置范围。
+非空更新生成独立执行 UUID，以本次查询的 Actor 版本作为 `expectedVersion`，回复地址使用 `ignoreRef`；HTTP `202` 只表示命令已发送，不等待 Actor 受理或执行结果。
+内部更新不创建历史记录、不切换或取消当前业务记录，也不登记过期任务；已有公开 QoS 当前记录到期时，扫描任务仍可能发送默认限速重置，覆盖此次内部调整，因此内部更新不保证永久保持目标速率。
 
 创建用户转发前，服务根据数据库当前记录确认实例属于该用户且处于 `ACTIVE`，并检查内部端口在 1–65535 范围内。
 同一实例上，未删除的 `SYSTEM` 和 `USER` 转发均占用内部端口。用户转发删除后，可再次申请该端口。
@@ -1001,7 +1010,7 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 FloatingIpActor 在位图空闲范围内按随机起点分配公网端口，同时建立 TCP、UDP 映射。FIP claim 就绪后，工作流校验转发结果，补齐该内部端口的 TCP/UDP IPv4 入站规则，再将用户转发标记为 `READY`。
 通过 `GET /api/v1/instances/{instanceId}/forwardings` 按 `claimId` 查找转发记录，
 可见 FIP 的 `CREATING`、`READY`、`FAILED`、`DELETING`、`DELETE_FAILED` 及资源和失败信息。
-内部服务通过 `GET /iapi/v1/instances/{instanceId}/qos/history?userId={userId}` 和 `GET /iapi/v1/instances/{instanceId}/qos/current?userId={userId}` 查询 QoS 操作记录。
+内部服务通过 `GET /iapi/v1/instances/{instanceId}/qos/history?userId={userId}` 和 `GET /iapi/v1/instances/{instanceId}/qos/current?userId={userId}` 查询公开 Service 登记的 QoS 业务记录，不能查询内部直接更新操作。
 实例 Actor 保存当前转发状态，用于恢复尚未完成的操作；
 已删除转发的完整历史通过 `port_forwarding` 查询。
 
@@ -1015,31 +1024,64 @@ FloatingIpActor 在位图空闲范围内按随机起点分配公网端口，同�
 `DELETE_FAILED` 可再次调用删除接口重试。删除整个实例仍统一清理全部 `SYSTEM`、`USER` 转发和专属安全组。
 
 QoS 由独立的 `InstanceQosWorkflow` 负责更新受理、OpenStack 请求、回调校验、请求 token 和恢复，
-与实例 Actor 共用邮箱和事件日志。普通更新和定时过期重置统一使用 `UpdateInstanceQos`，
+与实例 Actor 共用邮箱和事件日志。公开更新、内部直接更新和定时过期重置统一使用 `UpdateInstanceQos`，
 命令包含 `operationId`、父子端口目标、`expectedVersion` 和回复地址。
 `InstanceQosService` 先提交 QoS 业务记录，再通过 `tell` 发送更新命令，回复地址使用 `ignoreRef`；
 service 不等待 Actor 受理或 OpenStack 执行结果，发送后即完成调用。
+内部 Controller 直接 `tell` 相同命令，不登记业务记录；成功后同样由 `InstanceQosUpdated` 投影更新 `instance_view`。
 Workflow 不保存截止时间、当前业务记录或替换关系，也不区分普通更新与过期重置。
 `InstanceWorkflowActor` 分发命令、回放事件，并在恢复时重置 token；
 实例处于 `ACTIVE` 时，继续执行 `qosUpdate.UPDATING` 中已持久化的目标参数。
 
-QoS 修改示例：
+内部 QoS 接口的父子端口修改示例：
 
 ```json
 {
-  "parentPort": {"maxKbps": 102400, "maxBurstKbits": 10240},
-  "subPort": {"maxKbps": 51200, "maxBurstKbits": 5120},
-  "expiresAt": "2026-12-01 00:00:00"
+  "parentPort": {"maxMbps": 119},
+  "subPort": {"maxMbps": 50}
 }
 ```
 
-省略或传 `null` 的端口保持不变；每个指定端口的两个字段均必填且不得为负。
-实际更新必须提供格式为 `yyyy-MM-dd HH:mm:ss` 的过期时间 `expiresAt`。服务按 `API_TIME_ZONE` 指定的时区将其解析为 `Instant`，并随业务记录持久化。
-同一条记录的父子端口共用这个截止时间；已经到期的请求也可登记，后续由内置定时任务处理过期。
+省略或传 `null` 的端口保持不变并跳过该端口的速率检查；每个指定端口只需提供必填的 `maxMbps`，输入技术范围为 `0..2097151` 内的整数。
+内部入口不做 20 M 取整、配置范围、当前带宽不得下降或当前基准配置检查，也不查询租约到期上限。上例直接发送父端口 `119`、子端口 `50`，分别派生突发额度 `23`、`10`，由 Actor 受理后保存执行意图；内部请求也可将已有正速率改为 `0`，取消限速。
+公开入口先按 `maxMbps / 20 * 20` 向下取整，再检查目标是否位于该端口配置的闭区间 `[minMbps, maxMbps]`，之后校验目标不得低于当前基准，相等允许。公开更新的数据库登记和发送命令均使用取整后的目标，例如 `119 → 100`、`50 → 40`、`1..19 → 0`。
+公开更新逻辑按父子端口分别使用 `InstanceQosProperties` 绑定的调整范围，内部入口跳过这些范围：
+
+| 配置 | 环境变量 | 默认值 |
+| --- | --- | --- |
+| `instance.qos.parent-port.min-mbps` | `INSTANCE_QOS_PARENT_PORT_MIN_MBPS` | 20 Mbit/s |
+| `instance.qos.parent-port.max-mbps` | `INSTANCE_QOS_PARENT_PORT_MAX_MBPS` | 100 Mbit/s |
+| `instance.qos.sub-port.min-mbps` | `INSTANCE_QOS_SUB_PORT_MIN_MBPS` | 1000 Mbit/s |
+| `instance.qos.sub-port.max-mbps` | `INSTANCE_QOS_SUB_PORT_MAX_MBPS` | 10000 Mbit/s |
+
+启动时分别校验两组边界均在 `0..2097151` 内，且各自的 `min-mbps <= max-mbps`。默认配置等价于：
+
+```yaml
+instance:
+  qos:
+    parent-port:
+      min-mbps: 20
+      max-mbps: 100
+    sub-port:
+      min-mbps: 1000
+      max-mbps: 10000
+```
+
+公开入口的范围检查针对取整后的目标；超出范围返回 `11737`，提示中包含对应端口实际配置的上下限。例如默认配置下父端口目标 `100`、子端口目标 `1000` 均在各自范围内，目标 `0`、`50` 分别低于两组下限；公开 Controller 当前忽略 `subPort`。
+这些业务边界不改变创建默认值、过期重置或 Actor 模型的技术范围。
+公开更新的当前基准优先使用 `instance_current_qos.recordId` 关联的历史记录中该端口的 `maxMbps`；没有当前记录，或当前历史记录未指定该端口时，使用 `instance_view` 中对应端口的速率。
+存在当前记录但关联历史记录缺失，或指定端口最终基准缺失、超出 `0..2097151` 范围时，返回配置异常 `11735`；取整后的目标低于基准时返回 `11736`。
+公开更新按数值比较：请求 `0` 或 `1..19` 均取整为 `0`；默认两组范围均不允许 `0`，先返回 `11737`。将对应端口的 `min-mbps` 放宽为 `0` 后，当前基准为正数仍返回 `11736`；只有当前基准也为 `0` 且其他校验通过时才允许登记，仍表示不限速。
+每个端口的 `PortBandwidthLimit` 只保存目标 `maxMbps`：公开入口取整，内部入口保留原值；访问 `maxBurstMbits()` 时按该值除以 5 计算 20% 的突发额度并向下取整。请求不再提供 `maxBurstMbits`。
+公开入口的非空更新必须提供格式为 `yyyy-MM-dd HH:mm:ss` 的过期时间 `expiresAt`；HTTP 入口保留参数校验，service 也会检查非空，直接调用 service 时缺失该值返回 `11733`。服务按 `API_TIME_ZONE` 指定的时区将其解析为 `Instant`，并随业务记录持久化。内部请求没有 `expiresAt` 字段，也不登记到期处理。
+公开更新的到期上限从租约读模型按 `userId` 和 `instanceId` 查询，租约实例的 `instanceId` 与 `leaseId` 相同；优先使用 `currentEndsAt`，否则使用 `lastPeriodEndsAt` 作为最近确认的截止时间。请求晚于该截止时间时返回 `11734`；没有租约或没有已知截止时间时，不附加到期上限。
+同一条记录的父子端口共用这个截止时间；不要求至少购买 3 小时，已经到期的请求也可登记，后续由内置定时任务处理过期。
 `OpenStackClient.updateInstanceQos()` 只校验和更新非空参数对应的端口；两个参数都为空时直接返回原网络记录，不调用 OpenStack。
-管理 API 支持用 `{}` 或 `{"parentPort":null,"subPort":null}` 提交空更新。空更新可以省略 `expiresAt`，通过实例归属和状态校验后直接完成。
-`maxKbps` 单位为 kbit/s，`maxBurstKbits` 单位为 kbit，同一端口的 ingress 和 egress 使用相同参数。
-`0 / 0` 表示删除该端口的限速规则、保留专属 QoS policy；重新设置正速率时补齐所需规则。
+管理 API 支持用 `{}` 或 `{"parentPort":null,"subPort":null}` 提交空更新。公开空更新可以省略 `expiresAt`，仍需通过读模型的归属、`ACTIVE` 校验及 Actor 的存在、归属校验；内部空更新只需通过 ID 格式与 Actor 的存在、归属校验，不依赖读模型。两者随后直接完成，不要求 Actor 当前为 `ACTIVE` 或没有进行中的管理操作，也不执行到期上限、速率取整、配置范围和当前基准检查。
+`maxMbps` 单位为 Mbit/s，`maxBurstMbits` 单位为 Mbit，按本项目 `1 M = 1024 K` 的约定仅在 OpenStack 调用边界换算；同一端口的 ingress 和 egress 使用相同参数。
+`maxMbps` 为 0 时，派生的 `maxBurstMbits` 也为 0；父子端口分别计算。
+公开更新的派生值随登记目标写入历史记录；两种更新执行成功后均随实例资源投影返回派生值，字段仍为 `parentMaxBurstMbits`、`subMaxBurstMbits`。
+底层执行的 `0 / 0` 表示删除该端口的限速规则、保留专属 QoS policy；公开更新仍须通过上述配置范围和不得低于当前基准的检查，内部更新允许取消限速。重新设置正速率时补齐所需规则。
 操作只修改已有实例端口绑定的专属 policy，不重建端口或替换 policy。
 QoS 修改保留初始规则查询和 409 冲突重查，按目标值更新已有规则或创建缺失规则；目标为 `0 / 0` 时删除规则，确认成功或 404 后移除本地记录。
 创建、更新须返回非空结果，直接使用返回规则生成 `PreparedPortQos`，不重复校验内容或完整性，也不在末尾重新查询。
@@ -1055,20 +1097,20 @@ QoS 恢复由 `InstanceQosWorkflow.recover()` 继续执行已持久化的 `UPDAT
 Actor 执行阶段为 `UPDATING`、`READY`、`FAILED`，只有 `UPDATING` 阻止新的更新、删除、重启、重建等管理操作；
 完成或失败后自动解除互斥，最新结果保留到下一次执行覆盖，无需外部确认。
 `inProgressQos()` 只选择 `UPDATING`，供请求、回调和恢复使用。网络删除后也保留最新 `qosUpdate` 供诊断。
-Actor 在邮箱中校验实例状态、管理互斥和 `expectedVersion`，但 service 不处理发送后的拒绝回复。
+Actor 在邮箱中校验实例状态、管理互斥和 `expectedVersion`，但公开 service 和内部 Controller 均不处理发送后的拒绝回复。
 数据库中的业务阶段由独立的 `InstanceQosPhase` 表示，与 Actor 的执行阶段无关。
 
 ### QoS 历史、当前记录和定时过期重置
 
-`InstanceQosService` 先读取 Actor，检查实例为 `ACTIVE` 且没有进行中的管理操作，并取得本次提交使用的实例版本。
-随后在数据库事务中锁定当前记录，将旧当前记录标为 `CANCELLED`，插入新的 `READY` 记录并切换当前记录。
+公开非空更新通过 `InstanceQosService.update` 的读模型和 Actor 校验后，使用同一次 Actor 查询取得的实例版本继续提交。
+登记事务检查租约到期上限、锁定当前记录并核对端口速率基准。随后将旧当前记录标为 `CANCELLED`，插入保存取整目标的 `READY` 记录并切换当前记录。内部直接更新不参与此流程。
 事务提交后发送 `UpdateInstanceQos`，不等待受理、完成或失败结果，不进行结果对账、补偿或重发。
-QoS 接口返回 HTTP `202` 仅表示业务记录已登记且更新命令已发送，不保证 Actor 已受理或远端已成功。
+公开 QoS 接口返回 HTTP `202` 仅表示业务记录已登记且更新命令已发送，不保证 Actor 已受理或远端已成功。
 
 | 表 | 内容 |
 | --- | --- |
-| `instance_qos_record` | 已登记的 QoS 目标历史，以 UUID 字符串 `id` 为主键；保存 `instance_id`、原请求父子端口目标、`expires_at`、业务阶段、登记切换字段及取消/过期时间 |
-| `instance_current_qos` | 每个实例最新登记且尚未过期或取消的 QoS 目标，以独立 UUID 字符串 `id` 为主键，`instance_id` 唯一；通过 `record_id` 关联同一实例的历史记录 `id`，并保存 `expires_at`、`READY` 阶段、`switched_at` 和 `replaced_record_id` |
+| `instance_qos_record` | 公开 Service 登记的 QoS 目标历史，以 UUID 字符串 `id` 为主键；保存 `instance_id`、取整后的父子端口登记目标、`expires_at`、业务阶段、登记切换字段及取消/过期时间；不包含内部直接更新 |
+| `instance_current_qos` | 每个实例由公开 Service 登记且尚未过期或取消的最新 QoS 目标，以独立 UUID 字符串 `id` 为主键，`instance_id` 唯一；通过 `record_id` 关联同一实例的历史记录 `id`，并保存 `expires_at`、`READY` 阶段、`switched_at` 和 `replaced_record_id`；内部直接更新不改变该记录 |
 | `instance_view` 的 QoS 字段 | `InstanceProjection` 根据 `NetworkPrepared` 和 `InstanceQosUpdated` 保存最后确认的父子端口 policy、规则和速率，统一使用 `workflow_version` 做投影幂等保护 |
 
 业务记录阶段只有 `READY`、`EXPIRED`、`CANCELLED`。`READY` 表示已登记当前目标，`switchedAt` 表示数据库登记切换时间，二者均不表示远端更新已确认。
@@ -1077,10 +1119,10 @@ QoS 接口返回 HTTP `202` 仅表示业务记录已登记且更新命令已发�
 当前表仅保存 `READY` 记录，直到新目标登记、过期处理或实例资源清理时切换或移除。
 初次登记当前记录时生成独立的 UUID `id`；替换当前目标时保留该行的 `id`，仅更新关联历史记录的 `recordId` 等目标字段。
 当前行删除后再次登记会生成新的 `id`；`instance_id` 唯一约束保证每个实例最多一行当前记录。
-每次非空普通更新生成新历史记录的 UUID `id`，并将同一个值用于 Workflow 命令和通用 API 响应中的 `operationId`；历史表不再单独保存 `operation_id`。
+每次公开非空更新生成新历史记录的 UUID `id`，并将同一个值用于 Workflow 命令和 API 响应中的 `operationId`；历史表不再单独保存 `operation_id`。内部直接更新的 `operationId` 是独立执行 UUID，不对应历史记录。
 历史记录取消或过期时保留其 `id`，更新条件使用 `instanceId` 与 `recordId`，其中 `recordId` 就是历史记录的 `id`。空更新和登记前校验失败不产生记录。
 
-两个内部查询接口先通过 `instance_view` 核对 `userId` 和实例 ID，再按实例 ID 读取 QoS 表。
+两个内部查询接口先通过 `instance_view` 核对 `userId` 和实例 ID，再按实例 ID 读取公开 Service 维护的 QoS 业务表；它们不能查询内部直接更新操作。
 若该用户的实例记录尚未投影或不存在，返回业务 `code = 404`。归属校验通过后，查询成功返回 HTTP `200`。
 
 | 接口 | 数据来源 | `result` |
@@ -1089,14 +1131,16 @@ QoS 接口返回 HTTP `202` 仅表示业务记录已登记且更新命令已发�
 | `GET /iapi/v1/instances/{instanceId}/qos/current?userId={userId}` | `instance_current_qos` | 最新登记的当前目标，无记录时为 `null` |
 
 字段按表结构平铺为 camelCase。历史记录返回 `id`、`instanceId`、`phase`、`expiresAt`、`switchedAt`、`replacedRecordId`，
-父子端口的 `parentMaxKbps`、`parentMaxBurstKbits`、`subMaxKbps`、`subMaxBurstKbits`，
+父子端口的 `parentMaxMbps`、`parentMaxBurstMbits`、`subMaxMbps`、`subMaxBurstMbits`，
 以及 `createdAt`、`updatedAt`、`cancelledAt`、`expiredAt`。
 当前记录返回 `id`、`instanceId`、`recordId`、`phase`、`expiresAt`、`switchedAt`、`replacedRecordId`、`createdAt`、`updatedAt`；
-通过 `recordId` 匹配历史记录的 `id` 获取目标参数，普通更新接口响应中的 `operationId` 也可直接匹配该历史 `id`。查询接口不返回执行失败信息，也不触发更新或过期处理。
+通过 `recordId` 匹配历史记录的 `id` 获取目标参数，公开更新接口响应中的 `operationId` 也可直接匹配该历史 `id`。查询接口不返回内部直接更新或执行失败信息，也不触发更新或过期处理。
 响应中的时间字段使用 `yyyy-MM-dd HH:mm:ss` 格式。首次登记的 `replacedRecordId`、未指定的端口参数或未发生的取消/过期时间为 `null`。
 
 `instance_view` 的 QoS 速率和配套资源字段统一由 `InstanceProjection` 根据成功资源事件写入，service 不写实例视图。
 数据库中的当前目标与实例详情中的最后确认速率可能暂时或持续不一致：数据库提交后进程中断、Actor 拒绝命令或 OpenStack 更新失败，都不会回滚已登记业务记录。
+内部直接更新成功也只改变 Actor 资源与实例投影，公开 Service 登记的当前目标保持原样。
+后续公开更新的不得降速检查仍优先使用已有当前记录关联的登记目标，不自动改用内部执行值；没有当前记录时仍回退实例视图。
 调用方若需要再次更新，须发起新的请求；service 不从业务记录恢复尚未送达 Actor 的命令，也不补偿已失败更新。
 Actor 只恢复自己已持久化且仍为 `UPDATING` 的执行；远端部分失败时已完成的端口修改不自动回滚。
 
@@ -1106,15 +1150,17 @@ Actor 只恢复自己已持久化且仍为 `UPDATING` 的执行；远端部分�
 扫描间隔由 `instance.qos.scan-interval` 配置，默认 `30s`，可通过 `INSTANCE_QOS_SCAN_INTERVAL` 覆盖。
 任务只扫描当前表中的实例，按 `instance_id` 游标分页，每页 200 条、每次最多 50 页；未扫描完时跨 tick 保留游标。
 初始 QoS 字段随 `NetworkPrepared` 投影写入，不等待定时扫描。
+内部直接更新不创建或取消当前记录；已有公开当前记录到期后仍会进入以下重置流程，可能覆盖内部调整。
 
 service 的 `expire` 处理先查询 Actor；实例有进行中的管理操作时暂不处理过期，后续扫描仍可处理尚存的当前记录。
 当前目标到期且实例为 `ACTIVE` 时，在事务中锁定当前记录并重新核验截止时间，
 先将关联历史记录的 `phase` 改为 `EXPIRED`，更新 `expiredAt`、`updatedAt`，再删除当前记录。
-事务提交后，通过普通 `UpdateInstanceQos` 发送 `InstanceCreationProperties` 当前配置的父子端口默认限速；本次重置使用新生成的独立 UUID 作为命令 `operationId`，不新增历史记录。
+事务提交后，通过普通 `UpdateInstanceQos` 发送 `InstanceCreationProperties` 当前配置的父子端口默认速率及各自按 20% 派生的突发额度；本次重置使用新生成的独立 UUID 作为命令 `operationId`，不新增历史记录。
+过期重置不执行公开更新的 20 M 取整、配置范围、不得降低速率或租约到期上限检查，直接使用当前默认配置；Actor 的执行规则不因此改变。
 普通更新省略的端口也会重置；`0 / 0` 表示取消限速。命令不携带截止时间，Workflow 按普通限速更新执行。
 `EXPIRED` 表示业务记录已完成过期登记，不表示默认限速已在远端生效。
 已发出的重置不等待结果、不重试；当前记录已移除，之后扫描不会因为该次命令被拒绝、丢失或执行失败而再次重置。
-过期处理保留原 `expiresAt`、`switchedAt`、`replacedRecordId` 和原请求父子端口目标，不新增业务历史行，也不在历史表保存默认限速快照。
+过期处理保留原 `expiresAt`、`switchedAt`、`replacedRecordId` 和登记目标，不新增业务历史行，也不在历史表保存默认限速快照。
 
 实例网络删除成功时将 `NetworkPreparation.deleted` 标为 `true`，保留网络资源 ID 和最新执行结果供诊断。
 该标记在后续删除步骤失败进入 `DELETE_FAILED` 时仍然保留。service 发现网络准备状态为空、网络已确认删除或实例为 `DELETED` 时，
@@ -1339,7 +1385,7 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 `ForwardingCreated` 写入内部端口 `22` 或 `8888` 对应的浮动 IP、可选域名和公网端口。其他转发事件只推进实例投影版本和时间，删除后保留最后确认的连接信息。
 转发详情及历史统一由 FIP 事件投影到 `port_forwarding`。
 `InstanceQosUpdated` 使用事件中的完整 `PreparedNetwork` 写入父子端口的 QoS policy、规则 ID 和当前限速字段
-`parent_max_kbps`、`parent_max_burst_kbits`、`sub_max_kbps`、`sub_max_burst_kbits`；成功的到期重置同样通过该事件写入重置后的资源和速率。
+`parent_max_mbps`、`parent_max_burst_mbits`、`sub_max_mbps`、`sub_max_burst_mbits`；成功的到期重置同样通过该事件写入重置后的资源和速率。
 未指定更新的端口保留在完整资源结果中，投影按结果中的两组 QoS 资源一起写入。
 QoS 请求和失败事件只推进实例投影版本及更新时间，不改写这些资源字段。
 QoS 资源更新与其他实例投影统一使用 `workflow_version` 做幂等保护，防止旧事件或重复事件覆盖新状态。

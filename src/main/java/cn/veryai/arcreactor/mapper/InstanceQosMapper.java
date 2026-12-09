@@ -12,6 +12,9 @@ import org.apache.ibatis.annotations.Param;
 public interface InstanceQosMapper {
     List<InstanceQosRecordEntity> findHistoryByInstanceId(@Param("instanceId") String instanceId);
 
+    InstanceQosRecordEntity findRecordForUpdate(@Param("instanceId") String instanceId,
+            @Param("recordId") String recordId);
+
     InstanceCurrentQosEntity findCurrentByInstanceId(@Param("instanceId") String instanceId);
 
     InstanceCurrentQosEntity findCurrentForUpdate(@Param("instanceId") String instanceId);

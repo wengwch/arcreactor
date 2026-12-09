@@ -50,11 +50,11 @@ public class InstanceView {
     private int jupyterPort;
     private String parentMacAddress;
     private String parentFixedIp;
-    private Integer parentMaxKbps;
-    private Integer parentMaxBurstKbits;
+    private Integer parentMaxMbps;
+    private Integer parentMaxBurstMbits;
     private String subFixedIp;
-    private Integer subMaxKbps;
-    private Integer subMaxBurstKbits;
+    private Integer subMaxMbps;
+    private Integer subMaxBurstMbits;
     private String subFloatingIpAddress;
 
     private String failureCode;
