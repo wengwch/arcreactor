@@ -1,6 +1,6 @@
 include:
   - project: dev/springboot-cicd-templates
-    ref: v1.0.3
+    ref: v1.0.4
     file: .gitlab/ci/springboot.gitlab-ci.yml
 
 
