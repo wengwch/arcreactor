@@ -3,20 +3,26 @@ package cn.veryai.arcreactor.service;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.entity.HypervisorHostEntity;
+import cn.veryai.arcreactor.entity.ImageEntity;
 import cn.veryai.arcreactor.entity.OpenstackClusterEntity;
 import cn.veryai.arcreactor.entity.RegionEntity;
 import cn.veryai.arcreactor.enums.HypervisorStatus;
 import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.repo.HypervisorHostRepo;
+import cn.veryai.arcreactor.repo.ImageRepo;
 import cn.veryai.arcreactor.repo.OpenstackClusterRepo;
 import cn.veryai.arcreactor.repo.RegionRepo;
 import lombok.RequiredArgsConstructor;
 import org.openstack4j.model.compute.ext.Hypervisor;
+import org.openstack4j.model.image.v2.Image;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -29,18 +35,65 @@ public class DataSyncService {
     private final RegionRepo regionRepo;
     private final OpenstackClusterRepo clusterRepo;
     private final HypervisorHostRepo hypervisorHostRepo;
+    private final ImageRepo imageRepo;
     private final PlatformTransactionManager transactionManager;
 
-    public record HypervisorSyncResult(String regionId, int synced) {}
+    public void syncImages(String regionId) {
+        if (regionId != null) {
+            syncRegionImages(regionId);
+            return;
+        }
+        for (RegionEntity region : regionRepo.findAll()) {
+            if (!region.isEnabled()) continue;
+            syncRegionImages(region.getId());
+        }
+    }
 
-    public HypervisorSyncResult syncHypervisor(String id) {
+    private void syncRegionImages(String regionId) {
+        requireSyncRegion(regionId);
+        List<? extends Image> images;
+        try {
+            images = openStackClient.listImages(regionId);
+        } catch (RuntimeException exception) {
+            throw new BaseException(ErrorCode.OPENSTACK_IMAGE_LIST_FAILED, exception, regionId);
+        }
+        syncRegionImages(regionId, images);
+    }
+
+    private void syncRegionImages(String regionId, List<? extends Image> images) {
+        // Fetch every Glance page before opening the region's database transaction.
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                for (Image image : images) {
+                    if (image.getName() == null || !image.getName().startsWith("enqcloud")) continue;
+                    if (imageRepo.findById(image.getId()) != null) continue;
+
+                    ImageEntity entity = new ImageEntity();
+                    entity.setId(image.getId());
+                    entity.setName(image.getName());
+                    entity.setOsImageId(image.getId());
+                    entity.setRegionId(regionId);
+                    entity.setCreatedAt(Instant.now().truncatedTo(ChronoUnit.MICROS));
+                    try {
+                        imageRepo.insert(entity);
+                    } catch (DuplicateKeyException exception) {
+                        // Another sync may have inserted this ID after the existence check.
+                    }
+                }
+            });
+        } catch (DataIntegrityViolationException exception) {
+            throw new BaseException(ErrorCode.RESOURCE_CONSTRAINT_VIOLATION, exception);
+        }
+    }
+
+    public void syncHypervisor(String id) {
         HypervisorHostEntity existing = hypervisorHostRepo.findById(id);
         if (existing == null) {
             throw new BaseException(ErrorCode.HYPERVISOR_HOST_NOT_FOUND);
         }
         String regionId = existing.getRegionId();
         if (existing.getHypervisorStatus() != HypervisorStatus.MAINTENANCE) {
-            return new HypervisorSyncResult(regionId, 0);
+            return;
         }
         if (existing.getOsHypervisorId() == null || existing.getOsHypervisorId().isBlank()) {
             throw new BaseException(ErrorCode.HYPERVISOR_OPENSTACK_ID_REQUIRED);
@@ -61,10 +114,21 @@ public class DataSyncService {
         }
         HypervisorHostEntity host = toHost(regionId, hypervisor);
         host.setId(existing.getId());
-        return syncHosts(regionId, List.of(host));
+        syncHosts(regionId, List.of(host));
     }
 
-    public HypervisorSyncResult syncHypervisors(String regionId) {
+    public void syncHypervisors(String regionId) {
+        if (regionId != null) {
+            syncRegionHypervisors(regionId);
+            return;
+        }
+        for (RegionEntity region : regionRepo.findAll()) {
+            if (!region.isEnabled()) continue;
+            syncRegionHypervisors(region.getId());
+        }
+    }
+
+    private void syncRegionHypervisors(String regionId) {
         requireSyncRegion(regionId);
 
         List<? extends Hypervisor> hypervisors;
@@ -85,7 +149,7 @@ public class DataSyncService {
             }
             return host;
         }).sorted(Comparator.comparing(HypervisorHostEntity::getOsHypervisorId)).toList();
-        return syncHosts(regionId, hosts);
+        syncHosts(regionId, hosts);
     }
 
     private void requireSyncRegion(String regionId) {
@@ -102,12 +166,11 @@ public class DataSyncService {
         }
     }
 
-    private HypervisorSyncResult syncHosts(String regionId, List<HypervisorHostEntity> hosts) {
+    private void syncHosts(String regionId, List<HypervisorHostEntity> hosts) {
         // Stage the full OpenStack snapshot in maintenance; enabling later submits UpdateCapacity.
         // A failed write rolls back the entire region; missing upstream hosts are retained.
         try {
-            return new TransactionTemplate(transactionManager).execute(status -> {
-                int synced = 0;
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
                 for (HypervisorHostEntity host : hosts) {
                     var existing = hypervisorHostRepo.findByOpenstackIdForUpdate(regionId, host.getOsHypervisorId());
                     if (existing == null) {
@@ -115,12 +178,8 @@ public class DataSyncService {
                     } else if (existing.getHypervisorStatus() == HypervisorStatus.MAINTENANCE) {
                         host.setId(existing.getId());
                         hypervisorHostRepo.upsertFromOpenstack(host);
-                    } else {
-                        continue;
                     }
-                    synced++;
                 }
-                return new HypervisorSyncResult(regionId, synced);
             });
         } catch (DataIntegrityViolationException exception) {
             throw new BaseException(ErrorCode.HYPERVISOR_SYNC_CONSTRAINT_VIOLATION, exception);

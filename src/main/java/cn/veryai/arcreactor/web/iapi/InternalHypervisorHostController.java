@@ -2,15 +2,16 @@ package cn.veryai.arcreactor.web.iapi;
 
 import cn.veryai.arcreactor.entity.HypervisorHostEntity;
 import cn.veryai.arcreactor.service.DataSyncService;
-import cn.veryai.arcreactor.service.DataSyncService.HypervisorSyncResult;
 import cn.veryai.arcreactor.service.HypervisorHostService;
 import cn.veryai.arcreactor.web.params.SetHypervisorMaintenancePlanParam;
 import cn.veryai.arcreactor.web.params.UpdateHypervisorHostParam;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -42,9 +43,11 @@ public class InternalHypervisorHostController {
   @Operation(
       summary = "同步宿主机资源",
       description = "从 OpenStack 同步指定宿主机的容量和占用信息；仅维护状态下执行同步。")
+  @ApiResponse(responseCode = "204", description = "请求处理完成，无响应体")
   @PostMapping("/{id}/sync")
-  public HypervisorSyncResult sync(@PathVariable("id") String id) {
-    return dataSyncService.syncHypervisor(id);
+  public ResponseEntity<Void> sync(@PathVariable("id") String id) {
+    dataSyncService.syncHypervisor(id);
+    return ResponseEntity.noContent().build();
   }
 
   @Operation(

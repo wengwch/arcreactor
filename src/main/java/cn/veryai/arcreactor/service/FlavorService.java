@@ -38,6 +38,7 @@ public class FlavorService {
   private final GpuTypeRepo gpuTypeRepo;
   private final RegionRepo regionRepo;
   private final OpenStackClient openStackClient;
+  private final EnvironmentProfileService environmentProfileService;
 
   public List<FlavorEntity> list() {
     return flavorRepo.findAll();
@@ -108,7 +109,7 @@ public class FlavorService {
     flavorEntity.setRegionId(param.getRegionId());
     flavorEntity.setEnabled(param.isEnabled());
 
-    if (StringUtils.isNotBlank(param.getGpuTypeId())) {
+    if (StringUtils.isNotBlank(param.getGpuTypeId()) && environmentProfileService.isProdProfile()) {
       flavorEntity.setGpuTypeId(param.getGpuTypeId());
       flavorEntity.setGpus(param.getGpus());
       GpuTypeEntity gpuType = gpuTypeRepo.findById(param.getGpuTypeId());

@@ -50,6 +50,7 @@ public class LeaseController {
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @Valid @RequestBody CreateLeaseParam param) {
         param.setUserId(userId);
+        param.getInstance().setHostname(null);
         return leaseService.create(param);
     }
 

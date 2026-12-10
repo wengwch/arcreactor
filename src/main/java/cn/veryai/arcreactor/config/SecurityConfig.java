@@ -3,12 +3,12 @@ package cn.veryai.arcreactor.config;
 import static org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher.pathPattern;
 import static org.springframework.security.web.util.matcher.RequestMatchers.anyOf;
 
+import cn.veryai.arcreactor.service.EnvironmentProfileService;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
@@ -42,9 +42,9 @@ public class SecurityConfig {
       pathPattern("/swagger-ui.html"), pathPattern("/swagger-ui/**"));
 
   @Bean
-  SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, Environment environment)
+  SecurityFilterChain apiSecurityFilterChain(HttpSecurity http, EnvironmentProfileService environmentProfileService)
       throws Exception {
-    boolean local = environment.matchesProfiles("local");
+    boolean local = environmentProfileService.isLocalProfile();
     RequestMatcher api = anyOf(pathPattern("/api/**"), INTERNAL_API,
         pathPattern("/.well-known/oauth-protected-resource/**"));
     RequestMatcher publicEndpoints = publicEndpoints(local);

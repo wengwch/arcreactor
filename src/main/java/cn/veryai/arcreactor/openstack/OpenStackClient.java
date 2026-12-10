@@ -37,6 +37,7 @@ import org.openstack4j.model.compute.actions.RebuildOptions;
 import org.openstack4j.model.compute.ext.Hypervisor;
 import org.openstack4j.model.identity.v3.Project;
 import org.openstack4j.model.identity.v3.Token;
+import org.openstack4j.model.image.v2.Image;
 import org.openstack4j.model.manila.Access;
 import org.openstack4j.model.manila.Share;
 import org.openstack4j.model.manila.ShareCreate;
@@ -175,6 +176,25 @@ public class OpenStackClient {
   public List<? extends Hypervisor> listHypervisors(String region) {
     // Hypervisors are cloud-wide resources without a project_id filter.
     return getOsHypervisorClient(region).compute().hypervisors().list();
+  }
+
+  public List<? extends Image> listImages(String region) {
+    OpenstackClusterEntity cluster = getOpenstackCluster(region);
+    OSClient.OSClientV3 client = getOsAdminClient(region, cluster.getOsAdminDefaultProjectId());
+    Map<String, String> filters = new HashMap<>(Map.of("limit", "1000"));
+    List<Image> images = new ArrayList<>();
+    Set<String> markers = new HashSet<>();
+    while (true) {
+      List<? extends Image> page = client.imagesV2().list(filters);
+      if (page == null) throw new IllegalStateException("Glance returned no image list");
+      if (page.isEmpty()) return images;
+      images.addAll(page);
+      String marker = page.getLast().getId();
+      if (marker == null || marker.isBlank() || !markers.add(marker)) {
+        throw new IllegalStateException("Glance image pagination did not advance");
+      }
+      filters.put("marker", marker);
+    }
   }
 
   public Hypervisor getHypervisor(String region, String osHypervisorId) {

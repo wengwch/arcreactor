@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.config;
 
+import cn.veryai.arcreactor.service.EnvironmentProfileService;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
@@ -10,8 +11,6 @@ import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springdoc.core.utils.SpringDocUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.core.annotation.CurrentSecurityContext;
 
@@ -30,8 +29,8 @@ public class OpenApiConfig {
   }
 
   @Bean
-  GlobalOpenApiCustomizer apiAuthenticationDocumentation(Environment environment) {
-    boolean local = environment.acceptsProfiles(Profiles.of("local"));
+  GlobalOpenApiCustomizer apiAuthenticationDocumentation(EnvironmentProfileService environmentProfileService) {
+    boolean local = environmentProfileService.isLocalProfile();
     SecurityScheme userScheme = local
         ? new SecurityScheme()
             .type(SecurityScheme.Type.APIKEY)

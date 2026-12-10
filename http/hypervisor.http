@@ -1,16 +1,14 @@
 # local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
 
 ### 通过内部接口同步区域宿主机
-POST http://localhost:9001/iapi/v1/data-sync/hypervisors
-Content-Type: application/json
-
-{
-  "regionId": "Test-SH-01"
-}
+POST http://localhost:9001/iapi/v1/data-sync/hypervisors?regionId=Test-SH-01
 
 <> 2026-11-16T131320.200.json
 <> 2026-11-16T131011.500.json
 <> 2026-11-03T145110.200.json
+
+### 同步所有已启用区域的宿主机
+POST http://localhost:9001/iapi/v1/data-sync/hypervisors
 
 ### 设置维护计划，expectedMaintenanceTime 按 API_TIME_ZONE 解析，格式为 yyyy-MM-dd HH:mm:ss
 PUT http://localhost:8080/iapi/v1/hypervisor-hosts/37a385cc-926d-4e4d-9d7a-5dd7f447a007/maintenance-plan
