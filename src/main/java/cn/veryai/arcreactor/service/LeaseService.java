@@ -10,6 +10,7 @@ import cn.veryai.arcreactor.actor.lease.command.RenewLease;
 import cn.veryai.arcreactor.actor.lease.command.ResumeLease;
 import cn.veryai.arcreactor.actor.lease.command.TerminateLease;
 import cn.veryai.arcreactor.actor.lease.model.LeaseState;
+import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
 import cn.veryai.arcreactor.actor.lease.reply.LeaseReply;
 import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
 import cn.veryai.arcreactor.actor.instance.model.InstanceSpec;
@@ -85,8 +86,8 @@ public class LeaseService {
                 });
             }
             return AskPattern.<LeaseCommand, LeaseReply>ask(pekkoRuntime.leaseActor(leaseId), replyTo ->
-                            new CreateLease(param.getRequestId(), spec, param.getPlan(), param.isAutoRenew(),
-                                    trialVoucher, replyTo),
+                            new CreateLease(param.getRequestId(), spec, new RentalPlan(param.getUnit(), 1),
+                                    param.isAutoRenew(), trialVoucher, replyTo),
                             pekkoRuntime.getConfig().getAskTimeout(), pekkoRuntime.getActorSystem().scheduler())
                     .thenApply(result -> {
                         if (!result.accepted()) throw new BaseException(ErrorCode.CONFLICT);
@@ -107,9 +108,8 @@ public class LeaseService {
                 || flavor == null || !Objects.equals(type.getGpuTypeId(), flavor.getGpuTypeId())) {
             throw new BaseException(ErrorCode.TRIAL_VOUCHER_GPU_TYPE_MISMATCH);
         }
-        trialVoucherService.validateForLease(spec.userId(), param.getTrialVoucherId(),
-                type.getGpuTypeId(), param.getHours());
-        return new TrialVoucherPayment(param.getTrialVoucherId(), type.getGpuTypeId(), param.getHours());
+        int hours = trialVoucherService.validateForLease(spec.userId(), param.getTrialVoucherId(), type.getGpuTypeId());
+        return new TrialVoucherPayment(param.getTrialVoucherId(), type.getGpuTypeId(), hours);
     }
 
     public LeaseView get(String userId, String leaseId) {
@@ -146,8 +146,8 @@ public class LeaseService {
     }
 
     public CompletionStage<LeaseView.Mutation> changeRenewalPlan(String userId, String leaseId, ChangeRenewalPlanParam param) {
-        return submitMutation(userId, leaseId, replyTo -> new ChangeRenewalPlan(
-                param.getTargetPeriodSeq(), param.getExpectedPlanRevision(), param.getPlan(), replyTo));
+        return submitMutation(userId, leaseId, replyTo ->
+                new ChangeRenewalPlan(new RentalPlan(param.getUnit(), 1), replyTo));
     }
 
     public CompletionStage<LeaseView.Mutation> configureAutoRenew(String userId, String leaseId, ConfigureAutoRenewParam param) {

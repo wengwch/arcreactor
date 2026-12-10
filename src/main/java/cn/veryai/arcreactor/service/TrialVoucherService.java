@@ -92,19 +92,20 @@ public class TrialVoucherService {
         return get(userId, id);
     }
 
-    /** Checks voucher eligibility and the requested GPU-hour allowance before creating a lease. */
-    public void validateForLease(String userId, String voucherId, String gpuType, int hours) {
+    /** Checks voucher eligibility and returns its full GPU-hour allowance for the payment snapshot. */
+    public int validateForLease(String userId, String voucherId, String gpuType) {
         if (!hasText(userId) || !hasText(voucherId) || !hasText(gpuType)) {
             throw new BaseException(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
         }
         TrialVoucherEntity voucher = repo.findById(voucherId);
         ErrorCode error = validateIdentity(voucher, userId, gpuType);
         if (error != null) throw new BaseException(error);
-        if (hours <= 0 || hours > voucher.getHours()) {
+        if (voucher.getHours() <= 0) {
             throw new BaseException(ErrorCode.TRIAL_VOUCHER_HOURS_INVALID);
         }
         error = availabilityError(voucher);
         if (error != null) throw new BaseException(error);
+        return voucher.getHours();
     }
 
     @Transactional

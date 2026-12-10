@@ -172,15 +172,6 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     if (state.phase() == Phase.NEW || state.terminating()) {
       return reply(state, command.replyTo(), "LEASE_NOT_RENEWABLE");
     }
-    if (state.hasPendingRenewal()) {
-      return reply(state, command.replyTo(), "RENEWAL_PENDING");
-    }
-    if (command.targetPeriodSeq() != state.periodSeq() + 1) {
-      return reply(state, command.replyTo(), "PERIOD_ALREADY_STARTED");
-    }
-    if (command.expectedPlanRevision() != state.planRevision()) {
-      return reply(state, command.replyTo(), "PLAN_VERSION_CONFLICT");
-    }
     if (command.plan().equals(state.renewalPlan())) {
       return reply(state, command.replyTo(), null);
     }
@@ -279,6 +270,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
   }
 
   private PurchaseRequested purchaseRequested(RentalPlan plan, long periodSeq, long planRevision, Instant startsAt) {
+    // Snapshot the plan and revision once; later renewalPlan changes leave this purchase unchanged.
     String orderId = UUID.randomUUID().toString().replace("-", "");
     return new PurchaseRequested(new LeasePurchase(orderId, periodSeq, plan,
         BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), planRevision, startsAt));

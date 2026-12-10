@@ -3,7 +3,7 @@
 # 每个内部租约请求都通过查询参数 userId 指定租约所有者。
 # 使用当前 sql/rentals.sql 建表；按 http/instances.http 准备实例资源配置。
 # 钱包冻结和结算调用 FundWalletService；首期可选体验券，示例见 trial-vouchers.http。
-# 券仅支付首期，后续按正常 plan 钱包续租或恢复；首期券订单本地锁券核销，不调用钱包。
+# 券仅支付首期，后续按正常方案钱包续租或恢复；首期券订单本地锁券核销，不调用钱包。
 # 实例创建和删除复用现有工作流，操作真实 OpenStack 资源。
 # 续租先结算旧单再冻结新单，期间实例保持运行；明确余额不足则终止租约并删除实例，其他错误继续重试。
 # 未进入终止流程时，实例 FAILED 会停止计费、结算已用金额并保留实例，修复后显式调用 resume 才恢复购买。
@@ -20,12 +20,11 @@
 @requestId = rental-example-006
 @leaseId = 56155bf7-bb1e-3584-a066-420db408b5fa
 @orderId = replace-with-current-renewal-or-settlement-orderId
-@targetPeriodSeq = 7
-@expectedPlanRevision = 1
 
 ### 创建租约；MONTH 固定 30 天，价格从 hypervisor_type 表查询
-# plan 始终必填，表示正常方案；可选 trialVoucherId + hours 仅改变首期支付方式和时长。
-# 创建订单时取对应周期折扣价，未设置则取原价；单价 × quantity 后四舍五入保留两位小数，订单创建后金额固定。
+# 顶层 unit 必填（HOUR/DAY/WEEK/MONTH），普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
+# 可选 trialVoucherId 仅改变首期支付方式和时长；服务端校验后使用券面完整 GPU 小时额度，创建租约不提供 hours。
+# 创建订单时取对应周期折扣价，未设置则取原价；普通方案购买一个周期，价格四舍五入保留两位小数，订单创建后金额固定。
 # 租约和订单的所有金额单位均为元。
 # HTTP 202 表示受理，result 包含 lease、username、password、jupyterToken。
 # 将 result.lease.leaseId 填入 leaseId，订单冻结和实例创建在后台继续。
@@ -45,7 +44,7 @@ Accept: application/json
     "hypervisorType": "{{hypervisorType}}",
     "regionId": "{{regionId}}"
   },
-  "plan": {"unit": "HOUR", "quantity": 1},
+  "unit": "HOUR",
   "autoRenew": true
 }
 
@@ -53,8 +52,10 @@ Accept: application/json
 # 租约投影尚未写入时返回业务 code=404。租约已可查而实例投影尚未写入时，返回租约且 instance 为 null。
 # 内部服务通过 GET {{baseUrl}}/iapi/v1/leases/{{leaseId}}?userId={{userId}} 查询同一条记录。
 # phase=ACTIVE 表示当前租期已开始。lastPeriodEndsAt 保留最近租期的结束时间，作为续租起点。
-# phase=RENEWING 表示续租已受理。renewalPlan 是后续正常续租方案。
-# 顶层 trialVoucher 保留初始选券，trialOrderId 永久标识券订单；后续钱包订单的 trialVoucher=null。
+# phase=RENEWING 表示续租已受理。renewalUnit 返回后续正常续租周期（HOUR/DAY/WEEK/MONTH），例如 "renewalUnit":"DAY"。
+# 公开和内部租约响应、创建及变更结果中的 lease 均使用 renewalUnit，不返回嵌套 renewalPlan 对象。
+# 公开/内部列表、详情及创建/变更结果的 lease 仅返回字符串 trialVoucherId，未选券为 null，不返回 trialVoucher 对象。
+# trialVoucherId 保留初始选券 ID，trialOrderId 永久标识券订单；后续钱包订单响应的 trialVoucherId=null。
 # phase=WAITING_LOCK 表示等待订单冻结。phase=PROVISIONING 表示新单已冻结，等待实例可用。
 # phase=SUSPENDED 表示停止计费但保留实例，settled 仍为 false。
 # 使用中的租约由外部扫描定期检查实例状态，FAILED 不必等到租期结束才处理。
@@ -75,9 +76,13 @@ GET {{baseUrl}}/api/v1/leases?startTime=2026-11-01T00:00:00Z&endTime=2026-12-01T
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 修改下期方案；先将 targetPeriodSeq 设为 periodSeq + 1，expectedPlanRevision 设为当前 planRevision
-# 首期选券的租约也可修改正常方案，不改变已开始的首期小时数或券绑定。
-# 当前租期不变；RENEWING 或 pendingRenewal 非空时返回 HTTP 409，result.error=RENEWAL_PENDING，相同 plan 也拒绝。
+### 修改后续续租方案，仅提交顶层 unit
+# unit 可选 HOUR/DAY/WEEK/MONTH；普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
+# 首期选券的租约也可修改正常方案，不改变首期券购买的小时数或券绑定。
+# 续租和购买过程中均可修改；currentPeriod 和已有 pendingRenewal 快照不变。
+# 已受理但尚未生成 PurchaseRequested 快照的续租使用最新方案；已有快照的购买继续使用原方案。
+# 不同方案使内部 planRevision 递增，相同方案成功且版本不变；多个请求按 Actor 处理顺序覆盖。
+# TERMINATING、TERMINATED 返回 HTTP 409，result.error=LEASE_NOT_RENEWABLE；尚未创建的租约不可修改。
 # 修改方案、配置自动续租、续租、恢复和退租：HTTP 202/409 表示受理/拒绝，查看 result.accepted、result.error、result.lease。
 PUT {{baseUrl}}/api/v1/leases/{{leaseId}}/renewal-plan
 X-TEST-USERID: {{userId}}
@@ -85,9 +90,7 @@ Content-Type: application/json
 Accept: application/json
 
 {
-  "targetPeriodSeq": {{targetPeriodSeq}},
-  "expectedPlanRevision": {{expectedPlanRevision}},
-  "plan": {"unit": "DAY", "quantity": 1}
+  "unit": "DAY"
 }
 
 ### 关闭自动续租；租期到期后自动结算并删除实例
@@ -129,6 +132,7 @@ Accept: application/json
 
 ### 查询租约订单列表
 # result 为订单数组，每项与订单详情结构一致，按订单更新时间降序排列。
+# 每项仅以字符串 trialVoucherId 返回该订单绑定的体验券 ID，钱包订单为 null，不返回 trialVoucher 对象。
 # 租约不存在或不属于当前用户时返回业务 code=404；租约存在但尚无订单投影时返回空列表。
 GET {{baseUrl}}/api/v1/leases/{{leaseId}}/orders
 X-TEST-USERID: {{userId}}
@@ -138,7 +142,7 @@ Accept: application/json
 # 查询首期券订单时，将租约的 trialOrderId 填入 orderId。
 # 查询读取 order_view。订单创建事件完成投影前，详情返回业务 code=404。
 # LOCKING / DEDUCTING 表示冻结或扣款未确认；SETTLED 表示结算完成，INSUFFICIENT_FUNDS 表示余额不足。
-# 订单 trialVoucher 非空表示首期券支付，后续钱包订单为 null；租约顶层 trialVoucher 仍保留初始信息。
+# 订单响应的 trialVoucherId 非空表示首期券支付，后续钱包订单为 null；租约响应的 trialVoucherId 仍保留初始选券 ID。
 # REJECTED 为券业务拒绝，error 保存具体原因。
 GET {{baseUrl}}/api/v1/orders/{{orderId}}
 X-TEST-USERID: {{userId}}

@@ -15,10 +15,8 @@
 @hypervisorType = replace-with-matching-hypervisor-type-id
 @leaseId = replace-with-result-lease-leaseId
 @orderId = replace-with-trialOrderId-or-current-orderId
-@targetPeriodSeq = 2
-@expectedPlanRevision = 1
 
-### 内部服务为指定用户发放体验券。expiresAt 必须在未来，hours 为整券可申请的最大 GPU 小时数
+### 内部服务为指定用户发放体验券。expiresAt 必须在未来，hours 为券面的完整 GPU 小时额度
 # gpuType 可填写一个或多个已配置的 GPU 类型 ID。省略此字段、传 null 或 [] 均适用于所有 GPU 类型。
 POST {{baseUrl}}/iapi/v1/trial-vouchers
 Content-Type: application/json
@@ -51,10 +49,12 @@ Accept: application/json
 GET {{baseUrl}}/iapi/v1/trial-vouchers/{{voucherId}}?userId={{userId}}
 Accept: application/json
 
-### 首期申请 3 个 GPU 小时，随后按正常 DAY × 1 钱包自动续租
-# 创建租约时校验申请的 GPU 小时数。首次锁券记录申请值，重试和核销按订单及 GPU 类型匹配。
+### 首期使用体验券完整的 4 个 GPU 小时额度，随后按正常 DAY × 1 钱包自动续租
+# 选券只传 trialVoucherId，不提供 hours；服务端校验后读取券面额度，支付快照和首次锁券的 lockedHours 保存该额度。
+# 重试和核销沿用原支付快照，按订单及 GPU 类型匹配。
 # 同一 requestId 重试返回原租约；不同订单不能使用已锁定或已核销的券。
-# plan 必填，表示正常方案。若规格为 2 张 GPU，申请 3 个 GPU 小时可在首期运行 2 小时，核销时消耗整张券。
+# 顶层 unit 必填（HOUR/DAY/WEEK/MONTH），普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
+# 若规格为 2 张 GPU，券面 4 个 GPU 小时可在首期运行 2 小时，核销时消耗整张券。
 # 首期券订单金额为 0.00，不取价或调用钱包；后续订单按正常方案取价、冻结和扣款。
 # autoRenew=true 时首期结束后自动钱包续租；改为 false 则首期到期后自动删除实例。
 POST {{baseUrl}}/api/v1/leases
@@ -71,36 +71,38 @@ Accept: application/json
     "hypervisorType": "{{hypervisorType}}",
     "regionId": "{{regionId}}"
   },
-  "plan": {"unit": "DAY", "quantity": 1},
+  "unit": "DAY",
   "trialVoucherId": "{{voucherId}}",
-  "hours": 3,
   "autoRenew": true
 }
 
-### 查询租约；trialVoucher 保留初始选券，trialOrderId 永久绑定首期券订单
-# 若规格为 2 张 GPU，首期可运行 2 小时。租约返回的 renewalPlan 为 DAY × 1。
-# 后续钱包订单 trialVoucher=null，不能仅凭租约顶层仍有 trialVoucher 判断支付方式。
+### 查询租约；trialVoucherId 返回初始选券 ID，trialOrderId 永久绑定首期券订单
+# 若规格为 2 张 GPU，首期可运行 2 小时。租约响应返回 "renewalUnit":"DAY"，不返回嵌套 renewalPlan 对象。
+# 公开/内部列表、详情及创建/变更结果的 lease 返回 "trialVoucherId":"{{voucherId}}"，未选券为 null，不返回 trialVoucher 对象。
+# 后续钱包订单响应的 trialVoucherId=null，不能仅凭租约顶层仍有 trialVoucherId 判断支付方式；内部订单支付快照保持不变。
 GET {{baseUrl}}/api/v1/leases/{{leaseId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 查询订单；REJECTED 时通过 error 查看原因
 # 将租约的 trialOrderId 填入 orderId，查询首期券订单。
+# 订单详情及租约订单列表返回 "trialVoucherId":"{{voucherId}}"，钱包订单为 null，不返回 trialVoucher 对象。
 GET {{baseUrl}}/api/v1/orders/{{orderId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 修改正常续租方案，先按租约的 periodSeq 和 planRevision 更新期号与版本变量
-# 不改变首期已开始的券租期，只影响后续钱包购买。
+### 修改正常续租方案，仅提交顶层 unit
+# unit 可选 HOUR/DAY/WEEK/MONTH；普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
+# 续租和购买过程中均可修改，不改变 currentPeriod、已有 pendingRenewal 快照或首期券绑定。
+# 修改只影响尚未生成 PurchaseRequested 快照的购买，包括已受理但尚未生成快照的续租。
+# 不同方案使内部 planRevision 递增，相同方案成功且版本不变；NEW、TERMINATING、TERMINATED 拒绝修改。
 PUT {{baseUrl}}/api/v1/leases/{{leaseId}}/renewal-plan
 X-TEST-USERID: {{userId}}
 Content-Type: application/json
 Accept: application/json
 
 {
-  "targetPeriodSeq": {{targetPeriodSeq}},
-  "expectedPlanRevision": {{expectedPlanRevision}},
-  "plan": {"unit": "DAY", "quantity": 1}
+  "unit": "DAY"
 }
 
 ### 关闭自动续租；当前或已受理购买形成的租期到期后删除实例

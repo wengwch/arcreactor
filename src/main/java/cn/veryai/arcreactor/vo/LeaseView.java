@@ -1,8 +1,7 @@
 package cn.veryai.arcreactor.vo;
 
 import cn.veryai.arcreactor.actor.lease.model.LeaseState;
-import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
-import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
+import cn.veryai.arcreactor.actor.lease.model.RentalPlan.Unit;
 import cn.veryai.arcreactor.entity.LeaseViewEntity;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
@@ -23,16 +22,13 @@ public class LeaseView {
     private long periodSeq;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant lastPeriodEndsAt;
-    private RentalPlan renewalPlan;
-    private long planRevision;
+    private Unit renewalUnit;
     private boolean autoRenew;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant terminatedAt;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
-    private Instant nextActionAt;
     private boolean settled;
     private String error;
-    private TrialVoucherPayment trialVoucher;
+    private String trialVoucherId;
     private String trialOrderId;
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant createdAt;
@@ -42,22 +38,22 @@ public class LeaseView {
     }
 
     public static LeaseView from(LeaseState state, Instant createdAt) {
+        Unit renewalUnit = state.renewalPlan() == null ? null : state.renewalPlan().unit();
+        String trialVoucherId = state.trialVoucher() == null ? null : state.trialVoucher().voucherId();
         return new LeaseView(state.leaseId(), state.userId(), state.phase(), state.periodSeq(),
-                state.lastPeriodEndsAt(), state.renewalPlan(), state.planRevision(), state.autoRenew(),
-                state.terminatedAt(), state.nextActionAt(), state.settled(), state.error(),
-                state.trialVoucher(), state.trialOrderId(), createdAt);
+                state.lastPeriodEndsAt(), renewalUnit, state.autoRenew(),
+                state.terminatedAt(), state.settled(), state.error(),
+                trialVoucherId, state.trialOrderId(), createdAt);
     }
 
     public static LeaseView from(LeaseViewEntity view) {
-        RentalPlan renewalPlan = new RentalPlan(view.getRenewalPlanUnit(), view.getRenewalPlanQuantity());
         boolean settled = (view.getPhase() == LeaseState.Phase.TERMINATING || view.getPhase() == LeaseState.Phase.TERMINATED)
                 && view.getCurrentOrderId() == null
                 && view.getPendingOrderId() == null
                 && view.getSettlementOrderId() == null;
         return new LeaseView(view.getLeaseId(), view.getUserId(), view.getPhase(), view.getPeriodSeq(),
-                view.getLastPeriodEndsAt(), renewalPlan, view.getPlanRevision(), view.isAutoRenew(), view.getTerminatedAt(),
-                view.getNextActionAt(), settled, view.getError(), view.getTrialVoucherId() == null ? null
-                        : new TrialVoucherPayment(view.getTrialVoucherId(), view.getGpuType(), view.getTrialHours()),
+                view.getLastPeriodEndsAt(), view.getRenewalPlanUnit(), view.isAutoRenew(),
+                view.getTerminatedAt(), settled, view.getError(), view.getTrialVoucherId(),
                 view.getTrialOrderId(), view.getCreatedAt());
     }
 

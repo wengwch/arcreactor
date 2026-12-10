@@ -5,7 +5,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -22,20 +21,15 @@ public class CreateLeaseParam {
     private CreateInstanceParam instance;
 
     @NotNull
-    private RentalPlan plan;
+    private RentalPlan.Unit unit;
 
     private boolean autoRenew;
 
     @Size(max = 255)
     private String trialVoucherId;
 
-    @Positive
-    private Integer hours;
-
-    @AssertTrue(message = "Provide a plan, and both trialVoucherId and hours when using a first-period voucher")
+    @AssertTrue(message = "Provide a unit; trialVoucherId must be non-blank when supplied")
     public boolean isPaymentValid() {
-        if (plan == null) return false;
-        if (trialVoucherId == null) return hours == null;
-        return !trialVoucherId.isBlank() && hours != null && hours > 0;
+        return unit != null && (trialVoucherId == null || !trialVoucherId.isBlank());
     }
 }
