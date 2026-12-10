@@ -60,7 +60,7 @@ public final class UserProjectionHandler
 
   private static void upsertNetwork(UserProjectionMapper mapper, String userId, UserNetworkState network,
       long version, Instant timestamp) {
-    // Both rows and the offset commit together, even when the terminal event arrives first.
+    // Network and router rows commit together; the projection offset is saved separately afterward.
     mapper.upsertNetwork(userId, network, version, timestamp);
     mapper.upsertRouter(userId, network, version, timestamp);
   }

@@ -11,7 +11,7 @@ import org.apache.ibatis.transaction.jdbc.JdbcTransaction;
 import org.apache.pekko.japi.function.Function;
 import org.apache.pekko.projection.jdbc.JdbcSession;
 
-/** Shares MyBatis projection writes and Pekko offset updates in one JDBC transaction. */
+/** Owns the MyBatis transaction committed before a projection acknowledges its event. */
 public final class JdbcProjectionSession implements JdbcSession, AutoCloseable {
     private final Connection connection;
     private final SqlSession sqlSession;

@@ -2,6 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.veryai.arcreactor.actor.user.projection.mybatis.UserProjectionMapper">
     <!-- Each event supplies a complete resource state. Only a newer sequence number may replace it.
+         Guard created_at too, so replaying a deleted lifecycle cannot change a recreated resource's timestamp.
          Keep the version assignment last so each condition observes the previous version. -->
     <insert id="upsertProject">
         INSERT INTO user_cluster_project (
@@ -30,7 +31,7 @@
           phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
           failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
           updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          created_at = LEAST(created_at, VALUES(created_at)),
+          created_at = IF(resource_version &lt; VALUES(resource_version), LEAST(created_at, VALUES(created_at)), created_at),
           resource_version = GREATEST(resource_version, VALUES(resource_version))
     </insert>
 
@@ -95,7 +96,7 @@
           phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
           failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
           updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          created_at = LEAST(created_at, VALUES(created_at)),
+          created_at = IF(resource_version &lt; VALUES(resource_version), LEAST(created_at, VALUES(created_at)), created_at),
           resource_version = GREATEST(resource_version, VALUES(resource_version))
     </insert>
 
@@ -144,7 +145,7 @@
           phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
           failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
           updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          created_at = LEAST(created_at, VALUES(created_at)),
+          created_at = IF(resource_version &lt; VALUES(resource_version), LEAST(created_at, VALUES(created_at)), created_at),
           resource_version = GREATEST(resource_version, VALUES(resource_version))
     </insert>
 
@@ -187,7 +188,7 @@
           phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
           failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
           updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          created_at = LEAST(created_at, VALUES(created_at)),
+          created_at = IF(resource_version &lt; VALUES(resource_version), LEAST(created_at, VALUES(created_at)), created_at),
           resource_version = GREATEST(resource_version, VALUES(resource_version))
     </insert>
 

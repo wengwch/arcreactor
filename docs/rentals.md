@@ -280,7 +280,7 @@ OrderActor 对异常、HTTP 超时、空响应或任务提交失败安排延迟�
 租约和订单投影消费具体事件，通过 MyBatis Mapper 更新 lease_view / order_view 的具体列。
 lease_view 保存当前租期、续租/结算待办、terminated_at 和 next_action_at；order_view 保存订单金额、资金阶段、消费金额和该订单对应租期的 `period_starts_at`、`period_ends_at`。
 租约投影应用事件时，同步按阶段、当前租期和待办字段派生 `next_action_at`，规则与 LeaseState 一致。
-租期起止时间由租约投影消费 `PeriodStarted` 时按订单 ID 写入，与租约当前租期和 offset 在同一事务提交。
+租期起止时间由租约投影消费 `PeriodStarted` 时按订单 ID 写入，与租约当前租期在同一 JDBC 事务提交。
 首期和暂停恢复后的起点以实例交付确认为准，普通续租接续上一期结束时间；结束时间为该期约定的到期时间。
 每笔订单保留自己的租期，后续续租、暂停或终止不清除原订单的起止时间；从未起租的订单两项均为空。
 结算请求确定后，租约投影将实际结束时间写入该笔订单的 `period_actual_ends_at`。正常到期取约定到期时间，提前退租取受理时间，已知更早故障时取故障时间。故障暂停也按当期停止使用的时间记录。仍在使用或从未起租的订单该字段为空。
@@ -293,7 +293,10 @@ PurchasePriced 更新待购买金额；查询直接使用租约 phase，不另�
 LeaseSuspended 写入 SUSPENDED，清空当前租期和购买字段，保留结算及自动续租配置；结算完成后仍为 SUSPENDED。
 LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当前租期和购买待办，SettlementRequested 写入结算金额。查询按当前租期及两个待办是否为空计算 settled。
 
-投影使用 workflow_version 检查事件顺序并去重，字段更新与 offset 在同一事务提交，不调用 Actor。
+租约和订单使用 `R2dbcProjection.atLeastOnceAsync`，直接接入 R2DBC `eventsBySlices` source，由 R2DBC 投影管理时间戳、每个 persistence ID 的序号及回溯事件。投影名称分别为 `lease-rental-r2dbc-v1` 和 `order-rental-r2dbc-v1`。
+两者与其他四类投影共用 `projection-query` 配置，继承共享 R2DBC 查询设置但关闭 `publish-events`。事件通过数据库轮询及回溯读取，避免从头重放时实时发布的新事件先于历史扫描推进消费进度；可见延迟受查询轮询间隔影响。
+`AsyncJdbcProjectionHandler` 将 MyBatis 字段更新和 `workflow_version` 在同一 JDBC 事务中先提交，异步处理器成功完成后，R2DBC 投影再独立保存 timestamp offset；两次提交不属于同一事务。进程在字段提交后、offset 保存前退出时，事件会再次投递，处理器通过 `workflow_version` 跳过已应用的事件，避免重复更新。
+处理器仍检查事件序号连续性，缺少前序事件时抛错并重试，不跳过事件。投影只更新读模型，不调用 Actor、钱包冻结或扣款接口。
 公开租约列表和详情按登录用户查询 `lease_view`，内部租约接口按指定的 `userId` 查询同一张表。
 公开详情 `getWithInstance` 在投影查询完成存在性及归属校验后，额外向 LeaseActor 发送 `GetLeaseState`，回复交给 `ignoreRef` 丢弃；HTTP 仍同步返回投影数据，不等待 Actor 状态或待办完成。该消息可以重新激活已停止的 Actor，由 RecoveryCompleted 继续待办；已存活 Actor 的 `onGetState` 仅回复状态。
 租约列表、内部详情和订单查询仍只读取投影，不增加 Actor 唤醒。
@@ -305,6 +308,15 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 详情记录尚未投影或属于其他用户时返回业务 `code = 404`。
 
 建表使用 [sql/rentals.sql](../sql/rentals.sql)，金额列统一为 `DECIMAL(19,2)`，单位为元。
+六类投影共用 [sql/persistence.sql](../sql/persistence.sql) 定义的时间戳进度表 `pekko_projection_timestamp_offset_store`，管理状态复用 `pekko_projection_management`；原 `pekko_projection_offset_store` 仅保留，不再使用其中的 JDBC offset。
+
+从旧 JDBC 投影升级时，遵循[统一投影升级步骤](running.md#r2dbc-投影与升级)，执行[投影 timestamp offset 迁移](../sql/migrations/add-projection-timestamp-offset.sql)，保留 `lease_view`、`order_view`、完整事件日志及旧 offset，并在重放追平后开放业务入口。
+没有历史 R2DBC 进度的新投影名称会从保留的事件日志开始重放；已有读模型行通过 `workflow_version` 去重，缺失的订单行由 `OrderCreated` 重建。租约投影若正等待该订单的 `PeriodStarted`，在订单行补齐后继续处理。
+
+重建缺失订单要求保留该订单的 `OrderCreated` 及后续完整事件日志；只有 Actor 快照不足以重建订单投影。重放过程不调用钱包，不重新冻结或扣款。保留已有订单行也保留了由租约事件写入的历史租期。
+新投影不会自动补齐任意丢失的历史租期：如果 `lease_view.workflow_version` 已达到或高于对应 `PeriodStarted` 的序号，旧事件会被跳过。此类缺失需要结合完整租约日志另行回填或有计划地重建租约读模型，仅重放订单或更换投影名称不足以恢复。
+排查订单缺失时，应结合该订单的事件日志、投影进度及失败日志确认原因；`lease_view` 停留在 `PROVISIONING` 或 `Order projection has not caught up` 只能说明租约投影暂时找不到匹配的订单行。
+
 已有租约表在升级投影前执行[租约创建时间迁移](../sql/migrations/add-lease-created-at.sql)。脚本按租约首条事件的写入时间回填，精度与旧事件信封一致（毫秒）。如首条日志已清理，仅投影过创建事件的行可从该行的更新时间恢复创建时间，其他缺少来源的行保留 `null`。
 滚动升级期间由旧版投影写入的行，可在升级后重放租约创建事件，补齐仍为空的创建时间。
 已有数据库部署前执行 [订单租期字段迁移](../sql/migrations/add-order-period-times.sql)，脚本同步补齐当前仍保存在租约视图中的租期。

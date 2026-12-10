@@ -1248,7 +1248,8 @@ UserActor 串行处理同一用户的创建命令，保证每个区域的两种 
 生成 CephX 访问用户名，写入 `user_region_share.access_to`。
 等待查询没有改变状态时不写事件；查询次数不作为持久化状态或投影字段。
 
-router 由用户网络流程创建。每条 `NetworkStateChanged` 在同一个 JDBC 事务内更新网络、路由两条记录，并提交投影偏移量。
+router 由用户网络流程创建。每条 `NetworkStateChanged` 在同一个 JDBC 事务内更新网络、路由两条记录及版本；
+该事务提交、处理器成功完成后，R2DBC 投影再独立保存 offset。
 `CREATING` 状态包含请求规格和项目 ID，`READY` 状态一次补齐网络、子网、路由及接口 ID，`FAILED` 状态记录失败原因。
 router 表中的 `phase` 表示整个用户网络流程，不表示 Neutron 路由运行状态。
 网络表的网关和 DNS 来自请求规格；若网关由 Neutron 自动分配，投影中的 `gateway` 保持为空。
@@ -1262,19 +1263,21 @@ router 表中的 `phase` 表示整个用户网络流程，不表示 Neutron 路�
 | `UserProjectDeleted` | 按 `(user_id, cluster_id)` 删除 `user_cluster_project` |
 
 每条 DELETE 均要求 `resource_version` 小于删除事件的日志序号，避免旧删除事件移除更新的记录。
-同一 User 的日志按序消费；网络、路由的删除与投影 offset 在同一 JDBC 事务提交，
-Share、项目同样沿用当前 exactly-once 投影事务。
+同一 User 的日志按序消费；同一事件涉及的网络、路由删除在一个 JDBC 事务内提交，Share、项目也先提交业务事务，
+成功后再由 R2DBC 投影独立保存 offset。重复删除已不存在的记录不产生额外变化。
+这些表不保留删除墓碑；新投影从头重放时，旧创建事件可能暂时重新插入已删除资源，消费到删除事件后才恢复最终状态。
 
 项目和三个区域资源表均使用事件日志序号 `resource_version` 防止旧事件或重复事件覆盖最新状态。
 Project、网络和 Share 的创建、就绪、失败事件通过 upsert 写入资源状态；即使就绪或失败事件先于创建事件
 到达，也能插入完整记录，后到的创建事件不会清空资源 ID 或回退状态。
-`created_at` 取已投影事件的最早时间，`updated_at` 取最新版本事件时间；它们不是远端资源的
-创建和更新时间。`share_id` 是用户范围内的逻辑 Share ID，`os_share_id` 才是 Manila ID，
+`created_at` 保留当前资源生命周期中已应用事件的最早时间，旧版本事件不会回填这个字段，避免删除后重建的资源被上一个生命周期改写；
+`updated_at` 取最新版本事件时间。它们不是远端资源的创建和更新时间。`share_id` 是用户范围内的逻辑 Share ID，`os_share_id` 才是 Manila ID，
 `size_gib` 的单位为 GiB。Share 状态为 `READY` 时，投影将访问凭据写入 `access_key`，其余阶段该字段为 NULL；
 该字段同样受 `resource_version` 保护，旧事件不会清空已就绪的 access key。
 
-执行 `sql/read-model.sql` 初始化读模型表。`user-resources` 投影消费 User 事件更新读模型，
+执行 `sql/read-model.sql` 初始化读模型表。`user-resources-r2dbc-v1` 投影消费 User 事件更新读模型，
 查询结果在投影追上事件日志后完整可见。
+R2DBC 进度、事务边界及升级步骤见[统一投影说明](running.md#r2dbc-投影与升级)；首次重放追平前保持业务入口暂停。
 已有数据库待所有应用节点升级后，执行[清理进度表迁移](../sql/migrations/drop-user-resource-cleanup.sql)删除旧表。
 对于含有旧生成列 `system_region_id` 的 `user_region_share` 表，先停止所有旧版用户资源投影，再执行
 `sql/migrations/drop-share-system-region-id.sql` 移除旧唯一索引和生成列。该脚本保留已有 Share 行及投影偏移量。
@@ -1286,7 +1289,7 @@ QoS 资源记录对应 `os_parent_qos_policy_id`、`os_parent_qos_ingress_rule_i
 
 ## 浮动 IP 读模型
 
-`FloatingIpProjection` 消费 `FloatingIpActor` 的事件，投影名为 `floating-ip`，
+`FloatingIpProjection` 消费 `FloatingIpActor` 的事件，投影名为 `floating-ip-r2dbc-v1`，
 与其他投影一起由 `cloud.projection.enabled` 和 `cloud.projection.slice-ranges` 控制。
 投影按事件中的内部 `floatingIpId` 匹配 `floating_ip.id`，直接更新已登记记录的 `status`、`port_mask`
 和 `resource_version`。`status` 是非空 `VARCHAR(16)`，登记时默认为 `DISABLED`；实体和 Actor 共用 `FloatingIpState.Status` 枚举，JSON 使用枚举名称。
@@ -1348,8 +1351,10 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 `resource_version` 默认是 0，随后保存最近一次启停、端口位图或销毁状态事件的日志序号，只有更新的事件才能覆盖状态和位图。
 `port_forwarding.resource_version` 保存该 claim 最近消费的事件序号，重复或旧事件不会覆盖较新状态。
 登记记录在发送 Actor 启用命令前已提交，销毁后仍保留；`updateState` 返回 0 时直接忽略旧事件和重复事件，不再二次查询版本。
-`status`、位图、端口转发记录和 offset 在同一个 JDBC 事务中提交；转发更新事件缺少对应创建记录时，
+`status`、位图、端口转发记录及版本在同一个 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset；转发更新事件缺少对应创建记录时，
 投影仍报错而不推进 offset，避免丢失转发更新。投影不调用 Actor 或 OpenStack。
+投影只更新已有 `floating_ip` 登记行，不创建名称、地址等登记元数据；升级前须核对这些基础记录。
+事务重试及升级步骤见[统一投影说明](running.md#r2dbc-投影与升级)。
 新库执行 `sql/floating-ips.sql`。仍使用布尔列的旧库执行 `sql/migrations/migrate-floating-ip-status.sql`：
 优先将 `destroyed=true` 映射为 `DESTROYED`，其次将 `enabled=true` 映射为 `ENABLED`，其余映射为 `DISABLED`，然后删除两列。
 该迁移要求旧表已有 `enabled` 和 `destroyed`；缺少时先分别执行旧迁移 `add-floating-ip-enabled.sql` 和 `add-floating-ip-destroyed.sql`。
@@ -1360,11 +1365,13 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 本次实体 key 和端口转发表主键调整按开发阶段重新初始化数据，不转换旧事件、快照、投影进度或旧表记录。
 已有端口转发表可执行 `sql/migrations/add-port-forwarding-kind.sql` 增加类型字段；脚本不回填未知的历史类型。
 缺少域名字段时执行 `sql/migrations/add-port-forwarding-domain.sql`，已有记录的域名为空；删除转发时保留该记录的原域名。
-已有 `floating-ip` 投影进度时，新增表不会自动补齐之前消费的事件；重建该读模型需要从创建事件开始重放。
+已有当前投影进度时，新增表不会自动补齐之前消费的事件；重建该读模型需要从创建事件开始重放。
+从旧 `floating-ip` 名称迁移到新名称时会重新读取保留的历史日志，已有较高 `resource_version` 的行仍跳过更早事件。
 
 ## 实例读模型
 
 `InstanceProjection` 将实例工作流状态和已确认的 QoS 速率、配套资源字段写入 `instance_view`。
+投影名为 `instance-view-r2dbc-v1`，共用查询配置、R2DBC 进度及升级步骤见[统一投影说明](running.md#r2dbc-投影与升级)。
 `InstanceQosService` 维护 `instance_qos_record`、`instance_current_qos` 中的已登记目标，不写实例视图。
 端口转发记录统一由 `FloatingIpProjection` 写入 `port_forwarding`，建表定义均位于 `sql/read-model.sql`。
 `instance_view.os_security_group_id` 保存实例专属安全组 ID；本次状态和事件结构调整不提供历史数据兼容转换。
@@ -1419,7 +1426,7 @@ Actor 恢复旧快照时会从其中的转发资源读取连接地址。若旧�
 `NovaDeletionAccepted` 保存服务器 ID 并保持 `DELETING_NOVA`，只有 `InstanceDeleted` 才将投影置为 `DELETED`。
 删除阶段切换保留已有资源 ID 和失败信息，便于查询进度及排查。
 `InstanceDeletionFailed` 复用失败字段更新，将投影置为 `DELETE_FAILED` 并写入删除失败码和详情，仅在 `failed_at` 为空时记录异常时间，保留已有资源 ID。
-实例阶段更新和实例投影偏移量在同一个 JDBC 事务内提交。
+实例阶段及 `workflow_version` 在同一个 JDBC 事务内提交；处理器成功完成后，R2DBC 投影再独立保存 offset。
 `os_project_id`、`os_image_id`、`os_flavor_id`、网络、子网、端口及共享存储 ID
 来自事件中的 OpenStack 资源，`hypervisor_type` 是应用中的宿主机类型 ID。
 `memory_gb` 和 `disk_gb` 单位为 GB。
@@ -1432,7 +1439,7 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 新增的预留阶段、事件和状态字段不提供旧事件或快照的兼容转换。
 查询实例的就绪映射时，从 `port_forwarding` 按 `instance_id` 和 `phase = 'READY'` 筛选，
 并结合实例阶段判断可用性；删除和失败记录仍保留在该表中。
-读模型与事件投影进度一致，HTTP `202` 返回时记录及最终状态可能尚未可见。
+读模型反映已提交的事件处理结果，持久化 offset 可能稍后保存；HTTP `202` 返回时记录及最终状态可能尚未可见。
 原有 `instance_port_forwarding` 表可通过 `sql/migrations/remove-instance-port-forwarding.sql` 删除；
 该脚本保留 `port_forwarding`、Actor 持久化数据和投影进度。
 
@@ -1441,6 +1448,7 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 宿主机类型通过 `regionId` 指定所属区域，数据库列为 `hypervisor_type.region_id`。已有数据库在部署前执行 [区域字段迁移脚本](../sql/migrations/add-hypervisor-type-region-id.sql)。旧记录的区域初始为 `NULL`，可通过 `PUT /iapi/v1/hypervisor-types/{id}` 配置。
 
 宿主机元数据和资源账目统一保存在 `hypervisor_host`，调度直接查询该表。
+`HypervisorProjection` 的投影名为 `hypervisor-resource-r2dbc-v1`，共用查询配置、R2DBC 进度及升级步骤见[统一投影说明](running.md#r2dbc-投影与升级)。
 宿主机查询统一通过 `HypervisorHostRepo` 和 `HypervisorHostMapper`；调度候选复用
 `HypervisorHostEntity` 映射，再转换为调度器的 `HypervisorCandidate`。
 新库使用 `sql/hypervisors.sql`；已有主机表可执行
@@ -1486,10 +1494,12 @@ Actor 的计数为空不能证明外部操作已经结束。
 实例视图通过 `expectedMaintenanceTime` 返回维护时间，格式为 `yyyy-MM-dd HH:mm:ss`。
 已有数据库在升级前需执行[实例维护时间迁移](../sql/migrations/add-instance-expected-maintenance-time.sql)添加该列。初始值为 `NULL`，在设置维护计划时按事件中的实例 ID 写入。
 `running_vms` 只统计 Actor 已确认且未释放的实例分配，与资源增减在同一条 SQL 中更新，
-并与 projection offset 在同一事务中提交。`CapacityUpdated` 将预留计数和 `running_vms` 置零，
+并与 `resource_version` 在同一 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset。`CapacityUpdated` 将预留计数和 `running_vms` 置零，
 此时 Actor 已保证没有预留和分配；人工同步、修改 GPU 数量及单独更新状态不修改这些计数。
 分配明细保留在 Actor 的 `allocations` 中，用于释放、幂等判断和重启恢复。
 主机必须先登记；若更新事件对应的主机记录不存在，投影报错并停止推进 offset，避免丢失资源账目。
+迁移时若发现主机已被物理删除而历史日志仍保留，须先核对并处理登记数据与日志的对应关系，不能直接跳过事件。
+已有较高版本的资源行会跳过更早事件，更换投影名称不能自动纠正过去漏事件造成的资源计数偏差。
 
 新库执行 `sql/hypervisors.sql` 创建包含资源字段的主机表，再执行 `sql/read-model.sql` 创建实例、用户等读模型表。
 本次按开发阶段直接调整表和 Actor 状态，不提供旧资源计数、事件或快照的兼容转换。

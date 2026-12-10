@@ -253,6 +253,11 @@
             <version>${pekko.projection.version}</version>
         </dependency>
         <dependency>
+            <groupId>org.apache.pekko</groupId>
+            <artifactId>pekko-projection-r2dbc_${scala.binary.version}</artifactId>
+            <version>${pekko.persistence.r2dbc.version}</version>
+        </dependency>
+        <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
             <scope>runtime</scope>

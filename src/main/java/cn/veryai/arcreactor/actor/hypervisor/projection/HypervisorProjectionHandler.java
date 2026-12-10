@@ -19,7 +19,7 @@ import java.time.Instant;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
 import org.apache.pekko.projection.jdbc.javadsl.JdbcHandler;
 
-/** Projects host resource counters and confirmed instance counts in the offset transaction. */
+/** Projects host resource counters and their event version in one JDBC transaction. */
 public final class HypervisorProjectionHandler
         extends JdbcHandler<EventEnvelope<HypervisorEvent>, JdbcProjectionSession> {
 
