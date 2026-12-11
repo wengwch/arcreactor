@@ -76,7 +76,7 @@ public class LeaseController {
 
     @Operation(
         summary = "查询租约列表",
-        description = "按更新时间查询当前用户的租约及关联实例，使用带 Z 或 UTC 偏移量的 ISO 8601 时间。包含开始时间，截止到结束时间之前。最多查询一年，可重复传入 phase 匹配任一租约状态，结果按创建时间倒序排列。")
+        description = "按更新时间查询当前用户的租约及关联实例，时间统一使用 ISO 8601 UTC 格式（如 2026-12-11T08:00:00.000Z），兼容带 UTC 偏移量的 ISO 8601 时间。包含开始时间，截止到结束时间之前。最多查询一年，可重复传入 phase 匹配任一租约状态，结果按创建时间倒序排列。")
     @GetMapping
     public List<LeaseView.WithInstance> listLeases(
             @CurrentSecurityContext(expression = "authentication.name") String userId,

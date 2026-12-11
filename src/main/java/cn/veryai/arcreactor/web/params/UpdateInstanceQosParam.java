@@ -1,7 +1,7 @@
 package cn.veryai.arcreactor.web.params;
 
 import cn.veryai.arcreactor.actor.instance.model.PortBandwidthLimit;
-import com.fasterxml.jackson.annotation.JsonFormat;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
@@ -16,7 +16,8 @@ public class UpdateInstanceQosParam {
   private BandwidthLimitParam parentPort;
   @Valid
   private BandwidthLimitParam subPort;
-  @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+  @Schema(description = "过期时间，使用 ISO 8601 UTC 格式。", type = "string", format = "date-time",
+      example = "2026-12-11T08:00:00.000Z")
   private Instant expiresAt;
 
   @AssertTrue(message = "expiresAt is required for a QoS update")

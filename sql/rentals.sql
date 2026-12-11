@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS lease_view (
   trial_order_id VARCHAR(255),
   phase VARCHAR(64) NOT NULL DEFAULT 'NEW',
   period_seq BIGINT NOT NULL DEFAULT 0,
+  total_amount DECIMAL(19,2) NOT NULL DEFAULT 0.00,
   current_order_id VARCHAR(255),
   current_plan_unit VARCHAR(16),
   current_plan_quantity INT,

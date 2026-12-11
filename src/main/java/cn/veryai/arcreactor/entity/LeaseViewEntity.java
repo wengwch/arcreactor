@@ -18,6 +18,7 @@ public class LeaseViewEntity {
     private String trialOrderId;
     private Phase phase;
     private long periodSeq;
+    private BigDecimal totalAmount;
     private String currentOrderId;
     private Unit currentPlanUnit;
     private Integer currentPlanQuantity;

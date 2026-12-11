@@ -2,7 +2,6 @@ package cn.veryai.arcreactor.vo;
 
 import cn.veryai.arcreactor.actor.order.model.OrderState;
 import cn.veryai.arcreactor.entity.OrderViewEntity;
-import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.Instant;
 import lombok.AllArgsConstructor;
@@ -22,11 +21,8 @@ public class OrderView {
     private BigDecimal deductAmount;
     private String error;
     private String trialVoucherId;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant periodStartsAt;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant periodEndsAt;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant periodActualEndsAt;
 
     public static OrderView from(OrderViewEntity order) {

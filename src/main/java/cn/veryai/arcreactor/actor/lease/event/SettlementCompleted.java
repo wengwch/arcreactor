@@ -1,3 +1,6 @@
 package cn.veryai.arcreactor.actor.lease.event;
 
-public record SettlementCompleted(String orderId) implements LeaseEvent {}
+import java.math.BigDecimal;
+
+/** Carries the lease total after settlement completion; failed settlements preserve the total. */
+public record SettlementCompleted(String orderId, BigDecimal totalAmount) implements LeaseEvent {}

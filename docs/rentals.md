@@ -53,7 +53,7 @@ LOCKING / DEDUCTING → REJECTED（体验券业务拒绝，error 保存原因）
 
 体验券保存在本服务的 `trial_voucher` 表，包含 `id`、`name`、`description`、`gpuType`、`hours`、`createdAt`、`expiresAt`、`status`、`userId`。
 发券时，省略 `gpuType`、传 `null` 或传 `[]` 都表示适用于所有 GPU 类型，查询时统一返回 `[]`。要限定类型，传入 GPU 类型 ID 数组，例如 `["gpu-a","gpu-b"]`。服务逐个校验类型存在，去重后以逗号分隔写入 `gpu_type`。单个 ID 不能包含逗号。
-ID 与创建时间由服务生成，发券时校验券面 GPU 小时数为正整数、过期时间在未来。`expiresAt` 使用 `yyyy-MM-dd HH:mm:ss` 格式，按 `API_TIME_ZONE` 指定的时区解析，默认值为 `Asia/Shanghai`。状态包括 AVAILABLE、LOCKED、USED、DISABLED、EXPIRED，过期的未使用券在查询时显示 EXPIRED。
+ID 与创建时间由服务生成，发券时校验券面 GPU 小时数为正整数、过期时间在未来。`expiresAt` 使用 ISO 8601 格式的 UTC 字符串，例如 `2027-12-31T15:59:59.000Z`，前端可使用 `Date.toISOString()` 生成。状态包括 AVAILABLE、LOCKED、USED、DISABLED、EXPIRED，过期的未使用券在查询时显示 EXPIRED。
 
 创建租约必须传顶层参数 `unit` 指定正常租赁周期，普通方案的 `quantity` 由服务端固定为 1。选择体验券时只需额外传入 `trialVoucherId`，不再提供 `hours`。服务端校验体验券后读取券面的完整 GPU 小时额度，首期实际运行小时数等于券面 `hours` 除以实例规格中的 GPU 数量，结果向上取整。支付快照中的 `trialVoucher.hours` 和券的 `lockedHours` 保存服务端读取的完整额度。
 后续续租或暂停后恢复使用正常方案，按钱包价格冻结和结算。未选择体验券时，首期也使用正常方案。支付所用的 GPU 类型由服务端从实例规格和宿主机类型解析并核对。
@@ -95,6 +95,9 @@ LeaseState 的阶段为 `NEW / WAITING_LOCK / PROVISIONING / ACTIVE / RENEWING /
 - `pendingRenewal.startsAt`：普通续租固定为上一期结束时间；首期和恢复时为空，冻结成功并确认实例 ACTIVE 后才确定新一期起点。
 - 钱包购买的 amount=0 表示尚未保存报价；体验券购买始终为零并直接创建订单，不请求报价。
 - `pendingSettlement`：待结算订单，保存订单 ID、已确认的原金额和固定消费金额。
+- `totalAmount`：累计已锁定的订单金额减去已确认的结算退款，单位为元，保留两位小数，初始为 `0.00`。LeaseActor 生成 `PurchaseLocked` 时，将当前总计加上 `pendingRenewal.amount`，保存为该事件的 `totalAmount`；确认订单 `SETTLED` 后，生成成功的 `SettlementCompleted` 时，将当前总计减去 `pendingSettlement.amount - pendingSettlement.deductAmount`，保存为该事件的 `totalAmount`。全额消费不减少总计，全额退款减去整笔金额；金额为零的体验券订单不影响总计。
+- `SettlementCompleted` 表示结算待办结束，成功与明确失败均生成该事件。失败事件的 `totalAmount` 沿用当前总计；应用事件时清除待办但不减少金额，仍按原流程终止租约或继续已有收尾。其他状态迁移保留总计。
+- `PurchaseLocked.totalAmount` 和 `SettlementCompleted.totalAmount` 均为该事件发生后的累计金额。LeaseState 和投影直接采用事件中的值，事件重放不重新计算金额。
 - `trialVoucher` 保存初始选券信息，`trialOrderId` 永久绑定首期券订单；暂停、结算和后续购买均不清除或改绑它。
 - `terminatedAt` 保存业务终止时间；关闭自动续租后的到期终止使用本期结束时间。终止时保留 currentPeriod 表示还需生成结算待办，生成后清空。
 
@@ -274,6 +277,7 @@ RENEWING 期间等待旧单结算确认后再检查实例；TERMINATING 期间�
 实例创建、删除被拒绝时记录日志，下一轮先查询实例状态，再决定是否重试操作。
 LeaseActor 只在内存中保存当前 `pollId`；
 退租和 Actor 恢复使旧轮次失效，旧回调不会改变状态或调度下一轮。ResumeLease 的检查也使用 pollId，不能与其他实例请求并发推进。
+购买订单的结果仅在 WAITING_LOCK 阶段受理；确认锁定后即使 PROVISIONING 仍保留购买快照，同轮重复的 LOCKED 回调也直接忽略，不重复增加 `totalAmount`。成功结算事件清除结算待办后，重复结算确认不会再次扣减总计。
 手动续租沿用进行中的实例查询或旧单结算，完成后按 RENEWING 继续推进。
 OrderActor 对异常、HTTP 超时、空响应或任务提交失败安排延迟重试。
 到期实例检查、续租和自动终止由外部扫描触发；SUSPENDED 已清空当前租期，只重试已有结算，不按原租期安排实例删除或自动恢复。
@@ -281,7 +285,8 @@ OrderActor 对异常、HTTP 超时、空响应或任务提交失败安排延迟�
 ## 投影与查询
 
 租约和订单投影消费具体事件，通过 MyBatis Mapper 更新 lease_view / order_view 的具体列。
-lease_view 保存当前租期、续租/结算待办、terminated_at 和 next_action_at；order_view 保存订单金额、资金阶段、消费金额和该订单对应租期的 `period_starts_at`、`period_ends_at`。
+lease_view 保存当前租期、续租/结算待办、total_amount、terminated_at 和 next_action_at；order_view 保存订单金额、资金阶段、消费金额和该订单对应租期的 `period_starts_at`、`period_ends_at`。
+`lease_view.total_amount` 初始为 `0.00`，消费 `PurchaseLocked` 或 `SettlementCompleted` 时直接写入事件的 `totalAmount`，与 LeaseState 采用同一份持久化金额。加减计算由 LeaseActor 在生成事件时完成，SQL 只赋值，重放不重新计算。金额赋值与 `workflow_version` 推进在同一 JDBC 事务内提交，已应用或更旧的事件按版本跳过，防止重复处理和旧事件覆盖较新的总计。
 租约投影应用事件时，同步按阶段、当前租期和待办字段派生 `next_action_at`，规则与 LeaseState 一致。
 租期起止时间由租约投影消费 `PeriodStarted` 时按订单 ID 写入，与租约当前租期在同一 JDBC 事务提交。
 首期和暂停恢复后的起点以实例交付确认为准，普通续租接续上一期结束时间；结束时间为该期约定的到期时间。
@@ -303,6 +308,7 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 公开详情 `getWithInstance` 在投影查询完成存在性及归属校验后，额外向 LeaseActor 发送 `GetLeaseState`，回复交给 `ignoreRef` 丢弃；HTTP 仍同步返回投影数据，不等待 Actor 状态或待办完成。该消息可以重新激活已停止的 Actor，由 RecoveryCompleted 继续待办；已存活 Actor 的 `onGetState` 仅回复状态。
 租约列表、内部详情和订单查询仍只读取投影，不增加 Actor 唤醒。
 租约的 `createdAt` 来自 `LeaseCreated` 事件，保存在 `lease_view.created_at`。续租、结算和退租时均保留首次创建时间。
+租约列表和详情从 `lease_view.total_amount` 返回 `totalAmount`；创建及变更命令的直接响应从 Actor 状态返回同名字段。两者均为单位元的金额，投影查询反映已完成的事件进度。
 公开列表中的每条租约和公开详情都保留租约的顶层字段，并在 `instance` 子对象中返回当前用户在 `instance_view` 中与租约 ID 相同的实例。实例投影尚未写入时，仍返回租约，`instance` 为 `null`。实例视图中的连接凭据 `sshPasswd` 和 `jupyterToken` 从租约查询结果中省略。
 关联实例的 `instance.vram` 返回总显存（GB），已包含 GPU 数量；无 GPU、旧事件缺少显存字段或旧表新增列时均默认为 `0`，快照与迁移规则见[实例查询说明](instances.md#查询用户实例)。
 公开订单详情按登录用户和订单 ID 查询 `order_view`，同一条记录提供资金状态和租期。订单详情及租约订单列表均以字符串字段 `trialVoucherId` 返回该订单绑定的体验券 ID，钱包订单为 `null`，不返回 `trialVoucher` 对象。租约和订单查询都反映已完成的投影进度。
@@ -311,6 +317,7 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 详情记录尚未投影或属于其他用户时返回业务 `code = 404`。
 
 建表使用 [sql/rentals.sql](../sql/rentals.sql)，金额列统一为 `DECIMAL(19,2)`，单位为元。
+`total_amount` 定义为 `DECIMAL(19,2) NOT NULL DEFAULT 0.00`。已有表可执行 [total_amount 加列脚本](../sql/migrations/add-lease-total-amount.sql)，脚本只执行 DDL，不回填金额。仅加列不会恢复既有租约的累计金额；重建读模型须使用完整的新格式租约事件，其中 `PurchaseLocked` 和 `SettlementCompleted` 均包含 `totalAmount`。投影直接恢复事件保存的总计。
 六类投影共用 [sql/persistence.sql](../sql/persistence.sql) 定义的时间戳进度表 `pekko_projection_timestamp_offset_store` 和管理状态表 `pekko_projection_management`。
 
 初始化与重建流程见[统一投影说明](running.md#r2dbc-投影与重建)，重放追平后再开放业务入口。
@@ -347,9 +354,9 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 创建租约时，服务端填充 `CreateLeaseParam.userId`。用户接口取 `authentication.name`，内部接口取查询参数 `userId`。租约和实例使用同一用户 ID，请求体可省略该字段。
 用户接口按当前认证用户查询租约和体验券列表。查询或变更单个租约、查询订单和体验券详情时也会核对资源归属。认证方式见 [接口认证](running.md#接口认证)。
 
-`GET /api/v1/leases` 可传 `startTime`、`endTime`，使用带 UTC 标记 `Z` 或时区偏移量的 ISO 8601 时间，例如 `2026-11-01T00:00:00Z` 或 `2026-11-01T08:00:00+08:00`。在查询字符串中，偏移量的 `+` 应编码为 `%2B`。列表按 `lease_view.updated_at` 筛选，范围为 `[startTime, endTime)`。省略 `endTime` 时取当前时间。将结束时间按 UTC 往前推一个日历年，即为最早允许的开始时间，也是 `startTime` 的默认值。开始时间早于这一下限时，返回业务码 `12201`，提示“租约查询区间不能超过一年”。开始时间大于或等于结束时间时，返回 `BAD_REQUEST`。结果按 `createdAt` 降序排列。
+`GET /api/v1/leases` 可传 `startTime`、`endTime`，统一使用带 UTC 标记 `Z` 的 ISO 8601 时间，例如 `2026-11-01T00:00:00Z` 或 `2026-11-01T00:00:00.000Z`，前端可使用 `Date.toISOString()` 生成。接口仍兼容带时区偏移量的 ISO 8601 时间，例如 `2026-11-01T08:00:00+08:00`；在查询字符串中，偏移量的 `+` 应编码为 `%2B`。列表按 `lease_view.updated_at` 筛选，范围为 `[startTime, endTime)`。省略 `endTime` 时取当前时间。将结束时间按 UTC 往前推一个日历年，即为最早允许的开始时间，也是 `startTime` 的默认值。开始时间早于这一下限时，返回业务码 `12201`，提示“租约查询区间不能超过一年”。开始时间大于或等于结束时间时，返回 `BAD_REQUEST`。结果按 `createdAt` 降序排列。
 
-租约视图的顶层时间字段，以及订单和体验券的时间字段，均按 `API_TIME_ZONE` 展示，格式为 `yyyy-MM-dd HH:mm:ss`，精确到秒。
+租约、订单和体验券响应中的时间字段统一返回 ISO 8601 格式的 UTC 字符串，例如 `2026-12-11T08:00:00Z`，小数秒可有可无。前端按展示时区转换，示例见[接口时间](running.md#接口时间)。
 
 可选参数 `phase` 按租约当前状态筛选。可重复传入，例如 `?phase=ACTIVE&phase=SUSPENDED` 返回时间区间内处于 `ACTIVE` 或 `SUSPENDED` 的租约。省略 `phase` 时返回区间内所有状态的租约。
 
@@ -363,6 +370,7 @@ RENEWING 即使两个待办都为空，退租仍返回 ORDER_PENDING；重复续
 响应数据在 `result` 中。创建成功返回 HTTP 202，result 包含 lease、username、password 和 jupyterToken，受理不代表实例已交付。
 修改方案、配置自动续租、续租、恢复和退租受理时返回 HTTP 202，拒绝时返回 HTTP 409；result 包含 accepted、error 和 lease。
 上述受理/拒绝响应的 code 均为 200，应根据 HTTP 状态和 result.accepted 判断是否受理。
+公开和内部租约列表、详情及创建/变更响应中的 `lease` 均返回 `totalAmount`，例如 `"totalAmount":12.34`。该值初始为 `0.00`，订单锁定后增加原金额，成功结算后扣除退款部分，失败不改变金额。
 租约视图通过 `phase` 和 `settled` 表示进度，`lastPeriodEndsAt` 表示最近租期的结束时间。使用体验券时，可用 `trialOrderId` 查询首期券订单。
 公开和内部接口的租约响应均以顶层 `renewalUnit` 返回续租周期，值为 HOUR、DAY、WEEK、MONTH，例如 `"renewalUnit":"DAY"`，不再返回嵌套的 `renewalPlan` 对象。该字段同样适用于创建和变更响应中的 `lease`；Actor 内部的 `LeaseState.renewalPlan`、购买快照及持久化模型保持不变。
 公开和内部租约列表、详情以及创建和变更响应中的 `lease` 均以字符串字段 `trialVoucherId` 返回体验券 ID，例如 `"trialVoucherId":"voucher-001"`，未选券时为 `null`，不再返回 `trialVoucher` 对象。订单详情和租约订单列表中的订单同样只返回 `trialVoucherId`，钱包订单为 `null`。内部 `LeaseState.trialVoucher`、`OrderState.trialVoucher` 和事件支付快照保持不变。

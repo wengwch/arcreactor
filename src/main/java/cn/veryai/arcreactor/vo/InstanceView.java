@@ -2,12 +2,12 @@ package cn.veryai.arcreactor.vo;
 
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
 import cn.veryai.arcreactor.entity.InstanceViewEntity;
-import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.Instant;
 
 import cn.veryai.arcreactor.enums.VMStatus;
 import lombok.Data;
 import lombok.ToString;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 
 @Data
@@ -34,7 +34,6 @@ public class InstanceView {
     private int vram;
     private InstancePhase phase;
     private String hypervisorId;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant expectedMaintenanceTime;
     private String hostname;
     private String reservationId;
@@ -61,14 +60,10 @@ public class InstanceView {
 
     private String failureCode;
     private String failureMessage;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant failedAt;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant deletedAt;
     private long workflowVersion;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant createdAt;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant updatedAt;
 
     public static InstanceView from(InstanceViewEntity entity) {
@@ -80,5 +75,13 @@ public class InstanceView {
 
     public VMStatus getVmStatus() {
         return phase.getVmStatus();
+    }
+
+    public String getSSHCommand() {
+        return String.format("ssh -p %d %s@%s", sshPort, sshUsername, StringUtils.defaultIfBlank(sshDomain, StringUtils.defaultIfBlank(sshIP, StringUtils.EMPTY)));
+    }
+
+    public String getJupyterURL() {
+        return String.format("http://%s:%d/lab?token=%s", StringUtils.defaultIfBlank(jupyterDomain, StringUtils.defaultIfBlank(jupyterIP, StringUtils.EMPTY)), jupyterPort, jupyterToken);
     }
 }

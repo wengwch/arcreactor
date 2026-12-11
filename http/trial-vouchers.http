@@ -14,6 +14,7 @@
 @orderId = replace-with-trialOrderId-or-current-orderId
 
 ### 内部服务为指定用户发放体验券。expiresAt 必须在未来，hours 为券面的完整 GPU 小时额度
+# expiresAt 统一传 ISO 8601 UTC 字符串（带 Z，小数秒可有可无），前端可用 Date.toISOString() 生成。
 # gpuType 可填写一个或多个已配置的 GPU 类型 ID。省略此字段、传 null 或 [] 均适用于所有 GPU 类型。
 POST {{baseUrl}}/iapi/v1/trial-vouchers
 Content-Type: application/json
@@ -25,7 +26,7 @@ Accept: application/json
   "description": "额度为 4 个 GPU 小时，单次使用，剩余时间不返还",
   "gpuType": ["{{gpuType}}"],
   "hours": 4,
-  "expiresAt": "2027-12-31 23:59:59"
+  "expiresAt": "2027-12-31T15:59:59.000Z"
 }
 
 ### 用户查询自己的体验券

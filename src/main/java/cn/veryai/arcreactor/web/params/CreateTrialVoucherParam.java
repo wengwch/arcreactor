@@ -1,6 +1,6 @@
 package cn.veryai.arcreactor.web.params;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -26,7 +26,8 @@ public class CreateTrialVoucherParam {
 
     @NotNull
     @Future
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
+    @Schema(description = "过期时间，使用 ISO 8601 UTC 格式。", type = "string", format = "date-time",
+        example = "2027-12-31T15:59:59.000Z")
     private Instant expiresAt;
 
     @NotBlank

@@ -888,7 +888,7 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 已有数据库升级时，暂停写入并等待实例和浮动 IP 投影追平，再执行[实例连接域名迁移脚本](../sql/migrations/separate-instance-connection-domains.sql)。若历史转发无法唯一确定旧域名对应的 IP，迁移会保留域名并将 IP 留空。此时可重建实例读模型并重放实例事件来恢复 IP。
 QoS 返回父子端口当前已确认的 `parentMaxMbps`、`parentMaxBurstMbits`、`subMaxMbps`、`subMaxBurstMbits`，不返回 `qosUpdate`。
 QoS 操作记录通过历史和当前记录接口读取。端口转发通过转发查询接口读取。
-实例和端口转发响应中的时间字段按 `API_TIME_ZONE` 指定的时区展示，默认使用 `Asia/Shanghai`。格式为 `yyyy-MM-dd HH:mm:ss`，精确到秒。
+实例和端口转发响应中的时间字段统一返回 ISO 8601 格式的 UTC 字符串，以 `Z` 结尾，小数秒可有可无。前端按展示时区转换，示例见[接口时间](running.md#接口时间)。
 以下仅展示列表中的部分字段：
 
 ```json
@@ -922,8 +922,8 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
       "parentMaxBurstMbits": 20,
       "subMaxMbps": 50,
       "subMaxBurstMbits": 10,
-      "createdAt": "2026-11-17 10:00:00",
-      "updatedAt": "2026-11-17 10:01:00"
+      "createdAt": "2026-11-17T02:00:00Z",
+      "updatedAt": "2026-11-17T02:01:00Z"
     }
   ]
 }
@@ -1076,7 +1076,7 @@ instance:
 存在当前记录但关联历史记录缺失，或指定端口最终基准缺失、超出 `0..2097151` 范围时，返回配置异常 `11735`；取整后的目标低于基准时返回 `11736`。
 公开更新按数值比较：请求 `0` 或 `1..19` 均取整为 `0`；默认两组范围均不允许 `0`，先返回 `11737`。将对应端口的 `min-mbps` 放宽为 `0` 后，当前基准为正数仍返回 `11736`；只有当前基准也为 `0` 且其他校验通过时才允许登记，仍表示不限速。
 每个端口的 `PortBandwidthLimit` 只保存目标 `maxMbps`：公开入口取整，内部入口保留原值；访问 `maxBurstMbits()` 时按该值除以 5 计算 20% 的突发额度并向下取整。请求不再提供 `maxBurstMbits`。
-公开入口的非空更新必须提供格式为 `yyyy-MM-dd HH:mm:ss` 的过期时间 `expiresAt`；HTTP 入口保留参数校验，service 也会检查非空，直接调用 service 时缺失该值返回 `11733`。服务按 `API_TIME_ZONE` 指定的时区将其解析为 `Instant`，并随业务记录持久化。内部请求没有 `expiresAt` 字段，也不登记到期处理。
+公开入口的非空更新必须提供 ISO 8601 格式的 UTC 过期时间 `expiresAt`，例如 `2026-11-30T16:00:00.000Z`，前端可使用 `Date.toISOString()` 生成；HTTP 入口保留参数校验，service 也会检查非空，直接调用 service 时缺失该值返回 `11733`。服务将其解析为 `Instant`，并随业务记录持久化，不依赖部署时区。内部请求没有 `expiresAt` 字段，也不登记到期处理。
 公开更新的到期上限从租约读模型按 `userId` 和 `instanceId` 查询，租约实例的 `instanceId` 与 `leaseId` 相同；优先使用 `currentEndsAt`，否则使用 `lastPeriodEndsAt` 作为最近确认的截止时间。请求晚于该截止时间时返回 `11734`；没有租约或没有已知截止时间时，不附加到期上限。
 同一条记录的父子端口共用这个截止时间；不要求至少购买 3 小时，已经到期的请求也可登记，后续由内置定时任务处理过期。
 `OpenStackClient.updateInstanceQos()` 只校验和更新非空参数对应的端口；两个参数都为空时直接返回原网络记录，不调用 OpenStack。
@@ -1138,7 +1138,7 @@ Actor 在邮箱中校验实例状态、管理互斥和 `expectedVersion`，但�
 以及 `createdAt`、`updatedAt`、`cancelledAt`、`expiredAt`。
 当前记录返回 `id`、`instanceId`、`recordId`、`phase`、`expiresAt`、`switchedAt`、`replacedRecordId`、`createdAt`、`updatedAt`；
 通过 `recordId` 匹配历史记录的 `id` 获取目标参数，公开更新接口响应中的 `operationId` 也可直接匹配该历史 `id`。查询接口不返回内部直接更新或执行失败信息，也不触发更新或过期处理。
-响应中的时间字段使用 `yyyy-MM-dd HH:mm:ss` 格式。首次登记的 `replacedRecordId`、未指定的端口参数或未发生的取消/过期时间为 `null`。
+响应中的时间字段统一使用 ISO 8601 UTC 字符串，以 `Z` 结尾，小数秒可有可无。首次登记的 `replacedRecordId`、未指定的端口参数或未发生的取消/过期时间为 `null`。
 
 `instance_view` 的 QoS 速率和配套资源字段统一由 `InstanceProjection` 根据成功资源事件写入，service 不写实例视图。
 数据库中的当前目标与实例详情中的最后确认速率可能暂时或持续不一致：数据库提交后进程中断、Actor 拒绝命令或 OpenStack 更新失败，都不会回滚已登记业务记录。
@@ -1488,9 +1488,9 @@ Actor 的计数为空不能证明外部操作已经结束。
 
 `resource_version` 保存最近一次资源或状态事件的日志序号，同一行内的容量、资源增减、
 维护状态和维护计划共用该版本保护，重复或旧事件不会重复计数或覆盖新状态。
-设置维护计划时，宿主机 Actor 将 `allocations` 中已确认且未释放的实例 ID 写入排空事件。投影按这些 ID 批量更新对应实例视图的预计维护时间，与宿主机的更新在同一事务中提交。
+设置维护计划时，请求体中的 `expectedMaintenanceTime` 使用 ISO 8601 格式的 UTC 字符串，例如 `2026-11-25T10:30:00.000Z`。宿主机 Actor 将 `allocations` 中已确认且未释放的实例 ID 写入排空事件。投影按这些 ID 批量更新对应实例视图的预计维护时间，与宿主机的更新在同一事务中提交。
 重新启用宿主机时，投影将 `hypervisor_host.hypervisor_status` 更新为 `ACTIVE`，并在同一事务中清空宿主机和本次维护计划所记录实例的预计维护时间。
-实例视图通过 `expectedMaintenanceTime` 返回维护时间，格式为 `yyyy-MM-dd HH:mm:ss`。
+实例视图通过 `expectedMaintenanceTime` 返回维护时间，使用 ISO 8601 UTC 字符串，例如 `2026-11-25T10:30:00Z`。
 已有数据库在升级前需执行[实例维护时间迁移](../sql/migrations/add-instance-expected-maintenance-time.sql)添加该列。初始值为 `NULL`，在设置维护计划时按事件中的实例 ID 写入。
 `running_vms` 只统计 Actor 已确认且未释放的实例分配，与资源增减在同一条 SQL 中更新，
 并与 `resource_version` 在同一 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset。`CapacityUpdated` 将预留计数和 `running_vms` 置零，

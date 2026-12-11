@@ -54,7 +54,8 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
             case PurchaseRequested requested -> mapper.updatePurchaseRequested(leaseId,
                     requested.purchase(), version, updatedAt);
             case PurchasePriced priced -> mapper.updatePurchasePriced(leaseId, priced.amount(), version, updatedAt);
-            case PurchaseLocked ignored -> mapper.updatePurchaseLocked(leaseId, version, updatedAt);
+            case PurchaseLocked locked ->
+                    mapper.updatePurchaseLocked(leaseId, locked.totalAmount(), version, updatedAt);
             case SettlementRequested requested -> {
                 var settlement = requested.settlement();
                 if (requested.actualEndsAt() != null) {
@@ -63,7 +64,8 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
                 }
                 yield mapper.updateSettlementRequested(leaseId, settlement, version, updatedAt);
             }
-            case SettlementCompleted ignored -> mapper.updateSettlementCompleted(leaseId, version, updatedAt);
+            case SettlementCompleted completed ->
+                    mapper.updateSettlementCompleted(leaseId, completed.totalAmount(), version, updatedAt);
             case PeriodEnded ended -> mapper.updatePeriodEnded(leaseId, ended.endsAt(), version, updatedAt);
             case PeriodStarted started -> {
                 var period = started.period();

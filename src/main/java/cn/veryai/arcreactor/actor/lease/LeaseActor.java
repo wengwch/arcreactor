@@ -408,6 +408,10 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     }
     LeasePurchase pendingRenewal = state.pendingRenewal();
     if (pendingRenewal != null && pendingRenewal.orderId().equals(order.orderId())) {
+      // Provisioning retains the purchase snapshot, but its lock has already been counted.
+      if (state.phase() != Phase.WAITING_LOCK) {
+        return Effect().none();
+      }
       if (!order.initialized()) {
         if (order.error() != null) {
           logWorkflowFailure(state, "purchase", order.error());
@@ -433,7 +437,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     if (order.phase() == OrderState.Phase.INSUFFICIENT_FUNDS || order.phase() == OrderState.Phase.REJECTED) {
       String reason = order.phase() == OrderState.Phase.REJECTED ? order.error() : "INSUFFICIENT_FUNDS";
       List<LeaseEvent> events = new ArrayList<>();
-      events.add(new SettlementCompleted(order.orderId()));
+      events.add(new SettlementCompleted(order.orderId(), state.totalAmount()));
       if (!state.terminating()) {
         events.addAll(terminationEvents(state, Instant.now(), null, reason));
       } else {
@@ -446,7 +450,9 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
       return Effect().none();
     }
     if (order.phase() == OrderState.Phase.SETTLED) {
-      return Effect().persist(new SettlementCompleted(order.orderId()));
+      BigDecimal totalAmount =
+          state.totalAmount().subtract(pendingSettlement.amount().subtract(pendingSettlement.deductAmount()));
+      return Effect().persist(new SettlementCompleted(order.orderId(), totalAmount));
     }
     return Effect().none();
   }
@@ -466,7 +472,8 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
       return Effect().none();
     }
     if (order.phase() == OrderState.Phase.LOCKED) {
-      return Effect().persist(new PurchaseLocked(order.orderId()));
+      BigDecimal totalAmount = state.totalAmount().add(pendingRenewal.amount());
+      return Effect().persist(new PurchaseLocked(order.orderId(), totalAmount));
     }
     return Effect().none();
   }
@@ -644,9 +651,9 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
         .onEvent(RenewalStarted.class, (state, event) -> state.renewalStarted())
         .onEvent(PurchaseRequested.class, (state, event) -> state.purchaseRequested(event.purchase()))
         .onEvent(PurchasePriced.class, (state, event) -> state.purchasePriced(event.amount()))
-        .onEvent(PurchaseLocked.class, (state, event) -> state.purchaseLocked())
+        .onEvent(PurchaseLocked.class, (state, event) -> state.purchaseLocked(event.totalAmount()))
         .onEvent(SettlementRequested.class, (state, event) -> state.settlementRequested(event.settlement()))
-        .onEvent(SettlementCompleted.class, (state, event) -> state.settlementCompleted())
+        .onEvent(SettlementCompleted.class, (state, event) -> state.settlementCompleted(event.totalAmount()))
         .onEvent(PeriodEnded.class, (state, event) -> state.periodEnded(event.endsAt()))
         .onEvent(PeriodStarted.class, (state, event) -> state.periodStarted(event.period()))
         .onEvent(LeaseSuspended.class, (state, event) -> state.suspended())

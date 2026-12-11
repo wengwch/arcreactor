@@ -157,7 +157,7 @@ Accept: application/json
 # 公开接口忽略 subPort；内部接口可同时传入父子端口，并跳过购买更新的带宽和租约到期上限限制。
 # 省略或传 null 的端口保持不变并跳过该端口速率检查。公开接口的两个端口参数均为空时，通过上述读模型及 Actor 校验即返回 HTTP 200 和 null 的 operationId，不检查 Actor ACTIVE/管理互斥、到期上限、配置范围或速率基准，不写库或发送更新命令。
 # 公开请求 0 或 1..19 取整为 0，默认范围先返回 11737；将对应端口 min-mbps 放宽为 0 后，当前基准为正数仍返回 11736；只有配置允许 0、基准为 0 且其他校验通过时才允许登记，仍表示不限速。
-# 公开非空更新必填 expiresAt，HTTP 入口先执行参数校验，直接调用 service 时缺失该值返回 11733；格式为 yyyy-MM-dd HH:mm:ss，按 API_TIME_ZONE 解析。允许过去时间，不要求至少 3 小时。
+# 公开非空更新必填 expiresAt，HTTP 入口先执行参数校验，直接调用 service 时缺失该值返回 11733；统一传 ISO 8601 UTC 字符串（带 Z，小数秒可有可无），前端可用 Date.toISOString() 生成。允许过去时间，不要求至少 3 小时。
 # 公开更新按 userId 和 instanceId（即 leaseId）查询租约，上限优先 currentEndsAt，否则为 lastPeriodEndsAt；超过已知截止返回 11734，无租约或未知截止不附加上限。内部请求没有 expiresAt，不登记过期任务。
 # service 先在事务中登记 READY 目标、切换当前记录并将旧记录标为 CANCELLED，提交后发送更新命令；发送或执行失败不回滚记录。
 # switchedAt 是登记切换时间，replacedRecordId 是上一条历史记录的 id；旧记录的 cancelledAt 与本次 switchedAt 相同。
@@ -174,7 +174,7 @@ Accept: application/json
 
 {
   "parentPort": {"maxMbps": 100},
-  "expiresAt": "2026-12-01 00:00:00"
+  "expiresAt": "2026-11-30T16:00:00.000Z"
 }
 
 ### 9a. 内部接口直接发送 Actor QoS 更新命令
@@ -205,7 +205,7 @@ Accept: application/json
 
 {
   "parentPort": {"maxMbps": 0},
-  "expiresAt": "2026-12-01 00:00:00"
+  "expiresAt": "2026-11-30T16:00:00.000Z"
 }
 
 ### 10a. 两个端口均为空，直接返回成功
@@ -243,7 +243,7 @@ Accept: application/json
 # result 为数组，按 createdAt 降序、instanceId 升序；无分页，默认包含所有阶段（含 DELETED）。
 # QoS 字段返回父子端口当前速率，公开 Service 登记的业务记录见第 10b/10c 项，内部直接更新只通过成功资源事件更新这些速率。
 # 初始 QoS 字段随 NetworkPrepared 投影写入，速率和突发值均使用业务 M 单位。
-# 端口转发见第 13 项。响应中的时间格式为 yyyy-MM-dd HH:mm:ss。
+# 端口转发见第 13 项。响应中的时间统一为 ISO 8601 UTC 字符串，以 Z 结尾，小数秒可有可无。
 GET {{baseUrl}}/api/v1/instances
 X-TEST-USERID: {{userId}}
 Accept: application/json

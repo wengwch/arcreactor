@@ -38,10 +38,10 @@
 
     <insert id="insertCreated">
         INSERT INTO lease_view
-          (lease_id, user_id, phase, renewal_plan_unit, renewal_plan_quantity, plan_revision,
+          (lease_id, user_id, phase, total_amount, renewal_plan_unit, renewal_plan_quantity, plan_revision,
            auto_renew, trial_voucher_id, gpu_type, trial_hours, next_action_at, workflow_version, created_at, updated_at)
         VALUES
-          (#{leaseId,jdbcType=VARCHAR}, #{userId,jdbcType=VARCHAR}, 'WAITING_LOCK',
+          (#{leaseId,jdbcType=VARCHAR}, #{userId,jdbcType=VARCHAR}, 'WAITING_LOCK', 0.00,
            #{plan.unit,jdbcType=VARCHAR}, #{plan.quantity,jdbcType=INTEGER}, 1,
            #{autoRenew,jdbcType=BOOLEAN}, #{trialVoucherId,jdbcType=VARCHAR}, #{gpuType,jdbcType=VARCHAR},
            #{trialHours,jdbcType=INTEGER}, NULL, #{version,jdbcType=BIGINT}, #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
@@ -111,7 +111,8 @@
 
     <update id="updatePurchaseLocked">
         UPDATE lease_view
-        SET next_action_at = NULL,
+        SET total_amount = #{totalAmount,jdbcType=DECIMAL},
+            next_action_at = NULL,
             phase = 'PROVISIONING',
             error = NULL,
             <include refid="advanceVersion"/>
@@ -130,7 +131,8 @@
 
     <update id="updateSettlementCompleted">
         UPDATE lease_view
-        SET next_action_at = CASE
+        SET total_amount = #{totalAmount,jdbcType=DECIMAL},
+            next_action_at = CASE
                 WHEN pending_order_id IS NOT NULL THEN NULL
                 WHEN phase = 'ACTIVE' THEN current_ends_at
                 ELSE NULL

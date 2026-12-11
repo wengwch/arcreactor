@@ -1,6 +1,5 @@
 package cn.veryai.arcreactor.entity;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.Instant;
 
 import lombok.Data;
@@ -18,6 +17,5 @@ public class ImageEntity {
   private String gpuDriverId;
   private String osImageId;
   private String regionId;
-  @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
   private Instant createdAt;
 }

@@ -1,7 +1,6 @@
 package cn.veryai.arcreactor.entity;
 
 import cn.veryai.arcreactor.enums.HypervisorStatus;
-import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
 import lombok.experimental.FieldNameConstants;
 import org.apache.commons.lang3.Strings;
@@ -48,7 +47,6 @@ public class HypervisorHostEntity {
   private HypervisorStatus hypervisorStatus = HypervisorStatus.MAINTENANCE;
 
   /** 预计维护时间，未安排时为空。 */
-  @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
   private Instant expectedMaintenanceTime;
 
   private boolean enabled;
@@ -65,7 +63,6 @@ public class HypervisorHostEntity {
   private int reservedGpu;
   private int availableGpu;
   private long resourceVersion;
-  @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
   private Instant updatedAt;
 
   public boolean hasAvailableGpu() {

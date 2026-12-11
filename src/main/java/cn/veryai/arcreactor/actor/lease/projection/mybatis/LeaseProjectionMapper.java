@@ -58,6 +58,7 @@ public interface LeaseProjectionMapper {
 
     int updatePurchaseLocked(
             @Param("leaseId") String leaseId,
+            @Param("totalAmount") BigDecimal totalAmount,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 
@@ -69,6 +70,7 @@ public interface LeaseProjectionMapper {
 
     int updateSettlementCompleted(
             @Param("leaseId") String leaseId,
+            @Param("totalAmount") BigDecimal totalAmount,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 

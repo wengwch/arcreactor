@@ -14,6 +14,7 @@
         <result property="phase" column="phase" jdbcType="VARCHAR"
                 javaType="cn.veryai.arcreactor.actor.lease.model.LeaseState$Phase"/>
         <result property="periodSeq" column="period_seq" jdbcType="BIGINT"/>
+        <result property="totalAmount" column="total_amount" jdbcType="DECIMAL"/>
         <result property="currentOrderId" column="current_order_id" jdbcType="VARCHAR"/>
         <result property="currentPlanUnit" column="current_plan_unit" jdbcType="VARCHAR"
                 javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"/>
@@ -49,7 +50,7 @@
     </resultMap>
 
     <sql id="leaseColumns">
-        lease_id, user_id, created_at, phase, period_seq,
+        lease_id, user_id, created_at, phase, period_seq, total_amount,
         current_order_id, current_plan_unit, current_plan_quantity, current_amount,
         current_starts_at, current_ends_at, last_period_ends_at,
         renewal_plan_unit, renewal_plan_quantity, plan_revision, auto_renew,

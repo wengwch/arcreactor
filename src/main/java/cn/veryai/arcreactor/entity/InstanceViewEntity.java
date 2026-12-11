@@ -1,7 +1,6 @@
 package cn.veryai.arcreactor.entity;
 
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
-import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.Instant;
 import lombok.Data;
 import lombok.ToString;
@@ -44,7 +43,6 @@ public class InstanceViewEntity {
     private Integer segmentationId;
     private InstancePhase phase;
     private String hypervisorId;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant expectedMaintenanceTime;
     private String hostname;
     private String reservationId;
@@ -82,13 +80,9 @@ public class InstanceViewEntity {
     private String osTrunkId;
     private String failureCode;
     private String failureMessage;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant failedAt;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant deletedAt;
     private long workflowVersion;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant createdAt;
-    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private Instant updatedAt;
 }

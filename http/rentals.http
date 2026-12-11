@@ -54,6 +54,10 @@ Accept: application/json
 # phase=ACTIVE 表示当前租期已开始。lastPeriodEndsAt 保留最近租期的结束时间，作为续租起点。
 # phase=RENEWING 表示续租已受理。renewalUnit 返回后续正常续租周期（HOUR/DAY/WEEK/MONTH），例如 "renewalUnit":"DAY"。
 # 公开和内部租约响应、创建及变更结果中的 lease 均使用 renewalUnit，不返回嵌套 renewalPlan 对象。
+# 公开/内部列表、详情及创建/变更结果中的 lease 均返回 totalAmount，单位元、两位小数，初始为 0.00，例如 "totalAmount":12.34；直接响应来自 Actor，列表和详情来自投影。
+# 订单 LOCKED 时加上 amount，成功 SETTLED 时减去 amount-deductAmount，失败不变。例如锁定 100.00 后为 100.00，成功结算消费 40.00 后为 40.00；体验券零金额订单不改变总计。
+# LeaseActor 生成 PurchaseLocked / SettlementCompleted 时计算并保存事件发生后的 totalAmount；明确结算失败时仍生成完成事件，沿用原总计并清除待办，按原流程终止租约或继续收尾。
+# State 和投影直接采用 event.totalAmount，SQL 仅赋值，重放不重新计算；投影将金额与 workflow_version 在同一事务更新，按版本跳过重复或更旧事件，防止总计回退。
 # 公开/内部列表、详情及创建/变更结果的 lease 仅返回字符串 trialVoucherId，未选券为 null，不返回 trialVoucher 对象。
 # trialVoucherId 保留初始选券 ID，trialOrderId 永久标识券订单；后续钱包订单响应的 trialVoucherId=null。
 # phase=WAITING_LOCK 表示等待订单冻结。phase=PROVISIONING 表示新单已冻结，等待实例可用。
@@ -71,6 +75,7 @@ X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 查询 2026 年 11 月（UTC）更新过且当前为 ACTIVE 或 SUSPENDED 的租约
+# 时间统一传 ISO 8601 UTC 字符串（带 Z，小数秒可有可无），前端可用 Date.toISOString() 生成。
 # 按更新时间筛选，包含 startTime，排除 endTime。结果按创建时间降序。
 GET {{baseUrl}}/api/v1/leases?startTime=2026-11-01T00:00:00Z&endTime=2026-12-01T00:00:00Z&phase=ACTIVE&phase=SUSPENDED
 X-TEST-USERID: {{userId}}

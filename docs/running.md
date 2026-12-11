@@ -100,11 +100,24 @@ Pekko 1.7.0 会捕获该异常并输出告警，虚拟线程执行器仍会创�
 当前 `virtual-thread-dispatcher` 配置为普通 `Dispatcher`，告警中出现 `BalancingDispatcher`
 不表示应用配置了该类型。补齐上述 VM options 后重新启动即可开放所需的反射访问。
 
-## 接口时区
+## 接口时间
 
-`API_TIME_ZONE` 指定接口使用的时区，默认值为 `Asia/Shanghai`。例如，在东京部署时，设置环境变量 `API_TIME_ZONE=Asia/Tokyo` 并重启服务。
-请求体和查询参数中的 `yyyy-MM-dd HH:mm:ss` 时间按此时区解析，响应中使用该格式的时间也按此时区展示。
-例如，东京部署收到的体验券到期时间 `2027-01-01 09:00:00` 对应 `2027-01-01T00:00:00Z`。
+请求体、查询参数和响应中的时间统一使用 ISO 8601 格式的 UTC 字符串，以 `Z` 结尾，例如 `2026-12-11T08:00:00Z` 或 `2026-12-11T08:00:00.123Z`。小数秒可有可无，客户端不应依赖固定的小数位数。前端可使用 `Date.toISOString()` 生成请求时间；服务通过 `Instant` 处理时间，响应不依赖部署时区。旧的无时区格式不再用于 API 时间，`API_TIME_ZONE` 配置已移除。
+
+前端用 `new Date(value)` 解析响应时间，展示时按业务需要转换时区。例如以下代码显示北京时间，并对 `null` 或缺失值显示占位符：
+
+```javascript
+const formatBeijingTime = (value) => value == null
+  ? "—"
+  : new Date(value).toLocaleString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      hour12: false,
+    });
+
+formatBeijingTime("2026-12-11T08:00:00Z"); // 北京时间 2026 年 12 月 11 日 16:00:00
+```
+
+不要手动给 UTC 时间加减 8 小时；格式化时指定时区即可。
 
 ## Redis 会话
 
