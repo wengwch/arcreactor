@@ -1,9 +1,6 @@
 # local 环境的 /api 请求用 X-TEST-USERID 指定当前用户，/iapi 请求可匿名调用。
 # 其他环境的 /api 请求使用用户的 Bearer token，/iapi 请求使用 Authorization: Bearer {{iapiAccessToken}}。
 # 新建库执行 sql/rentals.sql 和 sql/trial-vouchers.sql。
-# 已有租约/订单视图执行 sql/migrations/add-trial-voucher-payment.sql，再创建券表。
-# 已有单 GPU 类型券表升级时执行 sql/migrations/add-trial-voucher-gpu-types.sql。
-# 已有券表含 chk_trial_voucher_locked_hours 约束时，执行 sql/migrations/drop-trial-voucher-locked-hours-check.sql。
 # 每个请求单独执行；创建租约会操作真实实例资源。
 @baseUrl = http://localhost:9001
 @userId = test-user-003

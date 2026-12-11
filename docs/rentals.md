@@ -86,7 +86,7 @@ ID 与创建时间由服务生成，发券时校验券面 GPU 小时数为正整
 
 ## LeaseActor
 
-LeaseState 的阶段为 `NEW / WAITING_LOCK / PROVISIONING / ACTIVE / RENEWING / EXPIRED / SUSPENDED / TERMINATING / TERMINATED`。
+LeaseState 的阶段为 `NEW / WAITING_LOCK / PROVISIONING / ACTIVE / RENEWING / SUSPENDED / TERMINATING / TERMINATED`。
 `currentPeriod` 保存订单、方案、金额和起止时间；`lastPeriodEndsAt` 保存最近租期的结束时间，
 清空 currentPeriod 后仍保留，作为普通续租起点；暂停后的恢复不使用该时间。
 
@@ -260,7 +260,7 @@ RentalPriceService 通过现有 HypervisorTypeRepo / MyBatis 查询 hypervisor_t
 `RentalDueScanner.scan()` 直接叠加 Spring `@Scheduled` 和 `@SchedulerLock`，按固定延迟执行，任务生命周期由 Spring 管理。
 扫描使用 ShedLock Redis 共享锁 `RentalDueScanner.scan`，竞争失败时跳过；连接与参数见[定时扫描锁](running.md#定时扫描锁)。锁只覆盖同步扫描与消息派发，不等待 Actor 业务完成。
 租约扫描通过 `@Scheduled` 的 `${rental.scan-interval:1m}` 占位符读取间隔。正常 ACTIVE 租约按本期结束时间安排 `nextActionAt`，不使用扫描间隔生成周期内检查事件。
-`nextActionAt` 仅用于内部调度，不作为租约响应字段返回。在业务事件应用时由租约状态直接派生：无待办且有当前租期的 ACTIVE 使用 `currentPeriod.endsAt`，无待办的历史 EXPIRED 使用 `lastPeriodEndsAt`，其他状态均为 `null`。
+`nextActionAt` 仅用于内部调度，不作为租约响应字段返回。在业务事件应用时由租约状态直接派生：无待办且有当前租期的 ACTIVE 使用 `currentPeriod.endsAt`，其他状态均为 `null`。
 购买、续租、结算和终止等未完成流程因此自动清空原到期时间，新租期开始后自动使用新的结束时间；这些变化随业务事件更新，无需独立调度事件。
 扫描 SQL 只按 `next_action_at` 的时间范围读取租约 ID；未完成流程的 `nextActionAt` 为 `null`，自然排除。RENEWING 即使两个订单待办均为空，仍属于未完成流程，不参与扫描。
 获取锁后在方法内检查应用就绪状态和投影开关，未就绪或投影禁用时提前返回，仍遵守 `lockAtLeastFor`。
@@ -292,7 +292,6 @@ RenewalStarted 写入 RENEWING，PeriodEnded 保留已受理的续租阶段；Pu
 PurchasePriced 更新待购买金额；查询直接使用租约 phase，不另存购买子阶段。订单投影从 OrderCreated 开始建立。
 投影单独保存待购买期的订单 ID、金额、起点、方案和方案版本，首期券的小时方案可以与后续续租方案不同。
 结算完成只清空结算待办，保留 RENEWING；即使两个订单待办均为空，RENEWING 仍由内部轮询继续购买下一期，不参与到期扫描。
-兼容历史 EXPIRED 租约时，旧结算完成且无待办后，将 `nextActionAt` 恢复为 `lastPeriodEndsAt`，由到期扫描决定续租或终止。
 LeaseSuspended 写入 SUSPENDED，清空当前租期和购买字段，保留结算及自动续租配置；结算完成后仍为 SUSPENDED。
 LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当前租期和购买待办，SettlementRequested 写入结算金额。查询按当前租期及两个待办是否为空计算 settled。
 
@@ -305,30 +304,27 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 租约列表、内部详情和订单查询仍只读取投影，不增加 Actor 唤醒。
 租约的 `createdAt` 来自 `LeaseCreated` 事件，保存在 `lease_view.created_at`。续租、结算和退租时均保留首次创建时间。
 公开列表中的每条租约和公开详情都保留租约的顶层字段，并在 `instance` 子对象中返回当前用户在 `instance_view` 中与租约 ID 相同的实例。实例投影尚未写入时，仍返回租约，`instance` 为 `null`。实例视图中的连接凭据 `sshPasswd` 和 `jupyterToken` 从租约查询结果中省略。
+关联实例的 `instance.vram` 返回总显存（GB），已包含 GPU 数量；无 GPU、旧事件缺少显存字段或旧表新增列时均默认为 `0`，快照与迁移规则见[实例查询说明](instances.md#查询用户实例)。
 公开订单详情按登录用户和订单 ID 查询 `order_view`，同一条记录提供资金状态和租期。订单详情及租约订单列表均以字符串字段 `trialVoucherId` 返回该订单绑定的体验券 ID，钱包订单为 `null`，不返回 `trialVoucher` 对象。租约和订单查询都反映已完成的投影进度。
 `GET /api/v1/orders/{orderId}` 返回 `periodStartsAt`（起租时间）、`periodEndsAt`（约定到期时间）和 `periodActualEndsAt`（实际结束时间）。各字段在对应租约事件完成投影后可见。
 `GET /api/v1/leases/{leaseId}/orders` 返回当前用户指定租约的全部订单，每项与订单详情结构一致，按 `order_view.updated_at` 降序、`order_id` 升序排列。租约不存在、尚未投影或属于其他用户时返回业务 `code = 404`；租约存在但尚无订单投影时返回空列表。
 详情记录尚未投影或属于其他用户时返回业务 `code = 404`。
 
 建表使用 [sql/rentals.sql](../sql/rentals.sql)，金额列统一为 `DECIMAL(19,2)`，单位为元。
-六类投影共用 [sql/persistence.sql](../sql/persistence.sql) 定义的时间戳进度表 `pekko_projection_timestamp_offset_store`，管理状态复用 `pekko_projection_management`；原 `pekko_projection_offset_store` 仅保留，不再使用其中的 JDBC offset。
+六类投影共用 [sql/persistence.sql](../sql/persistence.sql) 定义的时间戳进度表 `pekko_projection_timestamp_offset_store` 和管理状态表 `pekko_projection_management`。
 
-从旧 JDBC 投影升级时，遵循[统一投影升级步骤](running.md#r2dbc-投影与升级)，执行[投影 timestamp offset 迁移](../sql/migrations/add-projection-timestamp-offset.sql)，保留 `lease_view`、`order_view`、完整事件日志及旧 offset，并在重放追平后开放业务入口。
+初始化与重建流程见[统一投影说明](running.md#r2dbc-投影与重建)，重放追平后再开放业务入口。
 没有历史 R2DBC 进度的新投影名称会从保留的事件日志开始重放；已有读模型行通过 `workflow_version` 去重，缺失的订单行由 `OrderCreated` 重建。租约投影若正等待该订单的 `PeriodStarted`，在订单行补齐后继续处理。
 
 重建缺失订单要求保留该订单的 `OrderCreated` 及后续完整事件日志；只有 Actor 快照不足以重建订单投影。重放过程不调用钱包，不重新冻结或扣款。保留已有订单行也保留了由租约事件写入的历史租期。
 新投影不会自动补齐任意丢失的历史租期：如果 `lease_view.workflow_version` 已达到或高于对应 `PeriodStarted` 的序号，旧事件会被跳过。此类缺失需要结合完整租约日志另行回填或有计划地重建租约读模型，仅重放订单或更换投影名称不足以恢复。
 排查订单缺失时，应结合该订单的事件日志、投影进度及失败日志确认原因；`lease_view` 停留在 `PROVISIONING` 或 `Order projection has not caught up` 只能说明租约投影暂时找不到匹配的订单行。
 
-已有租约表在升级投影前执行[租约创建时间迁移](../sql/migrations/add-lease-created-at.sql)。脚本按租约首条事件的写入时间回填，精度与旧事件信封一致（毫秒）。如首条日志已清理，仅投影过创建事件的行可从该行的更新时间恢复创建时间，其他缺少来源的行保留 `null`。
-滚动升级期间由旧版投影写入的行，可在升级后重放租约创建事件，补齐仍为空的创建时间。
-已有数据库部署前执行 [订单租期字段迁移](../sql/migrations/add-order-period-times.sql)，脚本同步补齐当前仍保存在租约视图中的租期。
-历史订单需保留 `order_view`，重建并重放租约投影以补齐起止时间；租期只存在于租约事件中，仅重放订单投影无法补齐历史租期。
-升级时接着执行[订单实际结束时间迁移](../sql/migrations/add-order-period-actual-end.sql)。旧结算事件缺少实际截止时间，该字段保留为空。
-体验券还需执行 [sql/trial-vouchers.sql](../sql/trial-vouchers.sql)。已有租约和订单视图先执行一次 [体验券支付字段迁移](../sql/migrations/add-trial-voucher-payment.sql)，新建库无需该 ALTER 脚本。
-已有单 GPU 类型券表应先确认历史 GPU 类型 ID 均不含逗号，再暂停体验券写入并执行[迁移脚本](../sql/migrations/add-trial-voucher-gpu-types.sql)。旧券保留原类型，已绑定订单的券同时保留其锁定类型。
+租约创建时间直接取自 `LeaseCreated.createdAt`；Actor 响应直接使用状态中的 `createdAt`。投影不再通过事件信封时间或重复创建事件补齐历史数据，服务层也不再查询读模型补齐旧状态。新建或重建读模型时使用 [sql/read-model.sql](../sql/read-model.sql) 中的完整表结构。
+订单租期由租约事件投影写入，重建时需要重放相应租约事件；仅重放订单投影无法恢复租期。
+体验券表使用 [sql/trial-vouchers.sql](../sql/trial-vouchers.sql) 初始化，直接采用 GPU 类型集合及锁定类型的当前结构。
 已有券表含 `chk_trial_voucher_locked_hours` 约束时，升级需执行[移除锁券小时数校验的迁移](../sql/migrations/drop-trial-voucher-locked-hours-check.sql)。
-租约和订单事件及投影均保存 `trialVoucher` 的绑定字段，租约额外保存永久的 `trialOrderId`。租约响应的 `trialVoucherId` 表示初始选券 ID，当前支付方式须根据订单绑定判断；后续钱包订单响应的 `trialVoucherId=null`。租约列表与详情均返回 `trialVoucherId` 和续租周期 `renewalUnit`，未选券时 `trialVoucherId` 为 `null`。钱包历史事件未携带券字段时按 null 处理。
+租约和订单事件及投影均保存 `trialVoucher` 的绑定字段，租约额外保存永久的 `trialOrderId`。租约响应的 `trialVoucherId` 表示初始选券 ID，当前支付方式须根据订单绑定判断；后续钱包订单响应的 `trialVoucherId=null`。租约列表与详情均返回 `trialVoucherId` 和续租周期 `renewalUnit`，未选券时 `trialVoucherId` 为 `null`。钱包订单的事件中 `trialVoucher` 为 `null`。
 当前为开发阶段，不提供旧分单位数据及历史事件的兼容转换。
 
 ## HTTP 接口
@@ -351,7 +347,7 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 创建租约时，服务端填充 `CreateLeaseParam.userId`。用户接口取 `authentication.name`，内部接口取查询参数 `userId`。租约和实例使用同一用户 ID，请求体可省略该字段。
 用户接口按当前认证用户查询租约和体验券列表。查询或变更单个租约、查询订单和体验券详情时也会核对资源归属。认证方式见 [接口认证](running.md#接口认证)。
 
-`GET /api/v1/leases` 可传 `startTime`、`endTime`，使用带 UTC 标记 `Z` 或时区偏移量的 ISO 8601 时间，例如 `2026-11-01T00:00:00Z` 或 `2026-11-01T08:00:00+08:00`。在查询字符串中，偏移量的 `+` 应编码为 `%2B`。列表按 `lease_view.updated_at` 筛选，范围为 `[startTime, endTime)`。省略 `endTime` 时取当前时间。将结束时间按 UTC 往前推一个日历年，即为最早允许的开始时间，也是 `startTime` 的默认值。开始时间早于这一下限时，返回业务码 `12201`，提示“租约查询区间不能超过一年”。开始时间大于或等于结束时间时，返回 `BAD_REQUEST`。结果按 `createdAt` 降序排列，缺少创建时间的历史租约排在最后。
+`GET /api/v1/leases` 可传 `startTime`、`endTime`，使用带 UTC 标记 `Z` 或时区偏移量的 ISO 8601 时间，例如 `2026-11-01T00:00:00Z` 或 `2026-11-01T08:00:00+08:00`。在查询字符串中，偏移量的 `+` 应编码为 `%2B`。列表按 `lease_view.updated_at` 筛选，范围为 `[startTime, endTime)`。省略 `endTime` 时取当前时间。将结束时间按 UTC 往前推一个日历年，即为最早允许的开始时间，也是 `startTime` 的默认值。开始时间早于这一下限时，返回业务码 `12201`，提示“租约查询区间不能超过一年”。开始时间大于或等于结束时间时，返回 `BAD_REQUEST`。结果按 `createdAt` 降序排列。
 
 租约视图的顶层时间字段，以及订单和体验券的时间字段，均按 `API_TIME_ZONE` 展示，格式为 `yyyy-MM-dd HH:mm:ss`，精确到秒。
 

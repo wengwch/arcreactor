@@ -331,7 +331,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     if (shouldTerminateAtExpiry(state, now)) {
       return startExpiryTermination(state);
     }
-    if (state.autoRenew() && (state.periodDue(now) || state.phase() == Phase.EXPIRED)) {
+    if (state.autoRenew() && state.periodDue(now)) {
       return Effect().persist(new RenewalStarted()).thenRun(this::pollLeaseProgress);
     }
     return Effect().none();
@@ -346,17 +346,12 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
 
   private boolean shouldTerminateAtExpiry(LeaseState state, Instant now) {
     return !state.autoRenew() && !state.hasPendingRenewal()
-        && (state.periodDue(now) || state.phase() == Phase.EXPIRED);
-  }
-
-  private Instant expiryTime(LeaseState state) {
-    return Objects.requireNonNull(state.currentPeriod() == null
-        ? state.lastPeriodEndsAt() : state.currentPeriod().endsAt());
+        && state.periodDue(now);
   }
 
   private Effect<LeaseEvent, LeaseState> startExpiryTermination(LeaseState state) {
     // Retain any existing settlement; TERMINATING advances resource cleanup even if it fails.
-    return Effect().persist(new LeaseTerminationStarted(expiryTime(state)))
+    return Effect().persist(new LeaseTerminationStarted(state.currentPeriod().endsAt()))
         .thenRun(this::pollLeaseProgress);
   }
 
@@ -582,7 +577,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     Instant now = Instant.now();
     // A check started before expiry can finish after it; accepted renewals still take precedence.
     if (shouldTerminateAtExpiry(state, now)) {
-      return Effect().persist(terminationEvents(state, expiryTime(state), instance.failedAt(), null))
+      return Effect().persist(terminationEvents(state, state.currentPeriod().endsAt(), instance.failedAt(), null))
           .thenRun(this::scheduleNextPoll);
     }
     if (instance.phase() == InstancePhase.FAILED) {

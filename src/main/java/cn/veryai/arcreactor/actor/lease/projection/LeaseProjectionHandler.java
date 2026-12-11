@@ -34,9 +34,6 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
         long previousVersion = projectedVersion == null ? 0 : projectedVersion;
         Instant updatedAt = Instant.ofEpochMilli(envelope.timestamp());
         if (version <= previousVersion) {
-            if (envelope.event() instanceof LeaseCreated created) {
-                mapper.backfillCreatedAt(leaseId, creationTime(created, updatedAt));
-            }
             return;
         }
         if (version != previousVersion + 1) {
@@ -48,7 +45,7 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
                     created.autoRenew(), created.trialVoucher() == null ? null : created.trialVoucher().voucherId(),
                     created.trialVoucher() == null ? null : created.trialVoucher().gpuType(),
                     created.trialVoucher() == null ? null : created.trialVoucher().hours(), version,
-                    creationTime(created, updatedAt), updatedAt);
+                    created.createdAt(), updatedAt);
             case RenewalPlanChanged changed -> mapper.updateRenewalPlan(leaseId, changed.plan(),
                     changed.planRevision(), version, updatedAt);
             case AutoRenewConfigured configured ->
@@ -85,10 +82,6 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
         if (written != 1) {
             throw new IllegalStateException("Lease projection changed while applying " + leaseId + " event " + version);
         }
-    }
-
-    private static Instant creationTime(LeaseCreated created, Instant journalTime) {
-        return created.createdAt() == null ? journalTime : created.createdAt();
     }
 
     private static void lockPeriodOrder(LeaseProjectionMapper mapper, String leaseId, String orderId) {

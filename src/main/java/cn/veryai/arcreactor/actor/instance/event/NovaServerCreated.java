@@ -2,10 +2,11 @@ package cn.veryai.arcreactor.actor.instance.event;
 
 import cn.veryai.arcreactor.openstack.OpenStackClient;
 import java.time.Instant;
+import java.util.Objects;
 
 public record NovaServerCreated(String instanceId, String osServerId,
         OpenStackClient.NovaServer.Status status, Instant createdAt) implements InstanceWorkflowEvent {
     public NovaServerCreated {
-        if (status == null) status = OpenStackClient.NovaServer.Status.BUILD;
+        Objects.requireNonNull(status, "status");
     }
 }

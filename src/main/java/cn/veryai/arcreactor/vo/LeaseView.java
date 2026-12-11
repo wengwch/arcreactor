@@ -34,16 +34,12 @@ public class LeaseView {
     private Instant createdAt;
 
     public static LeaseView from(LeaseState state) {
-        return from(state, state.createdAt());
-    }
-
-    public static LeaseView from(LeaseState state, Instant createdAt) {
         Unit renewalUnit = state.renewalPlan() == null ? null : state.renewalPlan().unit();
         String trialVoucherId = state.trialVoucher() == null ? null : state.trialVoucher().voucherId();
         return new LeaseView(state.leaseId(), state.userId(), state.phase(), state.periodSeq(),
                 state.lastPeriodEndsAt(), renewalUnit, state.autoRenew(),
                 state.terminatedAt(), state.settled(), state.error(),
-                trialVoucherId, state.trialOrderId(), createdAt);
+                trialVoucherId, state.trialOrderId(), state.createdAt());
     }
 
     public static LeaseView from(LeaseViewEntity view) {

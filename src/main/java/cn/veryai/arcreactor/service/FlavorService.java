@@ -109,22 +109,25 @@ public class FlavorService {
     flavorEntity.setRegionId(param.getRegionId());
     flavorEntity.setEnabled(param.isEnabled());
 
-    if (StringUtils.isNotBlank(param.getGpuTypeId()) && environmentProfileService.isProdProfile()) {
+    if (StringUtils.isNotBlank(param.getGpuTypeId())) {
       flavorEntity.setGpuTypeId(param.getGpuTypeId());
       flavorEntity.setGpus(param.getGpus());
       GpuTypeEntity gpuType = gpuTypeRepo.findById(param.getGpuTypeId());
       flavorEntity.setVram(gpuType.getVram() * flavorEntity.getGpus());
-      Map<String, String> metadata = new HashMap<>();
-      metadata.put(
-          "pci_passthrough:alias", gpuType.getPciPassthroughAlias() + ":" + flavorEntity.getGpus());
-      metadata.put("hw:cpu_mode", "host-passthrough");
-      metadata.put("hw:cpu_policy", "dedicated");
-      metadata.put("hw:mem_page_size", "1GB");
-      metadata.put("hw:cpu_thread_policy", "prefer");
-      metadata.put("hw:numa_nodes", String.valueOf(flavorEntity.getNumaNodeCnt()));
-      metadata.put("hw:cpu_sockets", String.valueOf(flavorEntity.getSocketCnt()));
-      openStackClient.updateFlavorMetaData(
-          flavorEntity.getRegionId(), flavorEntity.getOsFlavorId(), metadata);
+      if (environmentProfileService.isProdProfile()) {
+        Map<String, String> metadata = new HashMap<>();
+        metadata.put(
+                "pci_passthrough:alias", gpuType.getPciPassthroughAlias() + ":" + flavorEntity.getGpus());
+        metadata.put("hw:cpu_mode", "host-passthrough");
+        metadata.put("hw:cpu_policy", "dedicated");
+        metadata.put("hw:mem_page_size", "1GB");
+        metadata.put("hw:cpu_thread_policy", "prefer");
+        metadata.put("hw:numa_nodes", String.valueOf(flavorEntity.getNumaNodeCnt()));
+        metadata.put("hw:cpu_sockets", String.valueOf(flavorEntity.getSocketCnt()));
+        openStackClient.updateFlavorMetaData(
+                flavorEntity.getRegionId(), flavorEntity.getOsFlavorId(), metadata);
+
+      }
     }
     flavorRepo.insert(flavorEntity);
     return flavorEntity;

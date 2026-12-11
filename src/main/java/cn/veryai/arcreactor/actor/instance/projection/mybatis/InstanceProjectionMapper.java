@@ -21,10 +21,6 @@ public interface InstanceProjectionMapper {
             @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt);
 
-    int backfillImage(@Param("instanceId") String instanceId, @Param("version") long version);
-
-    int backfillFlavor(@Param("instanceId") String instanceId, @Param("version") long version);
-
     int updatePhase(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,

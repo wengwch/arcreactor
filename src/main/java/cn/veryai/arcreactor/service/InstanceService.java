@@ -331,7 +331,7 @@ public class InstanceService {
         CpuTypeEntity cpu = StringUtils.isNotBlank(flavor.getCpuTypeId())
                 ? cpuTypeRepo.findById(flavor.getCpuTypeId()) : null;
         return new InstanceFlavor(flavor.getId(), cpu == null ? null : cpu.getName(),
-                gpuType == null ? null : gpuType.getName());
+                gpuType == null ? null : gpuType.getName(), flavor.getVram());
     }
 
     private void validateResources(RegionEntity region, FlavorEntity flavor, HypervisorTypeEntity hypervisorType) {

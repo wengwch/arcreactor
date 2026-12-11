@@ -1640,18 +1640,12 @@ public class OpenStackClient {
   private String resolveServerRegion(ServerTarget target) {
     requireServerText(target.clusterId(), "clusterId");
     requireServerText(target.osProjectId(), "osProjectId");
-    if (target.region() != null && !target.region().isBlank()) {
-      RegionEntity region = regionRepo.findById(target.region());
-      if (region == null || !target.clusterId().equals(region.getClusterId())) {
-        throw new OpenStackOperationException("Region does not belong to the target cluster", null);
-      }
-      return region.getId();
+    requireServerText(target.region(), "region");
+    RegionEntity region = regionRepo.findById(target.region());
+    if (region == null || !target.clusterId().equals(region.getClusterId())) {
+      throw new OpenStackOperationException("Region does not belong to the target cluster", null);
     }
-    List<RegionEntity> regions = regionRepo.findByClusterId(target.clusterId());
-    if (regions.size() != 1) {
-      throw new OpenStackOperationException("Specify a region for the target cluster", null);
-    }
-    return regions.getFirst().getId();
+    return region.getId();
   }
 
   private static void requireServerText(String value, String field) {

@@ -245,9 +245,7 @@ public final class HypervisorActor
             HypervisorState state, CleanReservationOutcomes command) {
         Instant now = clock.instant();
         var expired = state.expiredReservationOutcomes(now.minus(settings.outcomeRetention()));
-        boolean missingTimestamps = !state.reservationOutcomeTimes().keySet()
-                .containsAll(state.reservationOutcomes().keySet());
-        if (expired.isEmpty() && !missingTimestamps) return Effect().none();
+        if (expired.isEmpty()) return Effect().none();
         return Effect().persist(new ReservationOutcomesCleaned(expired, now));
     }
 
@@ -270,7 +268,7 @@ public final class HypervisorActor
                 .onEvent(ResourcesReleased.class,
                         (state, event) -> state.removeAllocation(event.allocation().instanceId(), event.releasedAt()))
                 .onEvent(ReservationOutcomesCleaned.class,
-                        (state, event) -> state.cleanReservationOutcomes(event.reservationIds(), event.cleanedAt()))
+                        (state, event) -> state.cleanReservationOutcomes(event.reservationIds()))
                 .onEvent(CapacityUpdated.class,
                         (state, event) -> state.withCapacity(event.capacity(), event.baselineUsage()))
                 .onEvent(HypervisorEnabled.class, (state, event) -> state.withStatus(HypervisorStatus.ACTIVE, Set.of()))

@@ -335,7 +335,7 @@ CREATING → READY
 FAILED ──同规格普通 CreateShare──→ CREATING
 ```
 
-`ShareSpec.kind` 表示应用类型，原 `shareType` 仍表示 Manila 的存储类型，两者分别保存。
+`ShareSpec.kind` 是必填的应用类型，`shareType` 表示 Manila 的存储类型，两者分别保存。
 规格还包含区域、项目 ID、容量和协议。系统 Share 的 Manila 名称为 `veryai:sys:<token>`，用户 Share 的名称为 `veryai:user:<token>`。
 `token` 由用户 ID 和逻辑 Share ID 生成，重试和恢复沿用同一名称。两种 Share 的描述均为 `veryai:<userId>`。
 
@@ -347,7 +347,6 @@ cloud-init 使用其中的 `accessTo` 和 access key 挂载系统 Share。
 内部 `CreateShare` 携带规格、回复地址和可选的 `shareId`。正常创建通过不带 ID 的构造方法提交，
 UserActor 按区域和应用类型查找已有记录。首次创建时生成 UUID，同规格的后续请求复用该 ID。
 已有记录处于 `CREATING` 或 `READY` 时直接返回当前状态，处于 `FAILED` 时允许同规格重试。规格不同则拒绝请求。
-旧数据在同一区域已有多个 `USER` Share 时，该区域的普通用户 Share 创建请求会被拒绝。各条已有记录仍可按 `shareId` 查询、恢复和清理。
 恢复命令携带已持久化的 ID，按 ID 查找原 Share，
 记录不存在或规格不一致时拒绝，不会生成新资源。
 UserActor 用 `ShareStateChanged(UserShareState share)` 保存每次变更后的完整 Share 状态。
@@ -387,7 +386,7 @@ export location ID 和路径后，再写入一条状态事件，然后提交 Cep
 
 已有授权的权限级别必须匹配；多个匹配资源直接失败，不任意选择一个继续。
 Share 的定时器、轮询命令和异步回调均使用 `shareId` 定位，同一区域的系统 Share 和用户 Share 独立推进。
-读取旧规格时，缺少 `kind` 默认归为 `SYSTEM`；恢复旧的区域键快照时，Share 集合按已存储的 `shareId` 重建索引。
+Share 集合在事件和快照中以 `shareId` 为键保存。
 异步回调校验 generation 和对应步骤的资源字段，避免旧步骤或其他 Share 的结果覆盖当前进度。
 Share 流程等待 OpenStack 调用结果，不设置业务超时或截止时间；异步资源尚未就绪时按上述尝试次数上限轮询。
 UserActor 恢复仅继续 `CREATING`，不会自动重试 `FAILED`，也不执行自动回滚。
@@ -863,9 +862,12 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 对应的 Manila `osShareId` 可从共享存储详情读取。原先使用内嵌 `forwardings` 的客户端应调用端口转发接口，其结果包含各次尝试及删除历史。
 列表和详情均返回 `hostname`，直接读取事件投影写入的 `instance_view.hostname`；宿主机事件尚未投影时为 `null`。
 列表和详情均返回 `imageCategoryId`、`imageId` 和 `imageName`。内部接口还返回 `osImageId`。
-`imageName` 由选中镜像的发行版和版本用空格连接，例如 `ubuntu 24.04`。缺少的部分取自分类，两项都缺失时使用镜像名称。删除实例后仍可查询该快照。
+`imageName` 在选定镜像时由发行版和版本用空格连接生成，例如 `ubuntu 24.04`。缺少的部分取自分类，两项都缺失时使用镜像名称。创建和重建的投影直接使用事件中的镜像快照，删除实例后仍可查询该快照。
 本地规格 ID 见 `flavorId`，规格引用的 CPU 和 GPU 类型名称见 `cpuName`、`gpuName`。
-名称在创建实例或受理租约时保存。零 GPU 规格的 `gpuName` 为 `null`，缺少硬件类型记录时对应名称也为 `null`。
+名称在创建实例或受理租约时保存，投影直接使用创建事件中的规格快照。零 GPU 规格的 `gpuName` 为 `null`，缺少硬件类型记录时对应名称也为 `null`。
+公开和内部实例列表、详情均返回 `vram`，表示实例总显存，单位为 GB；租约关联的 `instance` 同样返回该字段。
+创建实例或受理租约时保存 `InstanceFlavor.vram` 快照，再随实例事件投影写入 `instance_view.vram`。规格目录的 `flavor.vram` 已包含 GPU 数量，不再乘以 GPU 数量，例如两张 16 GB 显卡对应 `vram=32`。
+无 GPU 的实例返回 `vram=0`。旧事件缺少 `vram` 时默认使用 `0`，不查询规格目录补齐历史显存。
 列表和详情均包含以下连接字段。账号凭据来自实例创建规格，公网地址和端口在对应转发确认创建时更新。
 
 | 字段 | 含义 |
@@ -906,6 +908,7 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
       "flavorId": "demo-flavor-t4",
       "cpuName": "x86_64 64-core CPU (example)",
       "gpuName": "NVIDIA T4 16 GB",
+      "vram": 16,
       "sshPort": 10000,
       "sshUsername": "clouduser",
       "sshPasswd": "创建时的登录密码",
@@ -1277,7 +1280,7 @@ Project、网络和 Share 的创建、就绪、失败事件通过 upsert 写入�
 
 执行 `sql/read-model.sql` 初始化读模型表。`user-resources-r2dbc-v1` 投影消费 User 事件更新读模型，
 查询结果在投影追上事件日志后完整可见。
-R2DBC 进度、事务边界及升级步骤见[统一投影说明](running.md#r2dbc-投影与升级)；首次重放追平前保持业务入口暂停。
+R2DBC 进度、事务边界及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)；首次重放追平前保持业务入口暂停。
 已有数据库待所有应用节点升级后，执行[清理进度表迁移](../sql/migrations/drop-user-resource-cleanup.sql)删除旧表。
 对于含有旧生成列 `system_region_id` 的 `user_region_share` 表，先停止所有旧版用户资源投影，再执行
 `sql/migrations/drop-share-system-region-id.sql` 移除旧唯一索引和生成列。该脚本保留已有 Share 行及投影偏移量。
@@ -1354,24 +1357,20 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 `status`、位图、端口转发记录及版本在同一个 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset；转发更新事件缺少对应创建记录时，
 投影仍报错而不推进 offset，避免丢失转发更新。投影不调用 Actor 或 OpenStack。
 投影只更新已有 `floating_ip` 登记行，不创建名称、地址等登记元数据；升级前须核对这些基础记录。
-事务重试及升级步骤见[统一投影说明](running.md#r2dbc-投影与升级)。
-新库执行 `sql/floating-ips.sql`。仍使用布尔列的旧库执行 `sql/migrations/migrate-floating-ip-status.sql`：
-优先将 `destroyed=true` 映射为 `DESTROYED`，其次将 `enabled=true` 映射为 `ENABLED`，其余映射为 `DISABLED`，然后删除两列。
-该迁移要求旧表已有 `enabled` 和 `destroyed`；缺少时先分别执行旧迁移 `add-floating-ip-enabled.sql` 和 `add-floating-ip-destroyed.sql`。
-旧布尔列不能表示销毁中状态；`DESTROYING` 由销毁开始事件投影，已有未完成的销毁会在 Actor 恢复后的完成或失败事件中继续更新状态。
-缺少版本列时执行 `sql/migrations/add-floating-ip-projection-version.sql`。新建表或迁移至 `status` 后不要再执行增加布尔列的旧迁移。
+事务重试及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)。
+浮动 IP 登记表使用 `sql/floating-ips.sql` 初始化，直接保存 `status` 和投影版本。
+`DESTROYING` 由销毁开始事件投影，未完成的销毁会在 Actor 恢复后的完成或失败事件中继续更新状态。
 当前状态与事件结构直接用于开发阶段，不提供历史事件兼容转换。
 端口转发表随 `sql/read-model.sql` 初始化，也可单独执行 `sql/migrations/add-port-forwarding-projection.sql`。
 本次实体 key 和端口转发表主键调整按开发阶段重新初始化数据，不转换旧事件、快照、投影进度或旧表记录。
 已有端口转发表可执行 `sql/migrations/add-port-forwarding-kind.sql` 增加类型字段；脚本不回填未知的历史类型。
 缺少域名字段时执行 `sql/migrations/add-port-forwarding-domain.sql`，已有记录的域名为空；删除转发时保留该记录的原域名。
 已有当前投影进度时，新增表不会自动补齐之前消费的事件；重建该读模型需要从创建事件开始重放。
-从旧 `floating-ip` 名称迁移到新名称时会重新读取保留的历史日志，已有较高 `resource_version` 的行仍跳过更早事件。
 
 ## 实例读模型
 
 `InstanceProjection` 将实例工作流状态和已确认的 QoS 速率、配套资源字段写入 `instance_view`。
-投影名为 `instance-view-r2dbc-v1`，共用查询配置、R2DBC 进度及升级步骤见[统一投影说明](running.md#r2dbc-投影与升级)。
+投影名为 `instance-view-r2dbc-v1`，共用查询配置、R2DBC 进度及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)。
 `InstanceQosService` 维护 `instance_qos_record`、`instance_current_qos` 中的已登记目标，不写实例视图。
 端口转发记录统一由 `FloatingIpProjection` 写入 `port_forwarding`，建表定义均位于 `sql/read-model.sql`。
 `instance_view.os_security_group_id` 保存实例专属安全组 ID；本次状态和事件结构调整不提供历史数据兼容转换。
@@ -1406,7 +1405,7 @@ QoS 资源更新与其他实例投影统一使用 `workflow_version` 做幂等�
 或通过重建实例读模型并从创建事件开始重放补齐。仅重置投影进度会被已有 `workflow_version` 拦截。
 这些管理事件不改变实例的 `ACTIVE` 阶段。
 重启、重建的请求、Nova 受理、完成和失败事件同步实例生命周期阶段。
-完成事件更新已确认的 `os_image_id` 和 Nova 状态。重建成功时同时写入目标镜像的 `image_category_id`、`image_id`、`image_name`，失败事件保存失败代码及原因。
+完成事件更新已确认的 `os_image_id` 和 Nova 状态。重建成功时根据完成事件中的镜像快照写入目标镜像的 `image_category_id`、`image_id`、`image_name`，缺少快照时不补查当前镜像目录；失败事件保存失败代码及原因。
 请求和受理事件保留 `failed_at`，失败事件仅在其为空时写入异常时间；完成事件和 `InstanceActivated` 在实例进入 `ACTIVE` 时清空 `failed_at`。
 新库使用 `sql/read-model.sql`，已有 `instance_view` 可执行
 `sql/migrations/add-instance-network-management.sql` 增加两列 JSON 和四列限速值，不转换旧事件或快照。
@@ -1414,13 +1413,13 @@ QoS 资源更新与其他实例投影统一使用 `workflow_version` 做幂等�
 `sql/migrations/remove-instance-user-forwardings.sql`、`sql/migrations/remove-instance-qos-update.sql` 删除旧列；新库不再创建这两列。
 QoS 删列迁移保留已有速率、独立 QoS 表、事件日志和投影偏移量，无需重建实例读模型。
 缺少 hostname 列时先执行 `sql/migrations/add-instance-hostname.sql`；脚本只加列，不回填历史名称，已消费的宿主机事件不会自动重新投影。
-已有库若缺少镜像目录字段，需按 `sql/read-model.sql` 补齐 `instance_view` 表结构。实例列表和详情均读取该表中的 `image_category_id`、`image_id`、`image_name`。历史记录中尚未回填的字段返回 `null`。
-部署前执行 `sql/migrations/rename-image-category-id.sql`，将 `image` 和 `instance_view` 的 `category_id` 原地改名为 `image_category_id`。实例和租约的历史事件及快照仍可读取原有的 `categoryId`。
-已有库通过 `sql/migrations/add-instance-flavor-details.sql` 增加规格字段。迁移和旧创建事件重放均按实例区域和 `os_flavor_id` 匹配当前目录，只有唯一匹配时才回填本地规格 ID 和硬件名称。
+已有库若缺少镜像目录字段，需按 `sql/read-model.sql` 补齐 `instance_view` 表结构。实例列表和详情均读取该表中的 `image_category_id`、`image_id`、`image_name`。创建事件缺少镜像快照时，这些字段为 `null`，投影不查询当前镜像目录补齐。
+部署前执行 `sql/migrations/rename-image-category-id.sql`，将 `image` 和 `instance_view` 的 `category_id` 原地改名为 `image_category_id`。实例和租约的事件及快照统一使用 `imageCategoryId`。
+本地规格 ID 和硬件名称直接来自创建事件中的规格快照。创建事件缺少该快照时，`flavor_id`、`cpu_name`、`gpu_name` 为 `null`，投影不查询当前规格目录补齐。
+已有数据库在部署前执行[实例显存迁移脚本](../sql/migrations/add-instance-vram.sql)，仅为 `instance_view` 增加 `vram INT NOT NULL DEFAULT 0`，历史记录默认值为 `0`。旧事件缺少显存字段时也按 `0` 投影，不查询规格目录补齐历史显存。新创建的实例继续使用创建时保存的总显存快照。
 缺少 SSH/Jupyter 连接字段时先执行 `sql/migrations/add-instance-connection-fields.sql`；脚本只加列，历史记录的账号凭据和 IP 为 `null`、端口为 `0`。
 已有实例需重建实例读模型并从创建事件开始重放，才能补齐这些字段；仅重置投影进度会被已有 `workflow_version` 拦截。
 已有库通过[实例备注迁移脚本](../sql/migrations/add-instance-remark.sql)添加 `remark` 列。备注由接口直接写入，重建读模型前应备份 `instance_id` 和 `remark`，待重放完成后按实例 ID 恢复备注。
-Actor 恢复旧快照时会从其中的转发资源读取连接地址。若旧快照已移除转发，需从该转发的 `ForwardingCreated` 事件或更早处重放才能恢复其地址。
 旧 `nova_operation_id` 列可在部署不再读写该字段的代码后，通过 `sql/migrations/remove-instance-nova-operation-id.sql` 删除；新库、实例状态和查询接口均不再包含该字段。
 `InstanceDeletionStarted` 将实例投影置为 `DELETING_NOVA`；各资源清理完成事件分别推进到上表中的下一删除阶段。
 `NovaDeletionAccepted` 保存服务器 ID 并保持 `DELETING_NOVA`，只有 `InstanceDeleted` 才将投影置为 `DELETED`。
@@ -1429,7 +1428,7 @@ Actor 恢复旧快照时会从其中的转发资源读取连接地址。若旧�
 实例阶段及 `workflow_version` 在同一个 JDBC 事务内提交；处理器成功完成后，R2DBC 投影再独立保存 offset。
 `os_project_id`、`os_image_id`、`os_flavor_id`、网络、子网、端口及共享存储 ID
 来自事件中的 OpenStack 资源，`hypervisor_type` 是应用中的宿主机类型 ID。
-`memory_gb` 和 `disk_gb` 单位为 GB。
+`memory_gb`、`disk_gb` 和总显存 `vram` 的单位为 GB。
 SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `sshPasswd`、`jupyterToken` 返回；共享存储访问凭据不写入此表。
 
 每次状态更新以日志序号 `workflow_version` 判断新旧，忽略相同或更早的事件，
@@ -1448,7 +1447,7 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 宿主机类型通过 `regionId` 指定所属区域，数据库列为 `hypervisor_type.region_id`。已有数据库在部署前执行 [区域字段迁移脚本](../sql/migrations/add-hypervisor-type-region-id.sql)。旧记录的区域初始为 `NULL`，可通过 `PUT /iapi/v1/hypervisor-types/{id}` 配置。
 
 宿主机元数据和资源账目统一保存在 `hypervisor_host`，调度直接查询该表。
-`HypervisorProjection` 的投影名为 `hypervisor-resource-r2dbc-v1`，共用查询配置、R2DBC 进度及升级步骤见[统一投影说明](running.md#r2dbc-投影与升级)。
+`HypervisorProjection` 的投影名为 `hypervisor-resource-r2dbc-v1`，共用查询配置、R2DBC 进度及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)。
 宿主机查询统一通过 `HypervisorHostRepo` 和 `HypervisorHostMapper`；调度候选复用
 `HypervisorHostEntity` 映射，再转换为调度器的 `HypervisorCandidate`。
 新库使用 `sql/hypervisors.sql`；已有主机表可执行

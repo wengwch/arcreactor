@@ -14,7 +14,7 @@ public record ShareSpec(
     String shareType,
     ShareKind kind) implements Serializable {
   public ShareSpec {
-    kind = Objects.requireNonNullElse(kind, ShareKind.SYSTEM);
+    Objects.requireNonNull(kind, "kind");
     requireText(regionId, "regionId");
     if (osProjectId != null) requireText(osProjectId, "osProjectId");
     requireText(shareType, "shareType");
@@ -23,14 +23,6 @@ public record ShareSpec(
       throw new IllegalArgumentException("cephx access requires a CEPHFS share");
     }
     if (size <= 0) throw new IllegalArgumentException("size must be positive (GiB)");
-  }
-
-  public ShareSpec(String regionId, int size, Share.Protocol shareProto, String shareType) {
-    this(regionId, null, size, shareProto, shareType, ShareKind.SYSTEM);
-  }
-
-  public ShareSpec(String regionId, String osProjectId, int size, Share.Protocol shareProto, String shareType) {
-    this(regionId, osProjectId, size, shareProto, shareType, ShareKind.SYSTEM);
   }
 
   public ShareSpec withOsProjectId(String osProjectId) {

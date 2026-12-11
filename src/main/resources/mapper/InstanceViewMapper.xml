@@ -24,6 +24,7 @@
         <result column="memory_gb" property="memoryGb"/>
         <result column="disk_gb" property="diskGb"/>
         <result column="gpu_count" property="gpuCount"/>
+        <result column="vram" property="vram"/>
         <result column="share_id" property="shareId"/>
         <result column="os_parent_network_id" property="osParentNetworkId"/>
         <result column="os_parent_subnet_id" property="osParentSubnetId"/>
@@ -80,7 +81,7 @@
         user_id, cluster_id, region_id, os_project_id,
         image_category_id, image_id, image_name,
         os_image_id, os_flavor_id, flavor_id, cpu_name, gpu_name, hypervisor_type, vcpus,
-        memory_gb, disk_gb, gpu_count, share_id,
+        memory_gb, disk_gb, gpu_count, vram, share_id,
         os_parent_network_id, os_parent_subnet_id, os_sub_network_id, os_sub_subnet_id,
         os_sub_floating_network_id, segmentation_id, phase, hypervisor_id, expected_maintenance_time, hostname,
         reservation_id, os_nova_server_id, nova_status,

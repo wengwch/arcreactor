@@ -1,7 +1,4 @@
--- Stop business ingress and all old projection processes before applying this migration.
--- Preserve all read models, registration rows, actor journals, and existing JDBC offsets.
--- New R2DBC projection names replay retained events; see docs/running.md for prerequisites.
--- Reuse the existing pekko_projection_management table; do not copy JDBC offsets.
+-- Add the timestamp and per-persistence-ID progress table used by R2DBC projections.
 CREATE TABLE IF NOT EXISTS pekko_projection_timestamp_offset_store
 (
     projection_name    VARCHAR(255) NOT NULL,

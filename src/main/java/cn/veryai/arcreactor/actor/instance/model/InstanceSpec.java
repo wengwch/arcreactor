@@ -27,6 +27,7 @@ public record InstanceSpec(
         String hypervisorType,
         String hostname) implements Serializable {
     public InstanceSpec {
+        requireText(userId, "userId");
         requireText(clusterId, "clusterId");
         requireText(region, "region");
         requireText(name, "name");
@@ -41,8 +42,6 @@ public record InstanceSpec(
         Objects.requireNonNull(share, "share");
         Objects.requireNonNull(network, "network");
         Objects.requireNonNull(cloudInit, "cloudInit");
-        // Older events and snapshots stored the owner only in the share requirement.
-        userId = Objects.requireNonNullElse(userId, share.userId());
         if (!userId.equals(share.userId())) {
             throw new IllegalArgumentException("share must belong to the instance user");
         }

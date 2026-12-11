@@ -10,15 +10,9 @@ public record UserState(Map<String, UserShareState> shares,
     Map<String, UserProjectState> projects,
     Map<String, UserNetworkState> networks, UserCleanupState cleanup) implements Serializable {
   public UserState {
-    // Reindex older snapshots whose shares were keyed by regionId.
-    Map<String, UserShareState> indexedShares = new HashMap<>();
+    shares = Map.copyOf(shares);
     Map<String, String> systemRegions = new HashMap<>();
     for (UserShareState share : shares.values()) {
-      UserShareState previous = indexedShares.putIfAbsent(share.shareId(), share);
-      if (previous != null && !previous.equals(share)) {
-        throw new IllegalStateException("Conflicting share ID " + share.shareId());
-      }
-      // Older journals can contain several USER shares per region. Retain each ID for recovery and cleanup.
       if (share.spec().kind() == ShareKind.SYSTEM) {
         String existingId = systemRegions.putIfAbsent(share.regionId(), share.shareId());
         if (existingId != null && !existingId.equals(share.shareId())) {
@@ -26,7 +20,6 @@ public record UserState(Map<String, UserShareState> shares,
         }
       }
     }
-    shares = Map.copyOf(indexedShares);
     projects = Map.copyOf(projects);
     networks = Map.copyOf(networks);
   }

@@ -33,8 +33,8 @@ public record InstanceServerOperation(String operationId, Type type, Phase phase
 
   public boolean hasSameTarget(Type requestedType, String requestedOsImageId, InstanceImage requestedImage) {
     if (type != requestedType || !Objects.equals(osImageId, requestedOsImageId)) return false;
-    // Older rebuild requests identify the image only by its OpenStack ID.
-    return image == null || requestedImage == null || Objects.equals(image.imageId(), requestedImage.imageId());
+    if (image == null || requestedImage == null) return image == requestedImage;
+    return Objects.equals(image.imageId(), requestedImage.imageId());
   }
 
   public InstanceServerOperation running() {

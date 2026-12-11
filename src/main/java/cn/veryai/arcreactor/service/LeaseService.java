@@ -95,7 +95,7 @@ public class LeaseService {
                     });
         }).thenApplyAsync(created -> {
             var credentials = created.instanceSpec().cloudInit();
-            return new LeaseView.Created(viewFromState(created), credentials.username(), credentials.password(),
+            return new LeaseView.Created(LeaseView.from(created), credentials.username(), credentials.password(),
                     credentials.jupyterToken());
         }, pekkoRuntime.getBlockingExecutor());
     }
@@ -193,20 +193,13 @@ public class LeaseService {
         });
     }
 
-    private LeaseView viewFromState(LeaseState state) {
-        if (state.createdAt() != null) return LeaseView.from(state);
-        // Older events and snapshots rely on the creation time backfilled from the journal.
-        var projection = rentalViewRepo.findLeaseByUserAndId(state.userId(), state.leaseId());
-        return LeaseView.from(state, projection == null ? null : projection.getCreatedAt());
-    }
-
     private CompletionStage<LeaseView.Mutation> submitMutation(String userId, String leaseId,
             Function<ActorRef<LeaseReply>, LeaseCommand> command) {
         return getOwnedState(userId, leaseId).thenCompose(ignored ->
                 AskPattern.<LeaseCommand, LeaseReply>ask(pekkoRuntime.leaseActor(leaseId), command,
                         pekkoRuntime.getConfig().getAskTimeout(), pekkoRuntime.getActorSystem().scheduler())
                         .thenApplyAsync(reply -> new LeaseView.Mutation(
-                                reply.accepted(), reply.error(), viewFromState(reply.state())),
+                                reply.accepted(), reply.error(), LeaseView.from(reply.state())),
                                 pekkoRuntime.getBlockingExecutor()));
     }
 }

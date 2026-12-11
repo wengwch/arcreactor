@@ -71,7 +71,7 @@ X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 查询 2026 年 11 月（UTC）更新过且当前为 ACTIVE 或 SUSPENDED 的租约
-# 按更新时间筛选，包含 startTime，排除 endTime。结果按创建时间降序，缺少创建时间的记录排在最后。
+# 按更新时间筛选，包含 startTime，排除 endTime。结果按创建时间降序。
 GET {{baseUrl}}/api/v1/leases?startTime=2026-11-01T00:00:00Z&endTime=2026-12-01T00:00:00Z&phase=ACTIVE&phase=SUSPENDED
 X-TEST-USERID: {{userId}}
 Accept: application/json

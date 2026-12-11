@@ -33,6 +33,8 @@ public class InstanceViewEntity {
     private Long memoryGb;
     private Long diskGb;
     private Integer gpuCount;
+    /** 显存总容量，单位 GB。 */
+    private int vram;
     private String shareId;
     private String osParentNetworkId;
     private String osParentSubnetId;

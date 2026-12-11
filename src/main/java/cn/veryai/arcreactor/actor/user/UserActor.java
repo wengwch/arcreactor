@@ -36,7 +36,6 @@ import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.openstack.OpenStackOperationException;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -525,13 +524,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
     UserShareState existing;
     if (command.shareId() == null) {
       ShareSpec spec = command.spec();
-      List<UserShareState> shares = state.sharesInRegion(spec.regionId(), spec.kind()).limit(2).toList();
-      if (shares.size() > 1) {
-        command.replyTo().tell(new ShareReply(ShareReply.Status.REJECTED, null,
-            "Multiple " + spec.kind() + " shares already exist in region " + spec.regionId()));
-        return Effect().none();
-      }
-      existing = shares.isEmpty() ? null : shares.getFirst();
+      existing = state.sharesInRegion(spec.regionId(), spec.kind()).findFirst().orElse(null);
     } else {
       existing = state.shares().get(command.shareId());
       if (existing == null) {

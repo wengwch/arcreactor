@@ -25,7 +25,7 @@ public record LeaseState(
     Instant nextActionAt,
     String error, TrialVoucherPayment trialVoucher, String trialOrderId, Instant createdAt) implements Serializable {
 
-  public enum Phase { NEW, WAITING_LOCK, PROVISIONING, ACTIVE, RENEWING, EXPIRED, SUSPENDED, TERMINATING, TERMINATED }
+  public enum Phase { NEW, WAITING_LOCK, PROVISIONING, ACTIVE, RENEWING, SUSPENDED, TERMINATING, TERMINATED }
 
   public LeaseState {
     if (pendingRenewal != null && pendingSettlement != null) {
@@ -37,7 +37,7 @@ public record LeaseState(
     } else if (phase == Phase.ACTIVE && currentPeriod != null) {
       nextActionAt = currentPeriod.endsAt();
     } else {
-      nextActionAt = phase == Phase.EXPIRED ? lastPeriodEndsAt : null;
+      nextActionAt = null;
     }
   }
 
@@ -106,8 +106,7 @@ public record LeaseState(
   }
 
   public LeaseState periodEnded(Instant endsAt) {
-    Phase nextPhase = phase == Phase.RENEWING ? Phase.RENEWING : Phase.EXPIRED;
-    return new LeaseState(leaseId, userId, requestId, instanceSpec, nextPhase, periodSeq,
+    return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.RENEWING, periodSeq,
         null, endsAt, renewalPlan, planRevision, autoRenew, pendingRenewal, pendingSettlement,
         instanceCreationRequested, terminatedAt, nextActionAt, null, trialVoucher, trialOrderId, createdAt);
   }

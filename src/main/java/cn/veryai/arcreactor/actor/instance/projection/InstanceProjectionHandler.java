@@ -55,12 +55,8 @@ public final class InstanceProjectionHandler
         String instanceId = entityId(envelope.persistenceId());
 
         if (event instanceof InstanceCreationRequested created) {
-            int rows = mapper.upsertCreated(instanceId, created.requestId(), created.spec(), InstancePhase.SCHEDULING, version,
+            mapper.upsertCreated(instanceId, created.requestId(), created.spec(), InstancePhase.SCHEDULING, version,
                     created.requestedAt(), timestamp);
-            if (rows > 0) {
-                if (created.spec().image() == null) mapper.backfillImage(instanceId, version);
-                if (created.spec().flavor() == null) mapper.backfillFlavor(instanceId, version);
-            }
         } else if (event instanceof DependencyPreparationStarted) {
             mapper.updatePhase(instanceId, InstancePhase.PREPARING_DEPENDENCIES, version, timestamp);
         } else if (event instanceof DependenciesPrepared prepared) {
@@ -92,13 +88,12 @@ public final class InstanceProjectionHandler
             mapper.updateServerOperation(instanceId, submitted.operation().type().instancePhase(), submitted.operation(),
                     null, null, null, null, version, timestamp);
         } else if (event instanceof InstanceServerOperationCompleted completed) {
-            int rows = mapper.updateServerOperation(instanceId, InstancePhase.ACTIVE, completed.operation(),
+            mapper.updateServerOperation(instanceId, InstancePhase.ACTIVE, completed.operation(),
                     "ACTIVE", completed.osImageId(), null, null, version, timestamp);
-            if (rows > 0 && completed.operation().image() == null) mapper.backfillImage(instanceId, version);
         } else if (event instanceof InstanceServerOperationFailed failed) {
             mapper.updateServerOperation(instanceId, InstancePhase.FAILED, failed.operation(),
                     failed.novaStatus() == null ? null : failed.novaStatus().name(), null,
-                    failed.failureCode(), failed.failedAt() == null ? timestamp : failed.failedAt(),
+                    failed.failureCode(), failed.failedAt(),
                     version, timestamp);
         } else if (event instanceof HypervisorReservationStarted started) {
             mapper.updateHypervisor(instanceId, InstancePhase.RESERVING_RESOURCES, started.hypervisorId(),

@@ -34,8 +34,8 @@ public record HypervisorState(
     reservationOutcomes =
         Map.copyOf(Objects.requireNonNull(reservationOutcomes, "reservationOutcomes"));
     reservationOutcomeTimes =
-        Map.copyOf(Objects.requireNonNullElse(reservationOutcomeTimes, Map.of()));
-    maintenanceInstanceIds = maintenanceInstanceIds == null ? Set.of() : Set.copyOf(maintenanceInstanceIds);
+        Map.copyOf(Objects.requireNonNull(reservationOutcomeTimes, "reservationOutcomeTimes"));
+    maintenanceInstanceIds = Set.copyOf(maintenanceInstanceIds);
     validate(capacity, baselineUsage, reservations, allocations);
   }
 
@@ -249,7 +249,6 @@ public record HypervisorState(
               Instant finalizedAt = reservationOutcomeTimes.get(id);
               if (!active.contains(id)
                   && !reservations.containsKey(id)
-                  && finalizedAt != null
                   && !finalizedAt.isAfter(cutoff)) {
                 expired.add(id);
               }
@@ -257,7 +256,7 @@ public record HypervisorState(
     return Set.copyOf(expired);
   }
 
-  public HypervisorState cleanReservationOutcomes(Set<String> expiredIds, Instant cleanedAt) {
+  public HypervisorState cleanReservationOutcomes(Set<String> expiredIds) {
     Map<String, ReservationOutcome> outcomes = new HashMap<>(reservationOutcomes);
     Map<String, Instant> times = new HashMap<>(reservationOutcomeTimes);
     expiredIds.forEach(
@@ -265,8 +264,6 @@ public record HypervisorState(
           outcomes.remove(id);
           times.remove(id);
         });
-    // Older snapshots have no timestamps: start their retention window on the first cleanup.
-    outcomes.keySet().forEach(id -> times.putIfAbsent(id, cleanedAt));
     return copy(status, capacity, reservations, allocations, outcomes, times);
   }
 

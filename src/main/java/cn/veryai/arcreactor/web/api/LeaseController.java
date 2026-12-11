@@ -98,7 +98,7 @@ public class LeaseController {
         return leaseService.listWithInstances(userId, start, end, phases).stream()
                 .sorted(Comparator.comparing(
                         (LeaseView.WithInstance view) -> view.getLease().getCreatedAt(),
-                        Comparator.nullsLast(Comparator.reverseOrder())))
+                        Comparator.reverseOrder()))
                 .toList();
     }
 

@@ -87,6 +87,8 @@ Cookie: SESSION=MWQ0ZDIyODMtMDM2Ny00YzBjLTk4Y2QtMTFkOTFmMzQzNmYw
 
 ### 5. 查询实例创建状态和 SSH、Jupyter 连接信息
 # 通过数据库投影查看 phase、failureCode 和 failureMessage。HTTP 202 后，实例首次投影前可能返回业务 code=404。
+# 公开/内部实例详情、列表及租约关联 instance 均返回 vram（总显存 GB），例如单张 16 GB 显卡返回 "vram":16。
+# 新实例保存规格 flavor.vram 快照，该值已包含 GPU 数量，不再相乘；无 GPU、旧事件缺字段及旧表新增列均默认 0，不查询目录补齐历史显存。
 # SSH 使用 sshUsername、sshPort，主机名优先取 sshDomain，为空时取 sshIP。
 # Jupyter 使用 jupyterDomain 或 jupyterIP、jupyterPort 和 jupyterToken。
 # 通过第 13 项查看每条端口转发的状态，通过第 10b/10c 项查看 QoS 操作记录。

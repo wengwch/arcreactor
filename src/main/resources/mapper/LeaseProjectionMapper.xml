@@ -48,11 +48,6 @@
            #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
     </insert>
 
-    <update id="backfillCreatedAt">
-        UPDATE lease_view SET created_at = #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
-        WHERE lease_id = #{leaseId,jdbcType=VARCHAR} AND created_at IS NULL
-    </update>
-
     <update id="updateRenewalPlan">
         UPDATE lease_view
         SET renewal_plan_unit = #{plan.unit,jdbcType=VARCHAR},
@@ -97,11 +92,8 @@
 
     <update id="updatePeriodEnded">
         UPDATE lease_view
-        SET next_action_at = CASE
-                WHEN phase = 'RENEWING' OR pending_order_id IS NOT NULL OR settlement_order_id IS NOT NULL THEN NULL
-                ELSE #{endsAt,javaType=java.time.Instant,jdbcType=TIMESTAMP,typeHandler=org.apache.ibatis.type.InstantTypeHandler}
-            END,
-            phase = CASE WHEN phase = 'RENEWING' THEN 'RENEWING' ELSE 'EXPIRED' END,
+        SET next_action_at = NULL,
+            phase = 'RENEWING',
             last_period_ends_at = #{endsAt,javaType=java.time.Instant,jdbcType=TIMESTAMP,typeHandler=org.apache.ibatis.type.InstantTypeHandler},
             error = NULL,
             <include refid="clearCurrentPeriod"/>
@@ -141,7 +133,6 @@
         SET next_action_at = CASE
                 WHEN pending_order_id IS NOT NULL THEN NULL
                 WHEN phase = 'ACTIVE' THEN current_ends_at
-                WHEN phase = 'EXPIRED' THEN last_period_ends_at
                 ELSE NULL
             END,
             settlement_order_id = NULL,

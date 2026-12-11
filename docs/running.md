@@ -32,21 +32,21 @@ Spring Boot Maven 插件会创建应用 JVM；只设置 Maven 自身的 JVM 参�
 java --add-opens=java.base/java.lang=ALL-UNNAMED -jar target/arcreactor-0.0.1-SNAPSHOT.jar
 ```
 
-## R2DBC 投影与升级
+## R2DBC 投影与重建
 
 六类事件投影统一使用 `R2dbcProjection.atLeastOnceAsync`，通过公共 `projection-query` 配置读取 R2DBC
 `eventsBySlices`。该配置继承共享查询设置并关闭 `publish-events`，从数据库轮询及回溯读取事件，
 避免从头重放时实时发布的新事件先于历史扫描推进消费进度；查询结果的可见延迟受轮询间隔影响。
 R2DBC 投影管理 timestamp offset、每个 persistence ID 的序号及回溯事件。
 
-| 投影 | 原 JDBC 投影名称 | 当前投影名称 | 读模型版本字段 |
-| --- | --- | --- | --- |
-| 宿主机资源 | `hypervisor-resource` | `hypervisor-resource-r2dbc-v1` | `resource_version` |
-| 实例 | `instance-view` | `instance-view-r2dbc-v1` | `workflow_version` |
-| 用户资源 | `user-resources` | `user-resources-r2dbc-v1` | `resource_version` |
-| 浮动 IP 与端口转发 | `floating-ip` | `floating-ip-r2dbc-v1` | `resource_version` |
-| 租约 | `lease-rental-columns-v1` | `lease-rental-r2dbc-v1` | `workflow_version` |
-| 订单 | `order-rental-columns-v1` | `order-rental-r2dbc-v1` | `workflow_version` |
+| 投影 | 投影名称 | 读模型版本字段 |
+| --- | --- | --- |
+| 宿主机资源 | `hypervisor-resource-r2dbc-v1` | `resource_version` |
+| 实例 | `instance-view-r2dbc-v1` | `workflow_version` |
+| 用户资源 | `user-resources-r2dbc-v1` | `resource_version` |
+| 浮动 IP 与端口转发 | `floating-ip-r2dbc-v1` | `resource_version` |
+| 租约 | `lease-rental-r2dbc-v1` | `workflow_version` |
+| 订单 | `order-rental-r2dbc-v1` | `workflow_version` |
 
 各处理器通过 `AsyncJdbcProjectionHandler` 执行 MyBatis 写入：同一事件涉及的业务字段和版本在同一个
 JDBC 事务中先提交，处理器成功完成后，R2DBC 投影再独立保存 offset。两次提交不属于同一事务。
@@ -56,23 +56,20 @@ JDBC 事务中先提交，处理器成功完成后，R2DBC 投影再独立保存
 
 六类投影共用 [sql/persistence.sql](../sql/persistence.sql) 定义的
 `pekko_projection_timestamp_offset_store` 和 `pekko_projection_management`，按投影名称及分片范围区分进度。
-原 `pekko_projection_offset_store` 保留，但新版本不再使用或迁移其中的 JDBC offset。
+新库直接使用该脚本初始化持久化表和投影进度表。
 
-从旧 JDBC 投影升级时按以下顺序操作：
-
-1. 暂停业务入口，停止所有运行旧投影的进程，避免新旧投影并行写入读模型。
-2. 核对恢复所需的完整事件日志，以及 `hypervisor_host`、`floating_ip` 的基础登记行。宿主机已被物理删除但仍保留日志时，重放会因找不到主机而失败；须先查明并处理登记数据与历史日志的对应关系，不能直接跳过事件。浮动 IP 投影不创建登记元数据，缺失登记行也不能靠事件重放补齐。
-3. 执行[投影 timestamp offset 迁移](../sql/migrations/add-projection-timestamp-offset.sql)。脚本只新增进度表；保留现有读模型、事件日志、Actor 快照和旧 JDBC offset，不清表、不重置业务版本。新库执行 `sql/persistence.sql` 初始化。
-4. 启动新版本并保持业务入口暂停。尚无 R2DBC 进度的新投影名称从保留的事件日志开始重放，已有读模型按版本去重；已经运行过上述 R2DBC 投影的名称继续使用自己的已有进度。
-5. 检查各分片投影追平、没有持续处理失败，并确认相关读模型状态后，再开放业务入口。
+重建投影需要完整事件日志，以及 `hypervisor_host`、`floating_ip` 的基础登记行。
+浮动 IP 投影不创建登记元数据，宿主机资源投影也要求对应的主机登记仍然存在。
+重建期间暂停业务入口，按当前表结构准备读模型及对应的投影进度；启动后等待各分片追平并确认状态，再开放业务入口。
+没有 R2DBC 进度的投影从保留的事件日志开始重放，已有进度的投影继续从保存的位置消费。
 
 用户资源采用物理删除，不保存删除墓碑。首次从头重放时，早期创建事件可能暂时重新插入已删除的项目、网络、
 路由或 Share；消费到对应删除事件后才恢复最终状态，因此不能在重放未追平时开放业务入口。
-已有较高 `workflow_version` 或 `resource_version` 的行会跳过更早事件，切换投影不会自动修复过去漏事件
+已有较高 `workflow_version` 或 `resource_version` 的行会跳过更早事件，重放不会自动修复过去漏事件
 造成的历史资源计数或字段缺失；这类数据须结合完整日志另行核对、回填或有计划地重建。
 只保留 Actor 快照不足以重建这些事件投影。
 
-升级时保留现有读模型，也保留其中由其他投影或接口维护的字段，例如订单的租期、实例的预计维护时间和备注。
+读模型中有由其他投影或接口维护的字段，例如订单的租期、实例的预计维护时间和备注。
 清表重建需要分别安排这些字段的恢复，不能假设单一投影会补齐整张表。
 租约、订单缺行的恢复条件及历史租期限制见[租约投影说明](rentals.md#投影与查询)。
 

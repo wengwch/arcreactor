@@ -1,11 +1,8 @@
 package cn.veryai.arcreactor.web.params;
 
-import com.fasterxml.jackson.annotation.JsonAlias;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
-import lombok.With;
 
 @Data
 public class CreateInstanceParam {
@@ -19,7 +16,6 @@ public class CreateInstanceParam {
   private String flavorId;
   @NotBlank
   @Size(max = 255)
-  @JsonAlias("categoryId")
   private String imageCategoryId;
   @NotBlank
   @Size(max = 255)

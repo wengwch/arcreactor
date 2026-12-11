@@ -45,6 +45,7 @@
           memory_gb,
           disk_gb,
           gpu_count,
+          vram,
           share_id,
           segmentation_id,
           ssh_username,
@@ -75,6 +76,7 @@
           #{spec.memoryGb,jdbcType=BIGINT},
           #{spec.diskGb,jdbcType=BIGINT},
           #{spec.gpuCount,jdbcType=INTEGER},
+          COALESCE(#{spec.flavor.vram,jdbcType=INTEGER}, 0),
           NULL,
           #{spec.network.segmentationId,jdbcType=INTEGER},
           #{spec.cloudInit.username,jdbcType=VARCHAR},
@@ -104,6 +106,7 @@
           memory_gb = IF(workflow_version &lt; VALUES(workflow_version), VALUES(memory_gb), memory_gb),
           disk_gb = IF(workflow_version &lt; VALUES(workflow_version), VALUES(disk_gb), disk_gb),
           gpu_count = IF(workflow_version &lt; VALUES(workflow_version), VALUES(gpu_count), gpu_count),
+          vram = IF(workflow_version &lt; VALUES(workflow_version), VALUES(vram), vram),
           share_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(share_id), share_id),
           segmentation_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(segmentation_id), segmentation_id),
           ssh_username = IF(workflow_version &lt; VALUES(workflow_version), VALUES(ssh_username), ssh_username),
@@ -114,32 +117,6 @@
           updated_at = IF(workflow_version &lt; VALUES(workflow_version), VALUES(updated_at), updated_at),
           workflow_version = GREATEST(workflow_version, VALUES(workflow_version))
     </insert>
-
-    <!-- Resolve events that carried only the OpenStack ID, including while rebuilding the read model. -->
-    <update id="backfillImage">
-        UPDATE instance_view AS v
-        JOIN image AS i ON i.region_id = v.region_id AND i.os_image_id = v.os_image_id
-        LEFT JOIN image AS other ON other.region_id = i.region_id AND other.os_image_id = i.os_image_id AND other.id != i.id
-        LEFT JOIN image_category AS c ON c.id = i.image_category_id
-        SET v.image_category_id = i.image_category_id,
-            v.image_id = i.id,
-            v.image_name = COALESCE(NULLIF(CONCAT_WS(' ',
-              COALESCE(NULLIF(TRIM(i.distro), ''), NULLIF(TRIM(c.distro), '')),
-              COALESCE(NULLIF(TRIM(i.version), ''), NULLIF(TRIM(c.version), ''))), ''), i.name)
-        WHERE v.instance_id = #{instanceId} AND v.workflow_version = #{version}
-          AND v.image_id IS NULL AND other.id IS NULL
-    </update>
-
-    <update id="backfillFlavor">
-        UPDATE instance_view AS v
-        JOIN flavor AS f ON f.region_id = v.region_id AND f.os_flavor_id = v.os_flavor_id
-        LEFT JOIN flavor AS other ON other.region_id = f.region_id AND other.os_flavor_id = f.os_flavor_id AND other.id != f.id
-        LEFT JOIN cpu_type AS cpu ON cpu.id = f.cpu_type_id
-        LEFT JOIN gpu_type AS gpu ON gpu.id = f.gpu_type_id AND COALESCE(v.gpu_count, f.gpus) > 0
-        SET v.flavor_id = f.id, v.cpu_name = cpu.name, v.gpu_name = gpu.name
-        WHERE v.instance_id = #{instanceId} AND v.workflow_version = #{version}
-          AND v.flavor_id IS NULL AND other.id IS NULL
-    </update>
 
     <update id="updatePhase">
         UPDATE instance_view SET

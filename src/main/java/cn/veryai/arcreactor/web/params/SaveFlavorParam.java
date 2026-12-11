@@ -1,6 +1,5 @@
 package cn.veryai.arcreactor.web.params;
 
-import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -33,16 +32,12 @@ public class SaveFlavorParam {
     @Size(max = 255)
     private String hypervisorType;
     @Size(max = 255)
-    @JsonAlias("cpuType")
     private String cpuTypeId;
     @Size(max = 255)
-    @JsonAlias("ramType")
     private String ramTypeId;
     @Size(max = 255)
-    @JsonAlias("diskType")
     private String diskTypeId;
     @Size(max = 255)
-    @JsonAlias("gpuType")
     private String gpuTypeId;
     @NotBlank
     @Size(max = 255)

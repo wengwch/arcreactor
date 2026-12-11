@@ -43,21 +43,8 @@ public record InstanceWorkflowState(
 
     public InstanceWorkflowState {
         forwardingStates = Map.copyOf(forwardingStates);
-        if (connectionEndpoints == null) {
-            // Older snapshots have the confirmed endpoints only in their current forwarding resources.
-            connectionEndpoints = InstanceConnectionEndpoints.EMPTY;
-            for (InstanceForwardingState forwarding : forwardingStates.values()) {
-                if (forwarding.resources() != null) {
-                    connectionEndpoints = connectionEndpoints.withConfirmedForwarding(forwarding);
-                }
-            }
-        } else if (connectionEndpoints.needsForwardingDetails()) {
-            for (InstanceForwardingState forwarding : forwardingStates.values()) {
-                connectionEndpoints = connectionEndpoints.restoreMissingDetails(forwarding);
-            }
-        }
+        Objects.requireNonNull(connectionEndpoints, "connectionEndpoints");
         remainingHypervisors = List.copyOf(remainingHypervisors);
-        if (osImageId == null && spec != null) osImageId = spec.osImageId();
     }
 
     public static InstanceWorkflowState empty(String instanceId) {

@@ -38,13 +38,12 @@ public class InternalImageController {
 
     @Operation(
         summary = "查询镜像列表",
-        description = "查询已配置的镜像列表，支持按区域和镜像分类筛选，并兼容旧的分类筛选方式。")
+        description = "查询已配置的镜像列表，支持按区域和镜像分类筛选。")
     @GetMapping
     public List<ImageEntity> list(
             @RequestParam(value = "regionId", required = false) String regionId,
-            @RequestParam(value = "imageCategoryId", required = false) String imageCategoryId,
-            @RequestParam(value = "categoryId", required = false) String legacyCategoryId) {
-        return service.list(regionId, imageCategoryId != null ? imageCategoryId : legacyCategoryId);
+            @RequestParam(value = "imageCategoryId", required = false) String imageCategoryId) {
+        return service.list(regionId, imageCategoryId);
     }
 
     @Operation(

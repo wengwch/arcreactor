@@ -1,10 +1,6 @@
 # local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
-# 新库先执行 sql/floating-ips.sql；已按旧结构建表的库执行 sql/migrations/add-floating-ip-port-mask.sql。
-# 已有 floating_ip 表还需执行 sql/migrations/add-floating-ip-projection-version.sql，增加投影版本列。
-# 旧布尔表执行 sql/migrations/migrate-floating-ip-status.sql，将 enabled/destroyed 合并为 status 并删除旧列。
-# 该迁移需要旧表已有 enabled、destroyed；缺少时先执行对应的 add-floating-ip-enabled.sql / add-floating-ip-destroyed.sql。
-# 新库或已迁移至 status 的库不要再增加旧布尔列；DESTROYED 记录保留投影版本，并从业务查询中排除。
-# 缺少 domain 字段时执行 sql/migrations/add-floating-ip-domain.sql，已有记录的域名为空。
+# 新库先执行 sql/floating-ips.sql，直接使用当前状态、域名和投影版本字段。
+# DESTROYED 记录保留投影版本，并从业务查询中排除。
 # 先执行 http/sys-network-router.http 中的公网网络请求，保存 csvPublicNetworkId，
 # 或把 extNetId 直接改为已存在的公网网络业务 ID；不能使用 OpenStack 网络 ID。
 # Test-SH-01 所属集群的 osAdminDefaultProjectId 应为 31205d8c26f4471cbed5f8c5a689a585。
