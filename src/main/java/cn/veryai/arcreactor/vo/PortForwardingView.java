@@ -10,6 +10,7 @@ import org.springframework.beans.BeanUtils;
 
 @Data
 public class PortForwardingView {
+    private String claimId;
     private String regionId;
     private String instanceId;
     private String userId;
