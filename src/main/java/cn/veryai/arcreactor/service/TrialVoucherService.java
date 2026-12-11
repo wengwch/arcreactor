@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,9 +31,18 @@ public class TrialVoucherService {
 
     public record OperationResult(boolean success, String error) {}
 
-    public List<TrialVoucherEntity> list(String userId) {
+    public List<TrialVoucherEntity> list(String userId, Boolean available, String gpuType) {
         if (!hasText(userId)) throw new BaseException(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
-        return repo.findByUser(userId);
+        String gpuTypeId = StringUtils.trimToNull(gpuType);
+        if (gpuTypeId != null && (gpuTypeId.length() > 255 || gpuTypeId.contains(","))) {
+            throw new BaseException(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
+        }
+        // The query already maps expired unused vouchers to EXPIRED.
+        return repo.findByUser(userId).stream()
+                .filter(voucher -> available == null || available == (voucher.getStatus() == Status.AVAILABLE))
+                .filter(voucher -> gpuTypeId == null || voucher.getGpuType().isEmpty()
+                        || voucher.getGpuType().contains(gpuTypeId))
+                .toList();
     }
 
     public TrialVoucherEntity get(String userId, String id) {

@@ -16,6 +16,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
@@ -66,7 +67,7 @@ public class LeaseController {
 
     @Operation(
         summary = "查询租约订单列表",
-        description = "查询当前用户指定租约的全部订单，包含支付、结算状态和租期信息，按订单更新时间倒序排列。")
+        description = "查询当前用户指定租约的全部订单，包含支付、结算状态和租期信息，按订单创建时间倒序排列。")
     @GetMapping("/{leaseId}/orders")
     public List<OrderView> listOrders(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
@@ -76,7 +77,7 @@ public class LeaseController {
 
     @Operation(
         summary = "查询租约列表",
-        description = "按更新时间查询当前用户的租约及关联实例，时间统一使用 ISO 8601 UTC 格式（如 2026-12-11T08:00:00.000Z），兼容带 UTC 偏移量的 ISO 8601 时间。包含开始时间，截止到结束时间之前。最多查询一年，可重复传入 phase 匹配任一租约状态，结果按创建时间倒序排列。")
+        description = "按更新时间查询当前用户的租约及关联实例，时间统一使用 ISO 8601 UTC 格式（如 2026-12-11T08:00:00.000Z），兼容带 UTC 偏移量的 ISO 8601 时间。包含开始时间，截止到结束时间之前。最多查询一年，terminated=true 查询已终止租约，terminated=false 查询其余阶段（含 TERMINATING），省略 terminated 查询全部。结果按创建时间倒序排列。")
     @GetMapping
     public List<LeaseView.WithInstance> listLeases(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
@@ -84,7 +85,7 @@ public class LeaseController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant startTime,
             @RequestParam(name = "endTime", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant endTime,
-            @RequestParam(name = "phase", required = false) List<LeaseState.Phase> phases) {
+            @RequestParam(name = "terminated", required = false) Boolean terminated) {
         Instant end = endTime == null ? Instant.now() : endTime;
         Instant earliestStart = end.atZone(ZoneOffset.UTC).minusYears(1).toInstant();
         Instant start = startTime == null ? earliestStart : startTime;
@@ -95,6 +96,12 @@ public class LeaseController {
             throw new BaseException(ErrorCode.BAD_REQUEST);
         }
 
+        List<LeaseState.Phase> phases = null;
+        if (terminated != null) {
+            phases = terminated ? List.of(LeaseState.Phase.TERMINATED)
+                    : Arrays.stream(LeaseState.Phase.values())
+                            .filter(value -> value != LeaseState.Phase.TERMINATED).toList();
+        }
         return leaseService.listWithInstances(userId, start, end, phases).stream()
                 .sorted(Comparator.comparing(
                         (LeaseView.WithInstance view) -> view.getLease().getCreatedAt(),

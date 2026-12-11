@@ -1,27 +1,27 @@
 package cn.veryai.arcreactor.web.api;
 
 import cn.veryai.arcreactor.actor.fip.model.ForwardingClaim;
-import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
+import cn.veryai.arcreactor.entity.InstanceViewEntity;
+import cn.veryai.arcreactor.exceptions.BaseException;
+import cn.veryai.arcreactor.i18n.ErrorCode;
+import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.service.InstanceQosService;
 import cn.veryai.arcreactor.service.InstanceQueryService;
 import cn.veryai.arcreactor.service.InstanceService;
-import cn.veryai.arcreactor.vo.CreateInstanceResult;
 import cn.veryai.arcreactor.vo.InstanceMutationResult;
-import cn.veryai.arcreactor.vo.InstanceView;
 import cn.veryai.arcreactor.vo.PortForwardingView;
 import cn.veryai.arcreactor.vo.RespWrapper;
-import cn.veryai.arcreactor.web.params.CreateInstanceParam;
 import cn.veryai.arcreactor.web.params.CreateUserForwardingParam;
 import cn.veryai.arcreactor.web.params.UpdateInstanceQosParam;
 import cn.veryai.arcreactor.web.params.UpdateInstanceRemarkParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Size;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.CurrentSecurityContext;
@@ -32,11 +32,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "实例管理", description = "创建、查询、重启和重建当前用户的实例，更新 QoS 并管理端口转发。")
+@Tag(name = "实例管理", description = "创建、查询、重启和重建当前用户的实例，获取 VNC 地址，更新 QoS 并管理端口转发。")
 @RestController
 @RequestMapping("/api/v1/instances")
 @RequiredArgsConstructor
@@ -44,6 +43,27 @@ public class InstanceController {
     private final InstanceService instanceService;
     private final InstanceQueryService instanceQueryService;
     private final InstanceQosService instanceQosService;
+    private final OpenStackClient openStackClient;
+
+    public record VNCURL(String url) {}
+
+    @Operation(summary = "获取实例 VNC 地址", description = "获取当前用户实例的 noVNC 控制台地址。")
+    @GetMapping("/{instanceId}/vnc")
+    public CompletionStage<VNCURL> getVncUrl(
+            @CurrentSecurityContext(expression = "authentication.name") String userId,
+            @PathVariable("instanceId") String instanceId) {
+        InstanceViewEntity instance = instanceQueryService.get(userId, instanceId);
+        if (StringUtils.isBlank(instance.getOsNovaServerId())) {
+            throw new BaseException(ErrorCode.INSTANCE_VNC_UNAVAILABLE);
+        }
+        OpenStackClient.ServerTarget target = new OpenStackClient.ServerTarget(
+                instance.getClusterId(), instance.getOsProjectId(), instance.getRegionId());
+        return openStackClient.getVncUrl(target, instance.getOsNovaServerId())
+                .handle((url, error) -> {
+                    if (error != null) throw new BaseException(ErrorCode.INSTANCE_VNC_UNAVAILABLE, error);
+                    return new VNCURL(url);
+                });
+    }
 
     @Operation(summary = "修改实例备注", description = "修改当前用户的实例备注，传入空字符串可清空备注。")
     @PutMapping("/{instanceId}/remark")

@@ -21,4 +21,5 @@ public class OrderViewEntity {
     private Instant periodStartsAt;
     private Instant periodEndsAt;
     private Instant periodActualEndsAt;
+    private Instant createdAt;
 }

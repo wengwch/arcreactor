@@ -67,7 +67,6 @@ CREATE TABLE IF NOT EXISTS hypervisor_host (
   updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (id),
   UNIQUE KEY uk_hypervisor_host_region_os_id (region_id, os_hypervisor_id),
-  INDEX idx_hypervisor_host_region_name (region_id, name),
   INDEX idx_hypervisor_host_candidate (
     hypervisor_status, region_id, hypervisor_type,
     available_vcpu, available_memory_gb, available_disk_gb, available_gpu)

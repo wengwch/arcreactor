@@ -10,22 +10,25 @@ import org.springframework.security.core.annotation.CurrentSecurityContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name = "体验券管理", description = "查询当前用户的 GPU 体验券。")
 @RestController
 @RequestMapping("/api/v1/trial-vouchers")
 @RequiredArgsConstructor
-public class TrialVoucherController {
+    public class TrialVoucherController {
     private final TrialVoucherService service;
 
     @Operation(
         summary = "查询体验券列表",
-        description = "查询当前用户的体验券列表及可用、锁定、已使用等状态。")
+        description = "查询当前用户的体验券。available=true 查询可用且未过期的券，false 查询不可用的券，省略则查询全部状态。gpuType 按 GPU 类型 ID 筛选，同时包含通用券。")
     @GetMapping
     public List<TrialVoucherEntity> list(
-            @CurrentSecurityContext(expression = "authentication.name") String userId) {
-        return service.list(userId);
+            @CurrentSecurityContext(expression = "authentication.name") String userId,
+            @RequestParam(name = "available", required = false) Boolean available,
+            @RequestParam(name = "gpuType", required = false) String gpuType) {
+        return service.list(userId, available, gpuType);
     }
 
     @Operation(

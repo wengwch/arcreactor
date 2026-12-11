@@ -17,8 +17,8 @@
 @hypervisorType = demo-hv-t4
 @instanceName = test-instance-003
 @instanceId = 68aff3e5-cf9a-4042-a9f8-40ad0ec98155
-@requestId = rental-example-006
-@leaseId = 56155bf7-bb1e-3584-a066-420db408b5fa
+@requestId = rental-example-001
+@leaseId = 2d0de676-3e34-3b2e-a333-30ee50e6f556
 @orderId = replace-with-current-renewal-or-settlement-orderId
 
 ### 创建租约；MONTH 固定 30 天，价格从 hypervisor_type 表查询
@@ -74,10 +74,17 @@ GET {{baseUrl}}/api/v1/leases
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 查询 2026 年 11 月（UTC）更新过且当前为 ACTIVE 或 SUSPENDED 的租约
+### 查询 2026 年 11 月（UTC）更新过且尚未终止的租约
 # 时间统一传 ISO 8601 UTC 字符串（带 Z，小数秒可有可无），前端可用 Date.toISOString() 生成。
 # 按更新时间筛选，包含 startTime，排除 endTime。结果按创建时间降序。
-GET {{baseUrl}}/api/v1/leases?startTime=2026-11-01T00:00:00Z&endTime=2026-12-01T00:00:00Z&phase=ACTIVE&phase=SUSPENDED
+# terminated=false 匹配除 TERMINATED 外的全部阶段，包含 TERMINATING。
+GET {{baseUrl}}/api/v1/leases?startTime=2026-11-01T00:00:00Z&endTime=2026-12-01T00:00:00Z&terminated=false
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 查询已终止的租约
+# terminated=true 仅匹配已完成终止的租约；省略 terminated 时不按终止状态筛选。
+GET {{baseUrl}}/api/v1/leases?terminated=true
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
@@ -136,7 +143,8 @@ POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/resume?userId={{userId}}
 Accept: application/json
 
 ### 查询租约订单列表
-# result 为订单数组，每项与订单详情结构一致，按订单更新时间降序排列。
+# result 为订单数组，每项与订单详情结构一致，按订单创建时间降序、订单 ID 升序排列。
+# 每项的 createdAt 为订单创建时间，使用 ISO 8601 UTC 格式。
 # 每项仅以字符串 trialVoucherId 返回该订单绑定的体验券 ID，钱包订单为 null，不返回 trialVoucher 对象。
 # 租约不存在或不属于当前用户时返回业务 code=404；租约存在但尚无订单投影时返回空列表。
 GET {{baseUrl}}/api/v1/leases/{{leaseId}}/orders
@@ -146,6 +154,7 @@ Accept: application/json
 ### 按已知 orderId 查询订单
 # 查询首期券订单时，将租约的 trialOrderId 填入 orderId。
 # 查询读取 order_view。订单创建事件完成投影前，详情返回业务 code=404。
+# createdAt 为订单创建时间，后续冻结、结算和重试不修改该值。
 # LOCKING / DEDUCTING 表示冻结或扣款未确认；SETTLED 表示结算完成，INSUFFICIENT_FUNDS 表示余额不足。
 # 订单响应的 trialVoucherId 非空表示首期券支付，后续钱包订单为 null；租约响应的 trialVoucherId 仍保留初始选券 ID。
 # REJECTED 为券业务拒绝，error 保存具体原因。

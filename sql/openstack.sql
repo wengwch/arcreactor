@@ -22,8 +22,7 @@ CREATE TABLE IF NOT EXISTS region (
   order_idx INT NOT NULL DEFAULT 0,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   PRIMARY KEY (id),
-  INDEX idx_region_cluster (cluster_id),
-  INDEX idx_region_enabled (cluster_id, enabled)
+  INDEX idx_region_cluster (cluster_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS image_category (

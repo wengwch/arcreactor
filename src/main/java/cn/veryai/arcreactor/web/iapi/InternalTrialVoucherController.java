@@ -35,7 +35,7 @@ public class InternalTrialVoucherController {
     @Operation(summary = "查询指定用户的体验券列表")
     @GetMapping
     public List<TrialVoucherEntity> list(@RequestParam("userId") String userId) {
-        return service.list(userId);
+        return service.list(userId, null, null);
     }
 
     @Operation(summary = "查询指定用户的体验券详情")

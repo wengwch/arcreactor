@@ -31,6 +31,5 @@ CREATE TABLE IF NOT EXISTS sys_router (
   os_shared_net_id VARCHAR(255),
   region_id VARCHAR(255) NOT NULL,
   PRIMARY KEY (id),
-  INDEX idx_sys_router_region (region_id),
-  INDEX idx_sys_router_ext_net (ext_net_id)
+  INDEX idx_sys_router_region (region_id)
 ) ENGINE=InnoDB;

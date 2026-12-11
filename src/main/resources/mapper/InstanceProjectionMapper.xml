@@ -76,7 +76,7 @@
           #{spec.memoryGb,jdbcType=BIGINT},
           #{spec.diskGb,jdbcType=BIGINT},
           #{spec.gpuCount,jdbcType=INTEGER},
-          COALESCE(#{spec.flavor.vram,jdbcType=INTEGER}, 0),
+          #{spec.flavor.vram,jdbcType=INTEGER},
           NULL,
           #{spec.network.segmentationId,jdbcType=INTEGER},
           #{spec.cloudInit.username,jdbcType=VARCHAR},

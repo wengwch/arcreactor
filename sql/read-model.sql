@@ -8,9 +8,7 @@ CREATE TABLE IF NOT EXISTS user_cluster_project (
   resource_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
-  PRIMARY KEY (user_id, cluster_id),
-  INDEX idx_user_project_cluster_phase (cluster_id, phase),
-  INDEX idx_user_project_os_id (cluster_id, os_project_id)
+  PRIMARY KEY (user_id, cluster_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS user_region_share (
@@ -35,10 +33,7 @@ CREATE TABLE IF NOT EXISTS user_region_share (
   resource_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
-  PRIMARY KEY (user_id, share_id),
-  INDEX idx_user_share_region_kind (user_id, region_id, share_kind),
-  INDEX idx_user_share_region_phase (region_id, phase),
-  INDEX idx_user_share_os_id (region_id, os_share_id)
+  PRIMARY KEY (user_id, share_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS user_region_network (
@@ -57,9 +52,7 @@ CREATE TABLE IF NOT EXISTS user_region_network (
   resource_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
-  PRIMARY KEY (user_id, region_id),
-  INDEX idx_user_network_region_phase (region_id, phase),
-  INDEX idx_user_network_os_id (region_id, os_network_id)
+  PRIMARY KEY (user_id, region_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS user_region_router (
@@ -76,9 +69,7 @@ CREATE TABLE IF NOT EXISTS user_region_router (
   resource_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
-  PRIMARY KEY (user_id, region_id),
-  INDEX idx_user_router_region_phase (region_id, phase),
-  INDEX idx_user_router_os_id (region_id, os_router_id)
+  PRIMARY KEY (user_id, region_id)
 ) ENGINE=InnoDB;
 
 -- Hypervisor resources and confirmed instance counts are part of hypervisor_host; create it with sql/hypervisors.sql.
@@ -156,12 +147,9 @@ CREATE TABLE IF NOT EXISTS instance_view (
   workflow_version BIGINT NOT NULL,
   created_at DATETIME(6),
   updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  INDEX idx_instance_hypervisor (hypervisor_id),
   INDEX idx_instance_phase (phase),
-  INDEX idx_instance_nova_server (os_nova_server_id),
-  INDEX idx_instance_user_region_created (user_id, region_id, created_at),
-  INDEX idx_instance_region_phase_created (region_id, phase, created_at),
-  INDEX idx_instance_request (request_id)
+  INDEX idx_instance_user_region_created (user_id, region_id, created_at DESC),
+  INDEX idx_instance_region_phase_created (region_id, phase, created_at)
 ) ENGINE=InnoDB;
 
 -- QoS target history and the current target are registered atomically before remote submission.
@@ -180,8 +168,7 @@ CREATE TABLE IF NOT EXISTS instance_qos_record (
   updated_at DATETIME(6) NOT NULL,
   cancelled_at DATETIME(6) NULL,
   expired_at DATETIME(6) NULL,
-  INDEX idx_instance_qos_history (instance_id, created_at, id),
-  INDEX idx_instance_qos_phase (phase, instance_id)
+  INDEX idx_instance_qos_history (instance_id, created_at DESC)
 ) ENGINE=InnoDB;
 
 -- The current service-registered QoS target per instance, retained until replacement or expiry registration.
@@ -196,8 +183,7 @@ CREATE TABLE IF NOT EXISTS instance_current_qos (
   replaced_record_id VARCHAR(255) NULL COMMENT 'Previously registered QoS record ID',
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
-  UNIQUE KEY uk_instance_current_qos_instance (instance_id),
-  INDEX idx_instance_current_qos_expiry (phase, expires_at, instance_id)
+  UNIQUE KEY uk_instance_current_qos_instance (instance_id)
 ) ENGINE=InnoDB;
 
 -- One lifecycle record per claim on a floating IP, including failed and deleted mappings.
@@ -226,8 +212,6 @@ CREATE TABLE IF NOT EXISTS port_forwarding (
   deleted_at DATETIME(6) NULL,
   PRIMARY KEY (floating_ip_id, claim_id),
   INDEX idx_port_forwarding_instance (instance_id, internal_port),
-  INDEX idx_port_forwarding_claim_phase (claim_id, phase),
-  INDEX idx_port_forwarding_user_region (user_id, region_id),
-  INDEX idx_port_forwarding_region_phase (region_id, phase),
-  INDEX idx_port_forwarding_external (region_id, os_floating_ip_id, external_port)
+  INDEX idx_port_forwarding_claim (claim_id),
+  INDEX idx_port_forwarding_user (user_id)
 ) ENGINE=InnoDB;

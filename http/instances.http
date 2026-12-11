@@ -88,7 +88,7 @@ Cookie: SESSION=MWQ0ZDIyODMtMDM2Ny00YzBjLTk4Y2QtMTFkOTFmMzQzNmYw
 ### 5. 查询实例创建状态和 SSH、Jupyter 连接信息
 # 通过数据库投影查看 phase、failureCode 和 failureMessage。HTTP 202 后，实例首次投影前可能返回业务 code=404。
 # 公开/内部实例详情、列表及租约关联 instance 均返回 vram（总显存 GB），例如单张 16 GB 显卡返回 "vram":16。
-# 新实例保存规格 flavor.vram 快照，该值已包含 GPU 数量，不再相乘；无 GPU、旧事件缺字段及旧表新增列均默认 0，不查询目录补齐历史显存。
+# 实例投影直接保存规格 flavor.vram 快照，该值已包含 GPU 数量，不再相乘；无 GPU 的快照值为 0。
 # SSH 使用 sshUsername、sshPort，主机名优先取 sshDomain，为空时取 sshIP。
 # Jupyter 使用 jupyterDomain 或 jupyterIP、jupyterPort 和 jupyterToken。
 # 通过第 13 项查看每条端口转发的状态，通过第 10b/10c 项查看 QoS 操作记录。
@@ -110,6 +110,12 @@ Content-Type: application/json
 {
   "remark": "训练环境"
 }
+
+### 5c. 获取当前用户实例的 noVNC 地址
+# 成功时 result 为 VNCURL 对象，result.url 是控制台地址；服务器未创建或控制台不可用时返回业务 code=11738。
+GET {{baseUrl}}/api/v1/instances/{{instanceId}}/vnc
+X-TEST-USERID: {{userId}}
+Accept: application/json
 
 ### 6. 内部服务删除运行中或创建失败的实例
 # 创建失败停留在 FAILED，保留资源和失败原因，不自动清理；先排查，再单独执行此请求。

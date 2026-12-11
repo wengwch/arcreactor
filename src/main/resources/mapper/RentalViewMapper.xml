@@ -94,7 +94,7 @@
 
     <sql id="orderColumns">
         order_id, user_id, lease_id, amount, phase, deduct_amount, error, trial_voucher_id,
-        gpu_type, trial_hours, period_starts_at, period_ends_at, period_actual_ends_at
+        gpu_type, trial_hours, period_starts_at, period_ends_at, period_actual_ends_at, created_at
     </sql>
 
     <select id="findOrderByUserAndId" resultType="cn.veryai.arcreactor.entity.OrderViewEntity">
@@ -109,7 +109,7 @@
         FROM order_view
         WHERE lease_id = #{leaseId}
           AND user_id = #{userId}
-        ORDER BY updated_at DESC, order_id
+        ORDER BY created_at DESC, order_id
     </select>
 
 </mapper>

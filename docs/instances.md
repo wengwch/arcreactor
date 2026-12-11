@@ -867,7 +867,7 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 名称在创建实例或受理租约时保存，投影直接使用创建事件中的规格快照。零 GPU 规格的 `gpuName` 为 `null`，缺少硬件类型记录时对应名称也为 `null`。
 公开和内部实例列表、详情均返回 `vram`，表示实例总显存，单位为 GB；租约关联的 `instance` 同样返回该字段。
 创建实例或受理租约时保存 `InstanceFlavor.vram` 快照，再随实例事件投影写入 `instance_view.vram`。规格目录的 `flavor.vram` 已包含 GPU 数量，不再乘以 GPU 数量，例如两张 16 GB 显卡对应 `vram=32`。
-无 GPU 的实例返回 `vram=0`。旧事件缺少 `vram` 时默认使用 `0`，不查询规格目录补齐历史显存。
+无 GPU 的实例返回 `vram=0`。投影直接写入创建事件的显存快照。
 列表和详情均包含以下连接字段。账号凭据来自实例创建规格，公网地址和端口在对应转发确认创建时更新。
 
 | 字段 | 含义 |
@@ -932,6 +932,20 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
 按上例访问 SSH 可执行 `ssh -p 10000 clouduser@gateway.example.com`，密码取自 `sshPasswd`。
 JupyterLab 的示例地址为 `http://gateway.example.com:10001/lab?token=<jupyterToken>`。
 `ACTIVE` 表示 SSH 连通性检查已通过且资源预留已确认。JupyterLab 和其他 cloud-init 服务可能仍在启动。
+
+## 获取 VNC 地址
+
+`GET /api/v1/instances/{instanceId}/vnc` 获取当前认证用户实例的 noVNC 控制台地址，无请求体。
+成功返回 HTTP `200`，响应 `result` 为 `VNCURL` 对象，通过 `url` 字段返回控制台地址，例如：
+
+```json
+{"code":200,"result":{"url":"https://console.example.com/vnc_auto.html?token=example"}}
+```
+
+接口先通过 `instance_view` 校验实例归属，再直接调用 `OpenStackClient`，使用实例记录中的区域、项目和 Nova 服务器 ID 获取地址。
+OpenStack 调用会核对服务器的项目归属，不限制本地 `phase` 为 `ACTIVE`，控制台是否可用由 Nova 判断。
+URL 每次请求时获取，不写入 Actor 状态或读模型。实例不存在或不属于当前用户时返回业务 `code=404`；
+服务器尚未创建、控制台返回空地址或 OpenStack 调用失败时返回业务 `code=11738`。
 
 ## 查询端口转发
 
@@ -1233,7 +1247,7 @@ ask 和底层 HTTP 的通信超时不代表清理已撤销，调用方应通过 
 解析；Share 按 `(user_id, share_id)` 唯一保存，网络和路由仍按 `(user_id, region_id)` 唯一保存。
 `user_region_share.share_kind` 保存 `SYSTEM` 或 `USER`，`share_type` 继续保存 Manila 类型。
 UserActor 串行处理同一用户的创建命令，保证每个区域的两种 Share 各自最多创建一个。
-投影使用主键 `(user_id, share_id)` 写入事件对应的 Share，普通索引 `(user_id, region_id, share_kind)` 用于按区域和类型查询。
+投影写入、共享详情查询和删除确认均使用主键 `(user_id, share_id)` 定位对应的 Share。
 
 | 表 | 事件 | 保存内容 |
 | --- | --- | --- |
@@ -1416,7 +1430,7 @@ QoS 删列迁移保留已有速率、独立 QoS 表、事件日志和投影偏�
 已有库若缺少镜像目录字段，需按 `sql/read-model.sql` 补齐 `instance_view` 表结构。实例列表和详情均读取该表中的 `image_category_id`、`image_id`、`image_name`。创建事件缺少镜像快照时，这些字段为 `null`，投影不查询当前镜像目录补齐。
 部署前执行 `sql/migrations/rename-image-category-id.sql`，将 `image` 和 `instance_view` 的 `category_id` 原地改名为 `image_category_id`。实例和租约的事件及快照统一使用 `imageCategoryId`。
 本地规格 ID 和硬件名称直接来自创建事件中的规格快照。创建事件缺少该快照时，`flavor_id`、`cpu_name`、`gpu_name` 为 `null`，投影不查询当前规格目录补齐。
-已有数据库在部署前执行[实例显存迁移脚本](../sql/migrations/add-instance-vram.sql)，仅为 `instance_view` 增加 `vram INT NOT NULL DEFAULT 0`，历史记录默认值为 `0`。旧事件缺少显存字段时也按 `0` 投影，不查询规格目录补齐历史显存。新创建的实例继续使用创建时保存的总显存快照。
+新库使用 [sql/read-model.sql](../sql/read-model.sql) 创建 `instance_view.vram`，类型为 `INT NOT NULL DEFAULT 0`。实例创建事件携带总显存快照，投影直接保存该值。
 缺少 SSH/Jupyter 连接字段时先执行 `sql/migrations/add-instance-connection-fields.sql`；脚本只加列，历史记录的账号凭据和 IP 为 `null`、端口为 `0`。
 已有实例需重建实例读模型并从创建事件开始重放，才能补齐这些字段；仅重置投影进度会被已有 `workflow_version` 拦截。
 已有库通过[实例备注迁移脚本](../sql/migrations/add-instance-remark.sql)添加 `remark` 列。备注由接口直接写入，重建读模型前应备份 `instance_id` 和 `remark`，待重放完成后按实例 ID 恢复备注。

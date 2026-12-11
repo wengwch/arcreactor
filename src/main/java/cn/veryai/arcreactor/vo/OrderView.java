@@ -24,10 +24,12 @@ public class OrderView {
     private Instant periodStartsAt;
     private Instant periodEndsAt;
     private Instant periodActualEndsAt;
+    private Instant createdAt;
 
     public static OrderView from(OrderViewEntity order) {
         return new OrderView(order.getOrderId(), order.getUserId(), order.getLeaseId(), order.getAmount(),
                 order.getPhase(), order.getDeductAmount(), order.getError(), order.getTrialVoucherId(),
-                order.getPeriodStartsAt(), order.getPeriodEndsAt(), order.getPeriodActualEndsAt());
+                order.getPeriodStartsAt(), order.getPeriodEndsAt(), order.getPeriodActualEndsAt(),
+                order.getCreatedAt());
     }
 }

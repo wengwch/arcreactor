@@ -20,12 +20,13 @@
     <insert id="insertCreated">
         INSERT INTO order_view
           (order_id, user_id, lease_id, amount, trial_voucher_id, gpu_type, trial_hours,
-           phase, deduct_amount, error, workflow_version, updated_at)
+           phase, deduct_amount, error, workflow_version, created_at, updated_at)
         VALUES
           (#{orderId,jdbcType=VARCHAR}, #{userId,jdbcType=VARCHAR}, #{leaseId,jdbcType=VARCHAR},
            #{amount,jdbcType=DECIMAL}, #{trialVoucherId,jdbcType=VARCHAR}, #{gpuType,jdbcType=VARCHAR},
            #{trialHours,jdbcType=INTEGER}, 'LOCKING', NULL, NULL,
-           #{version,jdbcType=BIGINT}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
+           #{version,jdbcType=BIGINT}, #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+           #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
     </insert>
 
     <update id="updateLocked">

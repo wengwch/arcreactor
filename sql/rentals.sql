@@ -37,8 +37,8 @@ CREATE TABLE IF NOT EXISTS lease_view (
   created_at DATETIME(6) NULL,
   updated_at DATETIME(6) NOT NULL,
   PRIMARY KEY (lease_id),
-  INDEX idx_lease_due (next_action_at, lease_id),
-  INDEX idx_lease_user (user_id, updated_at, lease_id)
+  INDEX idx_lease_due (next_action_at),
+  INDEX idx_lease_user (user_id, updated_at DESC)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS order_view (
@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS order_view (
   deduct_amount DECIMAL(19,2),
   error TEXT,
   workflow_version BIGINT NOT NULL,
+  created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   PRIMARY KEY (order_id),
-  INDEX idx_order_lease (lease_id, updated_at, order_id)
+  INDEX idx_order_lease (lease_id, created_at DESC)
 ) ENGINE=InnoDB;

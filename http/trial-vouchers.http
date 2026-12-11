@@ -30,7 +30,20 @@ Accept: application/json
 }
 
 ### 用户查询自己的体验券
+# 不传 available 和 gpuType 时，返回所有状态及 GPU 类型的券。
 GET {{baseUrl}}/api/v1/trial-vouchers
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 查询指定 GPU 类型可用的体验券
+# available=true 要求 AVAILABLE 且未过期；gpuType 同时匹配指定类型的券和通用券。
+# 两个参数均可单独使用；gpuType 传单个 GPU 类型 ID。
+GET {{baseUrl}}/api/v1/trial-vouchers?available=true&gpuType={{gpuType}}
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 查询不可用的体验券，包括过期、锁定、已使用和禁用的券
+GET {{baseUrl}}/api/v1/trial-vouchers?available=false
 X-TEST-USERID: {{userId}}
 Accept: application/json
 

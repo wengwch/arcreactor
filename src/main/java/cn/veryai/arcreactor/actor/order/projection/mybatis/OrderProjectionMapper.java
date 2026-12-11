@@ -18,7 +18,7 @@ public interface OrderProjectionMapper {
             @Param("gpuType") String gpuType,
             @Param("trialHours") Integer trialHours,
             @Param("version") long version,
-            @Param("updatedAt") Instant updatedAt);
+            @Param("createdAt") Instant createdAt);
 
     int updateLocked(
             @Param("orderId") String orderId,

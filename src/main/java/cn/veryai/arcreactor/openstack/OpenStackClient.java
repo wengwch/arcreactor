@@ -1536,6 +1536,21 @@ public class OpenStackClient {
     }, NOVA_EXECUTOR);
   }
 
+  public CompletionStage<String> getVncUrl(ServerTarget target, String osServerId) {
+    return CompletableFuture.supplyAsync(() -> {
+      requireServerText(osServerId, "osServerId");
+      String region = resolveServerRegion(target);
+      Server server = getServer(region, target.osProjectId(), osServerId);
+      if (server == null) throw new OpenStackOperationException("Nova server no longer exists", null);
+      VNCConsole console = getOsAdminClient(region, target.osProjectId()).compute().servers()
+          .getVNCConsole(osServerId, VNCConsole.Type.NOVNC);
+      if (console == null || StringUtils.isBlank(console.getURL())) {
+        throw new OpenStackOperationException("Nova returned no VNC console URL", null);
+      }
+      return console.getURL();
+    }, NOVA_EXECUTOR);
+  }
+
   public CompletionStage<Void> rebootServer(ServerTarget target, String osServerId) {
     return submitServerAction(target, osServerId,
         client -> client.compute().servers().reboot(osServerId, RebootType.HARD));

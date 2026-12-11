@@ -17,6 +17,6 @@ CREATE TABLE IF NOT EXISTS trial_voucher (
   used_at DATETIME(6) NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uk_trial_voucher_order (locked_order_id),
-  INDEX idx_trial_voucher_user (user_id, created_at, id),
+  INDEX idx_trial_voucher_user (user_id, created_at DESC),
   CONSTRAINT chk_trial_voucher_hours CHECK (hours > 0)
 ) ENGINE=InnoDB;
