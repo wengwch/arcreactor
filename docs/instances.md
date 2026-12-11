@@ -1492,6 +1492,7 @@ Actor 的计数为空不能证明外部操作已经结束。
 重新启用宿主机时，投影将 `hypervisor_host.hypervisor_status` 更新为 `ACTIVE`，并在同一事务中清空宿主机和本次维护计划所记录实例的预计维护时间。
 实例视图通过 `expectedMaintenanceTime` 返回维护时间，使用 ISO 8601 UTC 字符串，例如 `2026-11-25T10:30:00Z`。
 已有数据库在升级前需执行[实例维护时间迁移](../sql/migrations/add-instance-expected-maintenance-time.sql)添加该列。初始值为 `NULL`，在设置维护计划时按事件中的实例 ID 写入。
+`hypervisor_host.expected_maintenance_time` 和 `instance_view.expected_maintenance_time` 均使用 `DATETIME(6)` 保存 UTC 时间。旧库中这两个列原本也是 `DATETIME`，切换 UTC 时必须按历史实际写入时区转换已有值，不能仅改连接配置；步骤见[数据库时间](running.md#数据库时间)。
 `running_vms` 只统计 Actor 已确认且未释放的实例分配，与资源增减在同一条 SQL 中更新，
 并与 `resource_version` 在同一 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset。`CapacityUpdated` 将预留计数和 `running_vms` 置零，
 此时 Actor 已保证没有预留和分配；人工同步、修改 GPU 数量及单独更新状态不修改这些计数。

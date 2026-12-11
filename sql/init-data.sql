@@ -8,6 +8,9 @@
 -- No actor journals, snapshots, offsets or projection rows are seeded: those are
 -- managed by Pekko and must be populated through the application's event flow.
 
+-- DATETIME columns contain UTC values, including values produced by CURRENT_TIMESTAMP.
+SET SESSION time_zone = '+00:00';
+
 START TRANSACTION;
 
 -- Hardware dictionaries. Memory uses GB (1024 MB); disk capacities use GiB.

@@ -32,6 +32,61 @@ Spring Boot Maven 插件会创建应用 JVM；只设置 Maven 自身的 JVM 参�
 java --add-opens=java.base/java.lang=ALL-UNNAMED -jar target/arcreactor-0.0.1-SNAPSHOT.jar
 ```
 
+## 数据库时间
+
+数据库中表示绝对时间的日期时间列统一使用 `DATETIME(6)`，保存 UTC 日历时间，精度为微秒。
+这包括业务表时间、Pekko 事件日志的 `db_timestamp`，以及投影的 `timestamp_offset`、`timestamp_consumed`。
+`DATETIME` 本身不保存时区，因此 JDBC、R2DBC 和执行运维 SQL 的会话都必须按 UTC 读写。
+已有 `BIGINT` 时间列保留原类型和数值，包括快照的 `write_timestamp`、投影管理表的 `last_updated`；
+它们沿用框架的 epoch 时间约定，不参与日期时间列转换。
+MyBatis XML 中的 `jdbcType=TIMESTAMP` 表示 JDBC 日期时间类型，不是 MySQL 物理列类型；
+现有 `InstantTypeHandler` 和这些映射继续用于 `Instant` 与 `DATETIME(6)` 的读写。
+
+JDBC URL 默认配置 `connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&preserveInstants=true`。
+`DATABASE_URL` 仍可覆盖整个 URL，部署时提供的覆盖值也必须包含这三个参数，不能沿用旧的 `GMT+8` URL。
+R2DBC 通过 `UtcMySqlConnectionFactoryOptionsCustomizer` 在 Pekko 构造连接选项后固定同样的三个参数，
+确保连接编解码和 MySQL 会话都使用 UTC。`CURRENT_TIMESTAMP(6)`、`NOW(6)` 等函数依赖会话时区，
+手工导入或写入这些表前也应设置 `SET SESSION time_zone = '+00:00'`。
+
+Pekko 的 MySQL 查询使用 `UNIX_TIMESTAMP()` 处理时间分桶。要让该链路处理 2038 年之后的时间，
+数据库需为 **MySQL 8.0.28 或以上版本，并运行在 64 位平台**；仅确认是 MySQL 8 不足以判断。
+部署前可用 `SELECT VERSION(), @@version_compile_machine` 确认版本和构建平台。
+较早的 MySQL 8.0 或 32 位环境仍受该函数的 2038 年范围限制，单独修改列类型不能解决查询链路的限制。
+参见 [MySQL 8.0.28 的时间函数变更](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-28.html)。
+
+已有库按以下顺序切换；新库直接使用当前建表 SQL，不运行这份旧库迁移：
+
+1. 暂停业务入口，停止所有应用节点、Actor 定时任务、到期扫描、投影及其他数据库写入者，等待在途事务结束。备份目标库的结构和数据，确保事件日志、读模型及投影进度来自同一备份点，并确认备份可恢复。
+2. 分别核对 `hypervisor_host.expected_maintenance_time` 和 `instance_view.expected_maintenance_time` 已有值的实际历史时区。它们原本就是不含时区的 `DATETIME`，不能仅依据旧 JDBC URL 推断。若已有值代表北京时间，源偏移填 `+08:00`；已有值代表 UTC 或列全为空时填 `+00:00`。两个列的偏移可以不同；同一列混有多种偏移或受夏令时影响时，需要先按记录来源制定转换方案，不能套用一个固定偏移。
+3. 审核 [UTC 日期时间迁移脚本](../sql/migrations/migrate-time-columns-to-utc-datetime.sql) 的列清单，编辑脚本顶部的三个 `SET` 值，再在已选择目标数据库的独立 MySQL 连接中执行整个脚本。三个变量的默认值都是 `NULL`，不能只在执行文件前设置会话变量，因为文件顶部会重新赋值。连接应开启 `autocommit`、没有未完成事务，并且不启用 `NO_BACKSLASH_ESCAPES`；不要用事务包裹脚本或使用客户端的 `--force` 选项跳过错误。
+4. 确认脚本返回 `Complete`，且迁移标记中的 `completed_at` 非空后，再启动使用 UTC JDBC/R2DBC 配置的新版本。检查实际部署的 `DATABASE_URL` 已同步 UTC 参数，待投影恢复消费后再开放业务入口。
+
+| 脚本顶部变量 | 必填值 |
+| --- | --- |
+| `@utc_datetime_migration_confirmation` | 完成停写及备份核验后填 `WRITES_STOPPED_AND_BACKUP_VERIFIED` |
+| `@hypervisor_maintenance_source_utc_offset` | 宿主机维护时间的历史固定偏移，例如 `+08:00` 或 `+00:00` |
+| `@instance_maintenance_source_utc_offset` | 实例维护时间的历史固定偏移，独立核对，例如 `+08:00` 或 `+00:00` |
+
+填好脚本后，可在仓库根目录用 MySQL 客户端执行。以下 `DB_HOST`、`DB_USER`、`DB_NAME` 是待替换的连接信息，密码通过客户端提示输入：
+
+```shell
+mysql --host=DB_HOST --port=3306 --user=DB_USER --password --database=DB_NAME < sql/migrations/migrate-time-columns-to-utc-datetime.sql
+```
+
+源偏移必须使用 `±HH:MM`，范围为 `-13:59` 至 `+14:00`，即使列全为空也要显式填写。
+脚本先在同一事务中将两个旧 `DATETIME` 维护时间按各自偏移转换为 UTC，并保存转换标记；
+其他旧 `TIMESTAMP(6)` 列则在 `time_zone='+00:00'` 的会话中改为 `DATETIME(6)`，保留同一绝对时刻对应的 UTC 值。
+迁移保留列的空值、默认值、`ON UPDATE` 和注释定义，不转换 `BIGINT` 时间字段、事件或快照载荷。
+脚本结束时恢复该连接原有的时区及 `group_concat_max_len`；之后的手工写入仍需自行保证 UTC 会话。
+
+迁移要求清单中的 48 个时间列存在且类型、精度符合预期，结构不匹配时会停止，需先核对实际结构。
+没有本迁移标记、但原 `TIMESTAMP` 列已被改为 `DATETIME` 时也会拒绝执行，必须先核对之前的转换方式和数据时区。
+较旧库缺少清单中的列时，应按实际结构制定迁移顺序，不能直接套用已改为 `DATETIME` 的新版本增量 DDL 后重跑。
+DDL 会隐式提交，部分 DDL 失败时要继续停写，排查后使用**完全相同的源偏移**重新运行脚本，
+不能直接重新启动旧时区应用。`_arcreactor_utc_datetime_migration` 保存源偏移、维护时间转换标记及完成时间；
+重跑会跳过已完成的转换，不能删除或编辑标记以强制重跑，否则可能重复扣减历史偏移。
+若从备份恢复，数据与迁移标记必须恢复到同一状态。脚本不由应用自动执行。
+
 ## R2DBC 投影与重建
 
 六类事件投影统一使用 `R2dbcProjection.atLeastOnceAsync`，通过公共 `projection-query` 配置读取 R2DBC

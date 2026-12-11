@@ -34,7 +34,7 @@ spring:
       redis:
         namespace: "${SESSION_REDIS_NAMESPACE:arc-reactor:session}"
   datasource:
-    url: "${DATABASE_URL:jdbc:mysql://localhost:3306/arc_reactor?useUnicode=true&characterEncoding=utf8&connectionTimeZone=GMT%2B8&forceConnectionTimeZoneToSession=true&preserveInstants=true}"
+    url: "${DATABASE_URL:jdbc:mysql://localhost:3306/arc_reactor?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&preserveInstants=true}"
     username: "${DATABASE_USER:root}"
     password: "${DATABASE_PASSWORD:123456}"
     hikari:

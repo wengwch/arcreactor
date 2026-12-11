@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS hypervisor_host (
   reserved_gpu INT NOT NULL DEFAULT 0,
   available_gpu INT GENERATED ALWAYS AS (gpus - used_gpus - reserved_gpu) STORED,
   resource_version BIGINT NOT NULL DEFAULT 0,
-  updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (id),
   UNIQUE KEY uk_hypervisor_host_region_os_id (region_id, os_hypervisor_id),
   INDEX idx_hypervisor_host_region_name (region_id, name),

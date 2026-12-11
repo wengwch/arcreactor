@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS image (
   gpu_driver_id VARCHAR(255),
   os_image_id VARCHAR(255) NOT NULL,
   region_id VARCHAR(255) NOT NULL,
-  created_at TIMESTAMP(6) NULL DEFAULT NULL,
+  created_at DATETIME(6) NULL DEFAULT NULL,
   CONSTRAINT fk_image_gpu_driver FOREIGN KEY (gpu_driver_id) REFERENCES gpu_driver (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 

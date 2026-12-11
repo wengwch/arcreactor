@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS pekko_projection_timestamp_offset_store
     slice              INT          NOT NULL,
     persistence_id     VARCHAR(255) NOT NULL,
     seq_nr             BIGINT       NOT NULL,
-    timestamp_offset   TIMESTAMP(6) NOT NULL,
-    timestamp_consumed TIMESTAMP(6) NOT NULL,
+    timestamp_offset   DATETIME(6) NOT NULL,
+    timestamp_consumed DATETIME(6) NOT NULL,
     PRIMARY KEY (slice, projection_name, timestamp_offset, persistence_id, seq_nr)
 ) ENGINE = InnoDB;

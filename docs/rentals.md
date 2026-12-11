@@ -317,6 +317,7 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 详情记录尚未投影或属于其他用户时返回业务 `code = 404`。
 
 建表使用 [sql/rentals.sql](../sql/rentals.sql)，金额列统一为 `DECIMAL(19,2)`，单位为元。
+租约、订单和体验券的日期时间列统一为 `DATETIME(6)`，保存 UTC 时间；连接配置和已有库切换步骤见[数据库时间](running.md#数据库时间)。
 `total_amount` 定义为 `DECIMAL(19,2) NOT NULL DEFAULT 0.00`。已有表可执行 [total_amount 加列脚本](../sql/migrations/add-lease-total-amount.sql)，脚本只执行 DDL，不回填金额。仅加列不会恢复既有租约的累计金额；重建读模型须使用完整的新格式租约事件，其中 `PurchaseLocked` 和 `SettlementCompleted` 均包含 `totalAmount`。投影直接恢复事件保存的总计。
 六类投影共用 [sql/persistence.sql](../sql/persistence.sql) 定义的时间戳进度表 `pekko_projection_timestamp_offset_store` 和管理状态表 `pekko_projection_management`。
 
