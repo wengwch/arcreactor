@@ -19,6 +19,10 @@ public class TrialVoucherRepo {
 
     public List<TrialVoucherEntity> findByUser(String userId) { return mapper.findByUser(userId); }
 
+    public List<TrialVoucherEntity> findAll(String userId, TrialVoucherEntity.Status status) {
+        return mapper.findAll(userId, status);
+    }
+
     public int lock(String id, String userId, String orderId, String gpuType, int hours) {
         return mapper.lock(id, userId, orderId, gpuType, hours);
     }

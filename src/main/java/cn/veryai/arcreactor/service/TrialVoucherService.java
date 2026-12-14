@@ -45,6 +45,13 @@ public class TrialVoucherService {
                 .toList();
     }
 
+    public List<TrialVoucherEntity> listInternal(String userId, Status status) {
+        if (userId != null && (!hasText(userId) || userId.length() > 255)) {
+            throw new BaseException(ErrorCode.TRIAL_VOUCHER_INVALID_REQUEST);
+        }
+        return repo.findAll(userId, status);
+    }
+
     public TrialVoucherEntity get(String userId, String id) {
         TrialVoucherEntity voucher = repo.findById(id);
         if (voucher == null || !Objects.equals(userId, voucher.getUserId())) {

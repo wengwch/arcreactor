@@ -27,4 +27,8 @@ public class FloatingIpRepo {
     public List<FloatingIpEntity> findByRegionId(String regionId) {
         return mapper.findByRegionId(regionId);
     }
+
+    public List<FloatingIpEntity> findAll(String regionId, Status status) {
+        return mapper.findAll(regionId, status);
+    }
 }

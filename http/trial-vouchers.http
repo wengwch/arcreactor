@@ -56,6 +56,15 @@ Accept: application/json
 GET {{baseUrl}}/iapi/v1/trial-vouchers?userId={{userId}}
 Accept: application/json
 
+### 内部服务查询所有体验券
+# userId、status 均可省略；status=EXPIRED 按当前时间计算。
+GET {{baseUrl}}/iapi/v1/trial-vouchers
+Accept: application/json
+
+### 内部服务按状态筛选体验券
+GET {{baseUrl}}/iapi/v1/trial-vouchers?status=AVAILABLE
+Accept: application/json
+
 ### 内部服务查询指定用户的券详情
 GET {{baseUrl}}/iapi/v1/trial-vouchers/{{voucherId}}?userId={{userId}}
 Accept: application/json

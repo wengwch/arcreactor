@@ -7,6 +7,8 @@ import cn.veryai.arcreactor.web.params.SaveFloatingIpParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
@@ -26,6 +29,14 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 @RequiredArgsConstructor
 public class InternalFloatingIpController {
     private final FloatingIpService floatingIpService;
+
+    @Operation(summary = "查询所有浮动 IP", description = "可按区域和状态筛选；不传筛选条件时包含已销毁记录。")
+    @GetMapping
+    public List<FloatingIpEntity> list(
+            @RequestParam(name = "regionId", required = false) @Size(max = 255) String regionId,
+            @RequestParam(name = "status", required = false) Status status) {
+        return floatingIpService.list(regionId, status);
+    }
 
     @Operation(
         summary = "创建浮动 IP",

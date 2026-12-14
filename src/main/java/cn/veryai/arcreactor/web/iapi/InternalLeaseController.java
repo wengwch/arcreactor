@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.web.iapi;
 
+import cn.veryai.arcreactor.actor.lease.model.LeaseState;
 import cn.veryai.arcreactor.service.LeaseService;
 import cn.veryai.arcreactor.vo.LeaseView;
 import cn.veryai.arcreactor.vo.RespWrapper;
@@ -48,10 +49,12 @@ public class InternalLeaseController {
         return leaseService.get(userId, leaseId);
     }
 
-    @Operation(summary = "查询指定用户的租约列表")
+    @Operation(summary = "查询租约列表", description = "userId 可选；不传时查询所有用户的租约，可按租约阶段筛选。")
     @GetMapping
-    public List<LeaseView> listLeases(@RequestParam("userId") String userId) {
-        return leaseService.list(userId);
+    public List<LeaseView> listLeases(
+            @RequestParam(name = "userId", required = false) String userId,
+            @RequestParam(name = "phase", required = false) LeaseState.Phase phase) {
+        return leaseService.listInternal(userId, phase);
     }
 
     @Operation(summary = "修改续租方案")

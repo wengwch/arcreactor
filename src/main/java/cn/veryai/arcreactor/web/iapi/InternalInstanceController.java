@@ -53,13 +53,15 @@ public class InternalInstanceController {
     private final InstanceQueryService instanceQueryService;
     private final PekkoRuntime runtime;
 
-    @Operation(summary = "查询指定用户的实例列表", description = "支持按区域和实例阶段筛选。")
+    @Operation(summary = "查询实例列表", description = "userId 可选；不传时查询所有用户的实例，支持按区域和实例阶段筛选。")
     @GetMapping
     public List<InstanceViewEntity> listInstances(
-            @RequestParam("userId") String userId,
+            @RequestParam(name = "userId", required = false) String userId,
             @RequestParam(name = "regionId", required = false) @Size(max = 255) String regionId,
             @RequestParam(name = "phase", required = false) InstancePhase phase) {
-        return instanceQueryService.list(userId, regionId, phase);
+        return userId == null
+                ? instanceQueryService.listAll(regionId, phase)
+                : instanceQueryService.list(userId, regionId, phase);
     }
 
     @Operation(summary = "查询实例详情", description = "从实例投影读取指定用户实例的资源配置、连接信息和生命周期状态。")

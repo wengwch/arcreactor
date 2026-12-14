@@ -261,8 +261,13 @@ X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 12a. 内部服务按区域和阶段查询指定用户的实例
-# userId 必填，省略 regionId 和 phase 可查询该用户的全部实例。
+# userId 可选；传入时查询该用户的全部实例。regionId 和 phase 也可省略。
 GET {{internalBaseUrl}}/iapi/v1/instances?userId={{userId}}&regionId={{regionId}}&phase=ACTIVE
+Accept: application/json
+
+### 12b. 内部服务查询所有用户的实例
+# 不传 userId 时查询所有用户；可使用 regionId 和 phase 筛选。
+GET {{internalBaseUrl}}/iapi/v1/instances
 Accept: application/json
 
 ### 13. 查询实例端口转发（数据库读模型）

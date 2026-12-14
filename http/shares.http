@@ -52,3 +52,12 @@ Accept: application/json
 ### 内部服务查询上一步创建的 Share
 GET {{internalBaseUrl}}/iapi/v1/shares/{{internalShareId}}?userId={{userId}}
 Accept: application/json
+
+### 内部服务查询所有共享存储
+# userId、regionId、kind、phase 均可省略；包含 SYSTEM 和 USER 类型。
+GET {{internalBaseUrl}}/iapi/v1/shares
+Accept: application/json
+
+### 内部服务筛选共享存储
+GET {{internalBaseUrl}}/iapi/v1/shares?userId={{userId}}&regionId={{regionId}}&kind=USER&phase=READY
+Accept: application/json

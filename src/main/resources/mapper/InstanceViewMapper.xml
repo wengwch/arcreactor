@@ -108,6 +108,16 @@
         ORDER BY created_at DESC, instance_id ASC
     </select>
 
+    <select id="findAll" resultMap="entity">
+        SELECT <include refid="columns"/>
+        FROM instance_view
+        <where>
+            <if test="regionId != null">region_id = #{regionId}</if>
+            <if test="phase != null">AND phase = #{phase}</if>
+        </where>
+        ORDER BY created_at DESC, instance_id ASC
+    </select>
+
     <sql id="ownedInstance">
         FROM instance_view
         WHERE user_id = #{userId} AND instance_id = #{instanceId}

@@ -22,6 +22,17 @@
         ORDER BY name, id
     </select>
 
+    <select id="findAll" resultType="cn.veryai.arcreactor.entity.FloatingIpEntity">
+        SELECT id, name, description, region_id, ext_net_id, os_ext_net_id,
+               os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask, resource_version
+        FROM floating_ip
+        <where>
+            <if test="regionId != null">region_id = #{regionId}</if>
+            <if test="status != null">AND status = #{status}</if>
+        </where>
+        ORDER BY region_id, name, id
+    </select>
+
     <insert id="insert">
         INSERT INTO floating_ip (id, name, description, region_id, ext_net_id,
                                  os_ext_net_id, os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask)

@@ -25,6 +25,12 @@ public class InstanceQueryService {
     private final PortForwardingRepo portForwardingRepo;
     private final InstanceQosRepo qosRepo;
 
+    public List<InstanceViewEntity> listAll(String regionId, InstancePhase phase) {
+        String region = StringUtils.trimToNull(regionId);
+        if (region != null) requireId(region);
+        return repo.findAll(region, phase);
+    }
+
     public List<InstanceViewEntity> list(String userId, String regionId, InstancePhase phase) {
         requireId(userId);
         String region = StringUtils.trimToNull(regionId);

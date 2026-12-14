@@ -16,6 +16,9 @@ public interface RentalViewMapper {
 
     List<LeaseViewEntity> findLeasesByUser(@Param("userId") String userId);
 
+    List<LeaseViewEntity> findLeases(@Param("userId") String userId,
+                                    @Param("phase") LeaseState.Phase phase);
+
     List<LeaseViewEntity> findLeasesByUserAndUpdateTime(
             @Param("userId") String userId, @Param("startTime") Instant startTime, @Param("endTime") Instant endTime,
             @Param("phases") List<LeaseState.Phase> phases);

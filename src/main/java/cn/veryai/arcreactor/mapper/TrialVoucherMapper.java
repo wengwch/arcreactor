@@ -15,6 +15,9 @@ public interface TrialVoucherMapper {
 
     List<TrialVoucherEntity> findByUser(@Param("userId") String userId);
 
+    List<TrialVoucherEntity> findAll(@Param("userId") String userId,
+                                     @Param("status") TrialVoucherEntity.Status status);
+
     int lock(@Param("id") String id, @Param("userId") String userId,
             @Param("orderId") String orderId, @Param("gpuType") String gpuType, @Param("hours") int hours);
 

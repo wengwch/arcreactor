@@ -74,6 +74,15 @@ GET {{baseUrl}}/api/v1/leases
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
+### 内部服务查询所有租约
+# userId、phase 均可省略；phase 可取 ACTIVE、SUSPENDED、TERMINATED 等租约阶段。
+GET {{baseUrl}}/iapi/v1/leases
+Accept: application/json
+
+### 内部服务筛选指定用户的租约
+GET {{baseUrl}}/iapi/v1/leases?userId={{userId}}&phase=ACTIVE
+Accept: application/json
+
 ### 查询 2026 年 11 月（UTC）更新过且尚未终止的租约
 # 时间统一传 ISO 8601 UTC 字符串（带 Z，小数秒可有可无），前端可用 Date.toISOString() 生成。
 # 按更新时间筛选，包含 startTime，排除 endTime。结果按创建时间降序。

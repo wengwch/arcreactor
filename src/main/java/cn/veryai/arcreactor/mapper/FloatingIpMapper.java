@@ -15,4 +15,6 @@ public interface FloatingIpMapper {
     Status findStatus(@Param("id") String id);
 
     List<FloatingIpEntity> findByRegionId(@Param("regionId") String regionId);
+
+    List<FloatingIpEntity> findAll(@Param("regionId") String regionId, @Param("status") Status status);
 }

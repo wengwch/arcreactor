@@ -9,4 +9,19 @@
         FROM user_region_share
         WHERE user_id = #{userId} AND share_id = #{shareId}
     </select>
+
+    <select id="findAll" resultType="cn.veryai.arcreactor.vo.ShareView">
+        SELECT share_id AS shareId, user_id AS userId, region_id AS regionId,
+               share_kind AS kind, phase, size_gib AS size, share_proto AS shareProto,
+               share_type AS shareType, os_share_id AS osShareId,
+               export_location_path AS exportLocationPath, failure_message AS failureMessage
+        FROM user_region_share
+        <where>
+            <if test="userId != null">user_id = #{userId}</if>
+            <if test="regionId != null">AND region_id = #{regionId}</if>
+            <if test="kind != null">AND share_kind = #{kind}</if>
+            <if test="phase != null">AND phase = #{phase}</if>
+        </where>
+        ORDER BY created_at DESC, user_id, share_id
+    </select>
 </mapper>

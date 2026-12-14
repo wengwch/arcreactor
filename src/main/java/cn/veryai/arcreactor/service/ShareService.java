@@ -3,6 +3,7 @@ package cn.veryai.arcreactor.service;
 import cn.veryai.arcreactor.actor.user.UserResources;
 import cn.veryai.arcreactor.actor.user.model.ShareKind;
 import cn.veryai.arcreactor.actor.user.model.ShareSpec;
+import cn.veryai.arcreactor.actor.user.model.UserShareState;
 import cn.veryai.arcreactor.actor.user.reply.ProjectReply;
 import cn.veryai.arcreactor.actor.user.reply.ShareReply;
 import cn.veryai.arcreactor.entity.RegionEntity;
@@ -14,6 +15,7 @@ import cn.veryai.arcreactor.repo.RegionRepo;
 import cn.veryai.arcreactor.vo.ShareView;
 import cn.veryai.arcreactor.web.params.CreateShareParam;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -70,6 +72,13 @@ public class ShareService {
         ShareView share = shareViewMapper.findByUserAndId(userId, shareId);
         if (share == null) throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
         return share;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ShareView> list(String userId, String regionId, ShareKind kind, UserShareState.Phase phase) {
+        if (userId != null) requireId(userId);
+        if (regionId != null) requireId(regionId);
+        return shareViewMapper.findAll(userId, regionId, kind, phase);
     }
 
     private String prepareProject(String userId, String clusterId) {

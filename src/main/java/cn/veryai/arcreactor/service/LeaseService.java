@@ -123,6 +123,14 @@ public class LeaseService {
     }
 
     @Transactional(readOnly = true)
+    public List<LeaseView> listInternal(String userId, LeaseState.Phase phase) {
+        if (userId != null && (userId.isBlank() || userId.length() > 255)) {
+            throw new BaseException(ErrorCode.BAD_REQUEST);
+        }
+        return rentalViewRepo.findLeases(userId, phase).stream().map(LeaseView::from).toList();
+    }
+
+    @Transactional(readOnly = true)
     public LeaseView.WithInstance getWithInstance(String userId, String leaseId) {
         LeaseView lease = get(userId, leaseId);
         pekkoRuntime.leaseActor(leaseId).tell(

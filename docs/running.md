@@ -239,11 +239,16 @@ curl 'http://localhost:8080/api/v1/leases' \
 公开接口按当前用户从数据库读取实例、共享存储、租约和订单。刚提交的异步操作会在投影更新后反映到查询结果中。体验券列表也按当前用户查询。
 通过用户接口创建实例和租约时，Controller 将 `authentication.name` 写入创建参数的顶层 `userId`，请求体可省略该字段。用户接口的资源查询和变更使用认证用户检查归属，
 访问其他用户的资源沿用资源不存在的业务错误。
-内部实例接口 `/iapi/v1/instances` 和租约接口 `/iapi/v1/leases` 在创建、查询和变更时均从必填查询参数 `userId` 取得资源所有者。
+内部实例接口 `/iapi/v1/instances` 和租约接口 `/iapi/v1/leases` 的创建、详情和变更操作，均从必填查询参数 `userId` 取得资源所有者；两个列表的 `userId` 可选。
 内部服务通过 `POST /iapi/v1/shares?userId={userId}` 创建指定用户的共享存储，使用响应中的 `shareId` 调用 `GET /iapi/v1/shares/{shareId}?userId={userId}` 查询详情。
 内部查询也直接读取数据库。实例列表、详情和端口转发与对应用户接口共用数据来源和响应字段。
+`GET /iapi/v1/instances` 的 `userId` 可选；省略时查询所有用户的实例，可按 `regionId`、`phase` 筛选。
+`GET /iapi/v1/floating-ips` 查询全部浮动 IP 登记记录（含 `DESTROYED`），可按 `regionId`、`status` 筛选。
+`GET /iapi/v1/leases` 可按 `userId`、`phase` 筛选，省略 `userId` 时查询全部用户的租约。
+`GET /iapi/v1/shares` 可按 `userId`、`regionId`、`kind`、`phase` 筛选，省略条件时查询全部共享存储。
+`GET /iapi/v1/trial-vouchers` 可按 `userId`、`status` 筛选，省略条件时查询全部体验券。
 内部 QoS 历史和当前记录先按 `userId` 核对实例归属，再读取对应的 QoS 表。
-内部服务发放体验券时从请求体读取持券人的 `userId`，查询或禁用体验券时通过 `userId` 查询参数指定持券人。
+内部服务发放体验券时从请求体读取持券人的 `userId`；体验券详情和禁用操作通过 `userId` 查询参数指定持券人。
 
 ## API 文档
 

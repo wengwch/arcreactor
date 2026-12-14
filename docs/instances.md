@@ -4,7 +4,7 @@
 用户接口将认证身份的 `authentication.name` 写入 `CreateInstanceParam.userId`。客户端可以省略 `userId`，传入的值也会被忽略。
 `local` 使用 `X-TEST-USERID`，其他环境使用 Bearer JWT，详见 [接口认证](running.md#接口认证)。
 
-内部服务在 `/iapi/v1/instances` 下使用相同的子路径和请求体，每次调用均须通过查询参数 `userId` 指定实例所有者，例如 `POST /iapi/v1/instances?userId={userId}`。
+内部服务在 `/iapi/v1/instances` 下使用相同的子路径和请求体。创建、详情和变更操作须通过查询参数 `userId` 指定实例所有者，例如 `POST /iapi/v1/instances?userId={userId}`；列表查询的 `userId` 可选。
 实例删除、QoS 历史和当前记录查询仅供内部服务调用。
 
 ```json
@@ -307,6 +307,7 @@ Share 的应用类型由 `ShareKind` 区分。`SYSTEM` 用于实例依赖，`USE
 | --- | --- | --- |
 | 创建共享存储 | `POST /api/v1/shares` | `POST /iapi/v1/shares?userId={userId}` |
 | 查询共享存储详情 | `GET /api/v1/shares/{shareId}` | `GET /iapi/v1/shares/{shareId}?userId={userId}` |
+| 查询共享存储列表 | — | `GET /iapi/v1/shares`，可按 `userId`、`regionId`、`kind`、`phase` 筛选 |
 
 创建时提交以下 JSON 请求体。
 
@@ -844,7 +845,7 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 
 | 用户接口 | 内部接口 | 参数与结果 |
 | --- | --- | --- |
-| `GET /api/v1/instances` | `GET /iapi/v1/instances?userId={userId}` | 从 `instance_view` 查询该用户的实例列表，可按 `regionId`、`phase` 筛选 |
+| `GET /api/v1/instances` | `GET /iapi/v1/instances[?userId={userId}]` | 从 `instance_view` 查询实例列表；内部接口省略 `userId` 时查询全部用户，可按 `regionId`、`phase` 筛选 |
 | `GET /api/v1/instances/{instanceId}` | `GET /iapi/v1/instances/{instanceId}?userId={userId}` | 从 `instance_view` 查询单个实例的详情和连接信息 |
 | `GET /api/v1/instances/{instanceId}/forwardings` | `GET /iapi/v1/instances/{instanceId}/forwardings?userId={userId}` | 从 `port_forwarding` 查询该实例的端口转发记录 |
 

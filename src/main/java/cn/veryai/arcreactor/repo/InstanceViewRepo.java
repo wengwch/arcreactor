@@ -13,6 +13,10 @@ import org.springframework.stereotype.Repository;
 public class InstanceViewRepo {
     private final InstanceViewMapper mapper;
 
+    public List<InstanceViewEntity> findAll(String regionId, InstancePhase phase) {
+        return mapper.findAll(regionId, phase);
+    }
+
     public List<InstanceViewEntity> findByUser(String userId, String regionId, InstancePhase phase) {
         return mapper.findByUser(userId, regionId, phase);
     }

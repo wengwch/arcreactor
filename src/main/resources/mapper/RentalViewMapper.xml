@@ -73,6 +73,15 @@
         ORDER BY updated_at DESC, lease_id
     </select>
 
+    <select id="findLeases" resultMap="leaseView">
+        SELECT <include refid="leaseColumns"/> FROM lease_view
+        <where>
+            <if test="userId != null">user_id = #{userId}</if>
+            <if test="phase != null">AND phase = #{phase}</if>
+        </where>
+        ORDER BY updated_at DESC, lease_id
+    </select>
+
     <select id="findLeasesByUserAndUpdateTime" resultMap="leaseView">
         SELECT <include refid="leaseColumns"/> FROM lease_view
         WHERE user_id = #{userId}

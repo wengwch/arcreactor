@@ -84,7 +84,7 @@ ID 与创建时间由服务生成，发券时校验券面 GPU 小时数为正整
 `available=true` 仅返回状态为 `AVAILABLE` 且未过期的券；`available=false` 返回不可用的券，包括已过期、锁定、已使用和禁用的券；省略时返回全部状态。
 `gpuType` 为单个 GPU 类型 ID，返回支持该类型的券和适用于所有 GPU 类型的通用券；省略或空白时不按类型筛选。列表按创建时间降序、ID 升序排列。
 内部服务通过 `POST /iapi/v1/trial-vouchers` 发券，在请求体中填写持券人的 `userId`。
-内部列表 `GET /iapi/v1/trial-vouchers`、详情 `GET /iapi/v1/trial-vouchers/{id}` 和禁用 `POST /iapi/v1/trial-vouchers/{id}/disable` 均须传入查询参数 `userId`。
+内部列表 `GET /iapi/v1/trial-vouchers` 的 `userId` 可选，可按 `status` 筛选；省略时查询所有用户的券。详情 `GET /iapi/v1/trial-vouchers/{id}` 和禁用 `POST /iapi/v1/trial-vouchers/{id}/disable` 仍须传入查询参数 `userId`。
 仅未使用且仍有效的券允许禁用；已锁定、已核销的券不能通过管理接口释放或重新启用。请求示例见 [http/trial-vouchers.http](../http/trial-vouchers.http)。
 
 ## LeaseActor
@@ -307,7 +307,7 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 两者与其他四类投影共用 `projection-query` 配置，继承共享 R2DBC 查询设置但关闭 `publish-events`。事件通过数据库轮询及回溯读取，避免从头重放时实时发布的新事件先于历史扫描推进消费进度；可见延迟受查询轮询间隔影响。
 `AsyncJdbcProjectionHandler` 将 MyBatis 字段更新和 `workflow_version` 在同一 JDBC 事务中先提交，异步处理器成功完成后，R2DBC 投影再独立保存 timestamp offset；两次提交不属于同一事务。进程在字段提交后、offset 保存前退出时，事件会再次投递，处理器通过 `workflow_version` 跳过已应用的事件，避免重复更新。
 处理器仍检查事件序号连续性，缺少前序事件时抛错并重试，不跳过事件。投影只更新读模型，不调用 Actor、钱包冻结或扣款接口。
-公开租约列表和详情按登录用户查询 `lease_view`，内部租约接口按指定的 `userId` 查询同一张表。
+公开租约列表和详情按登录用户查询 `lease_view`，内部租约列表的 `userId` 可选，省略时查询全部用户；详情仍按指定的 `userId` 查询同一张表。
 公开详情 `getWithInstance` 在投影查询完成存在性及归属校验后，额外向 LeaseActor 发送 `GetLeaseState`，回复交给 `ignoreRef` 丢弃；HTTP 仍同步返回投影数据，不等待 Actor 状态或待办完成。该消息可以重新激活已停止的 Actor，由 RecoveryCompleted 继续待办；已存活 Actor 的 `onGetState` 仅回复状态。
 租约列表、内部详情和订单查询仍只读取投影，不增加 Actor 唤醒。
 租约的 `createdAt` 来自 `LeaseCreated` 事件，保存在 `lease_view.created_at`。续租、结算和退租时均保留首次创建时间。
@@ -342,13 +342,13 @@ LeaseTerminationStarted 保留当前租期；LeaseTerminationPrepared 清空当�
 
 ## HTTP 接口
 
-用户接口使用当前登录身份。每个内部租约请求都须通过查询参数 `userId` 指定租约所有者，例如 `POST /iapi/v1/leases/{leaseId}/renew?userId={userId}`。
+用户接口使用当前登录身份。内部租约的创建、详情和变更请求须通过查询参数 `userId` 指定租约所有者，例如 `POST /iapi/v1/leases/{leaseId}/renew?userId={userId}`。列表的 `userId` 可选，可按 `phase` 筛选。
 
 | 用途 | 用户接口 | 内部接口 |
 | --- | --- | --- |
 | 创建租约，返回 lease 和首次创建凭据 | `POST /api/v1/leases` | `POST /iapi/v1/leases` |
 | 查询租约详情 | `GET /api/v1/leases/{leaseId}` | `GET /iapi/v1/leases/{leaseId}` |
-| 查询用户租约列表 | `GET /api/v1/leases` | `GET /iapi/v1/leases` |
+| 查询租约列表 | `GET /api/v1/leases` | `GET /iapi/v1/leases[?userId={userId}]` |
 | 查询租约订单列表 | `GET /api/v1/leases/{leaseId}/orders` | — |
 | 查询冻结、扣款、错误状态和订单租期起止时间 | `GET /api/v1/orders/{orderId}` | — |
 | 修改后续续租方案 | `PUT /api/v1/leases/{leaseId}/renewal-plan` | `PUT /iapi/v1/leases/{leaseId}/renewal-plan` |

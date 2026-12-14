@@ -23,6 +23,10 @@ public class RentalViewRepo {
         return mapper.findLeasesByUser(userId);
     }
 
+    public List<LeaseViewEntity> findLeases(String userId, LeaseState.Phase phase) {
+        return mapper.findLeases(userId, phase);
+    }
+
     public List<LeaseViewEntity> findLeasesByUserAndUpdateTime(
             String userId, Instant startTime, Instant endTime, List<LeaseState.Phase> phases) {
         return mapper.findLeasesByUserAndUpdateTime(userId, startTime, endTime, phases);

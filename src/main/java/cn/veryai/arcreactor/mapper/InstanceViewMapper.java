@@ -8,6 +8,10 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface InstanceViewMapper {
+    List<InstanceViewEntity> findAll(
+            @Param("regionId") String regionId,
+            @Param("phase") InstancePhase phase);
+
     List<InstanceViewEntity> findByUser(
             @Param("userId") String userId,
             @Param("regionId") String regionId,

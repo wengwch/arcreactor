@@ -32,10 +32,12 @@ public class InternalTrialVoucherController {
         return service.create(param);
     }
 
-    @Operation(summary = "查询指定用户的体验券列表")
+    @Operation(summary = "查询体验券列表", description = "userId 可选；不传时查询所有用户的体验券，可按有效状态筛选。")
     @GetMapping
-    public List<TrialVoucherEntity> list(@RequestParam("userId") String userId) {
-        return service.list(userId, null, null);
+    public List<TrialVoucherEntity> list(
+            @RequestParam(name = "userId", required = false) String userId,
+            @RequestParam(name = "status", required = false) TrialVoucherEntity.Status status) {
+        return service.listInternal(userId, status);
     }
 
     @Operation(summary = "查询指定用户的体验券详情")

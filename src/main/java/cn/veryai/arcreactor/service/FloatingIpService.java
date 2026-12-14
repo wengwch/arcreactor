@@ -51,6 +51,11 @@ public class FloatingIpService {
     private final FloatingIpForwardings floatingIpForwardings;
     private final PlatformTransactionManager transactionManager;
 
+    @Transactional(readOnly = true)
+    public List<FloatingIpEntity> list(String regionId, Status status) {
+        return floatingIpRepo.findAll(StringUtils.trimToNull(regionId), status);
+    }
+
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public FloatingIpEntity create(SaveFloatingIpParam param) {
         RegionEntity region = regionRepo.findById(param.getRegionId());
