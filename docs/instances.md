@@ -30,6 +30,7 @@
 列表和详情仅返回已启用的镜像分类。列表按所选宿主机类型和当前认证用户（`authentication.name`）筛选，`hypervisorTypes` 和 `userWhitelist` 各自为空时表示该项不限制。
 分类详情通过 `GET /api/v1/image-categories/{id}` 查询。分类已停用或不存在时，详情接口返回业务错误码 `10801`。列表中的每个分类和分类详情都只包含 `id`、`name`、`distro` 和 `version`。
 具体镜像的查询和维护统一使用内部接口 `/iapi/v1/images`，列表支持按 `regionId` 和 `imageCategoryId` 筛选。
+内部接口 `GET /iapi/v1/image-categories` 无需查询参数，按名称、ID 升序返回所有镜像分类的完整配置，包括已停用的分类。
 内部接口使用 `POST /iapi/v1/image-categories` 新增分类，使用 `PUT` 或 `DELETE /iapi/v1/image-categories/{id}` 修改或删除分类。
 镜像分类的 `hypervisorTypes` 和 `userWhitelist` 分别限制宿主机类型 ID 和实例所有者的用户 ID。每个集合为空时，该项不限制。
 Java 属性和接口 JSON 使用字符串集合，数据库在 `image_category.hypervisor_types`、`user_whitelist` 两个 `TEXT` 列中保存逗号分隔的 ID，
