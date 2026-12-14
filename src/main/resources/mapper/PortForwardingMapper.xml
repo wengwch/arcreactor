@@ -42,6 +42,7 @@
         WHERE user_id = #{userId}
           AND kind = 'USER'
           AND phase != 'DELETED'
+          AND NOT (phase = 'FAILED' AND external_port IS NULL)
     </select>
 
     <select id="existsByInstanceAndInternalPort" resultType="boolean">
@@ -51,6 +52,7 @@
             WHERE instance_id = #{instanceId}
               AND internal_port = #{internalPort}
               AND phase != 'DELETED'
+              AND NOT (phase = 'FAILED' AND external_port IS NULL)
         )
     </select>
 

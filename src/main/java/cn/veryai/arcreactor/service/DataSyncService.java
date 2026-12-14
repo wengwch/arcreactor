@@ -206,7 +206,7 @@ public class DataSyncService {
         host.setUsedVcpus(hypervisor.getVirtualUsedCPU());
         // Application memory uses GB (1024 MB); convert Nova's MB at the boundary.
         host.setRam(hypervisor.getLocalMemory() / 1024);
-        host.setUsedRam(hypervisor.getLocalMemoryUsed() / 1024);
+        host.setUsedRam(Math.ceilDiv(hypervisor.getLocalMemoryUsed(), 1024));
         host.setDisk(hypervisor.getLocalDisk());
         host.setUsedDisk(hypervisor.getLocalDiskUsed());
         host.setStatus(hypervisor.getStatus());

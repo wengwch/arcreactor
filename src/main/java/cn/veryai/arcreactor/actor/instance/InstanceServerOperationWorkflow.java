@@ -185,8 +185,7 @@ final class InstanceServerOperationWorkflow {
     requestToken = null;
     if (command.failure() != null) {
       if (command.rejected()) return fail(state, "CHECK_FAILED", command.failure(), null);
-      scheduleCheck(state, command.attempt() + 1);
-      return effects.none();
+      return pollOrFail(state, command, false);
     }
     OpenStackClient.NovaServer server = command.server();
     if (server == null) {
@@ -206,8 +205,7 @@ final class InstanceServerOperationWorkflow {
           && operation.osImageId().equals(server.osImageId())
           && !operation.osImageId().equals(state.osImageId());
       if (observed(operation, server) || imageChanged) {
-        return effects.persist(new InstanceServerOperationSubmitted(instanceId, operation.running()))
-            .thenRun(next -> scheduleCheck(next, 1));
+        return pollOrFail(state, command, true);
       }
       return fail(state, "UNCONFIRMED",
           "Nova acceptance could not be confirmed; the server action was not resubmitted", server.status());
@@ -221,7 +219,24 @@ final class InstanceServerOperationWorkflow {
       return effects.persist(new InstanceServerOperationCompleted(instanceId, operation.succeeded(), server.osImageId()))
           .thenRun(next -> timers.cancel(POLL_TIMER));
     }
-    scheduleCheck(state, command.attempt() + 1);
+    return pollOrFail(state, command, false);
+  }
+
+  private Effect<InstanceWorkflowEvent, InstanceWorkflowState> pollOrFail(
+      InstanceWorkflowState state, ServerOperationChecked command, boolean submissionConfirmed) {
+    int limit = settings.maxProvisioningPollAttempts();
+    if (command.attempt() >= limit) {
+      return fail(state, "POLL_EXHAUSTED",
+          "Nova server operation did not become ready after " + limit + " polling attempts"
+              + (command.failure() == null ? "" : ": " + command.failure()),
+          command.server() == null ? null : command.server().status());
+    }
+    int nextAttempt = command.attempt() + 1;
+    if (submissionConfirmed) {
+      return effects.persist(new InstanceServerOperationSubmitted(instanceId, state.serverOperation().running()))
+          .thenRun(next -> scheduleCheck(next, nextAttempt));
+    }
+    scheduleCheck(state, nextAttempt);
     return effects.none();
   }
 
