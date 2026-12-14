@@ -229,17 +229,6 @@ public class HypervisorHostService {
     return entity;
   }
 
-  @Transactional
-  public void delete(String id) {
-    try {
-      if (hypervisorHostRepo.deleteById(id) == 0) {
-        throw new BaseException(ErrorCode.HYPERVISOR_HOST_NOT_FOUND);
-      }
-    } catch (DataIntegrityViolationException exception) {
-      throw new BaseException(ErrorCode.HYPERVISOR_HOST_STILL_REFERENCED);
-    }
-  }
-
   private void validate(HypervisorHostEntity entity) {
     if (entity.getCpuType() != null && cpuTypeRepo.findById(entity.getCpuType()) == null) {
       throw new BaseException(ErrorCode.CPU_TYPE_NOT_FOUND);

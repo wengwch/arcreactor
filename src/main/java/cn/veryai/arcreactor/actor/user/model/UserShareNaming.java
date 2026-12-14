@@ -14,7 +14,9 @@ public final class UserShareNaming {
   }
 
   public static String description(String userId, ShareKind kind, String shareId) {
-    return "veryai:" + userId;
+    return kind == ShareKind.SYSTEM
+            ? "veryai:sys:" + userShareToken(userId, shareId)
+            : "veryai:user:" + userShareToken(userId, shareId);
   }
 
   public static String accessTo(String userId, String regionId) {

@@ -1732,16 +1732,16 @@ public class OpenStackClient {
     osClient.compute().flavors().createAndUpdateExtraSpecs(osFlavorId, flavorMetaData);
   }
 
-  /** Reuses a share with the same project and description before issuing a create. */
+  /** Reuses a share with the same project and name before issuing a create. */
   public CompletionStage<Share> createShare(String region, String osProjectId, ShareCreate shareCreate) {
     return CompletableFuture.supplyAsync(() -> {
       try {
-        String description = shareCreate.getDescription();
-        requireServerText(description, "shareDescription");
+        String name = shareCreate.getName();
+        requireServerText(name, "shareName");
         var shares = getOsShareClient(region, osProjectId).share().shares();
-        Share existing = uniqueResource(shares.listDetails(Map.of("project_id", osProjectId)).stream()
+        Share existing = uniqueResource(shares.listDetails(Map.of("project_id", osProjectId, "name", name)).stream()
             .filter(share -> osProjectId.equals(share.getProjectId())
-                && description.equals(share.getDescription())).toList(), "user share");
+                && name.equals(share.getName())).toList(), "user share");
         if (existing != null) {
           return existing;
         }
@@ -1831,32 +1831,31 @@ public class OpenStackClient {
     requireServerText(state.shareId(), "shareId");
     String projectId = state.spec().osProjectId();
     requireServerText(projectId, "osProjectId");
-    String description = UserShareNaming.description(userId, state.spec().kind(), state.shareId());
+    String name = UserShareNaming.name(userId, state.spec().kind(), state.shareId());
     Share share = state.osShareId() != null
         ? cleanupLookup(() -> shares.get(state.osShareId()))
-        : findCleanupShareByDescription(shares, projectId, description);
+        : findCleanupShareByName(shares, projectId, name);
     if (share != null) {
       requireServerText(share.getId(), "osShareId");
       requireProjectOwnership(projectId, share.getProjectId(), "user share");
-      // Creation may reuse a share by project and description even when its remote name differs.
       if ((state.osShareId() != null && !state.osShareId().equals(share.getId()))
-          || !description.equals(share.getDescription())) {
+          || !name.equals(share.getName())) {
         throw new OpenStackOperationException("User share identity does not match its creation intent", null);
       }
     }
     return share;
   }
 
-  private Share findCleanupShareByDescription(SharesService shares, String projectId, String description) {
+  private Share findCleanupShareByName(SharesService shares, String projectId, String name) {
     Map<String, String> filters = new HashMap<>(Map.of(
-        "project_id", projectId, "all_tenants", "true", "limit", "1000"));
+        "project_id", projectId, "name", name, "all_tenants", "true", "limit", "1000"));
     Share found = null;
     Set<String> markers = new HashSet<>();
     while (true) {
       List<? extends Share> page = shares.listDetails(filters);
       if (page == null) throw new IllegalStateException("Manila returned no share list");
       for (Share share : page) {
-        if (!projectId.equals(share.getProjectId()) || !description.equals(share.getDescription())) continue;
+        if (!projectId.equals(share.getProjectId()) || !name.equals(share.getName())) continue;
         if (found != null) throw new OpenStackOperationException("Multiple matching user share resources", null);
         found = share;
       }

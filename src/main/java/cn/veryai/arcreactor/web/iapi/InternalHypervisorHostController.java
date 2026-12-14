@@ -88,12 +88,4 @@ public class InternalHypervisorHostController {
     return hypervisorHostService.update(id, param);
   }
 
-  @Operation(
-      summary = "删除宿主机",
-      description = "删除指定宿主机的管理记录。")
-  @DeleteMapping("/{id}")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void delete(@PathVariable("id") String id) {
-    hypervisorHostService.delete(id);
-  }
 }

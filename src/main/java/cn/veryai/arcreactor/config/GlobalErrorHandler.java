@@ -11,10 +11,12 @@ import java.util.List;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -72,21 +74,21 @@ public class GlobalErrorHandler {
       case HandlerMethodValidationException validation ->
           errors = validation.getParameterValidationResults().stream()
               .flatMap(result -> result.getResolvableErrors().stream()
-                  .map(error -> new KVRecord(result.getMethodParameter().getParameterName(), error.getDefaultMessage())))
+                  .map(error -> new KVRecord(result.getMethodParameter().getParameterName(), validationMessage(error))))
               .toList();
       case MethodArgumentNotValidException methodArgumentNotValidException ->
           errors =
               methodArgumentNotValidException.getBindingResult().getFieldErrors().stream()
                   .map(
                       fieldError ->
-                          new KVRecord(fieldError.getField(), fieldError.getDefaultMessage()))
+                          new KVRecord(fieldError.getField(), validationMessage(fieldError)))
                   .collect(Collectors.toList());
       case BindException bindException ->
           errors =
               bindException.getBindingResult().getFieldErrors().stream()
                   .map(
                       fieldError ->
-                          new KVRecord(fieldError.getField(), fieldError.getDefaultMessage()))
+                          new KVRecord(fieldError.getField(), validationMessage(fieldError)))
                   .collect(Collectors.toList());
       default -> {}
     }
@@ -94,6 +96,15 @@ public class GlobalErrorHandler {
         ErrorCode.BAD_REQUEST.getCode(),
         messageService.getMessage(ErrorCode.BAD_REQUEST.getCode()),
         errors));
+  }
+
+  private String validationMessage(MessageSourceResolvable error) {
+    // Binding failures can include Java types and conversion exception details.
+    if ((error instanceof FieldError fieldError && fieldError.isBindingFailure())
+        || error.getDefaultMessage() == null) {
+      return messageService.getMessage(ErrorCode.BAD_REQUEST.getCode());
+    }
+    return error.getDefaultMessage();
   }
 
   @ResponseStatus(code = HttpStatus.INTERNAL_SERVER_ERROR)
