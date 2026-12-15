@@ -81,7 +81,7 @@ public class InstanceController {
     @GetMapping("/{instanceId}/forwardings")
     public List<PortForwardingView> getForwardings(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
-            @PathVariable("instanceId") String instanceId) {
+            @PathVariable String instanceId) {
         return instanceQueryService.getForwardings(userId, instanceId).stream()
                 .filter(forwarding -> forwarding.getPhase() != ForwardingClaim.Phase.DELETED)
                 .map(PortForwardingView::from)

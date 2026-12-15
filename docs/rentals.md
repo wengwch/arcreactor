@@ -254,7 +254,8 @@ SUSPENDED 不属于终止状态，settled=false；待结算完成后退租不会
 内部 `RentalPlan.quantity` 仍保留，用于体验券首期的 `ceil(券面 hours / gpuCount)` 以及已有购买快照和计费；内部时长按周期乘以数量计算，不因请求参数收紧而改变既有快照。
 RentalPriceService 通过现有 HypervisorTypeRepo / MyBatis 查询 hypervisor_type，
 按周期优先使用 `discount_*_pay_price`，未设置时取对应 `original_*_pay_price`。
-元单价乘以内部方案的 quantity，使用 HALF_UP 保留两位小数；新提交的普通方案 quantity 固定为 1，钱包租期按已保存的报价计费。
+GPU 实例的报价为单卡周期价 × 租约创建时保存的显卡数量 × `RentalPlan.quantity`。纯 CPU 实例按单实例周期价 × `RentalPlan.quantity` 计费。
+总额使用 `HALF_UP` 保留两位小数。新提交的普通方案 `quantity` 固定为 1，钱包租期按已保存的报价计费。
 
 - `cloud.ask-timeout`：Actor 请求、取价的等待时间，以及钱包 HTTP 连接和读取的超时时间。
 - `cloud.rental.retry-interval`：订单钱包重试及租约待办轮询间隔，默认 `5s`。

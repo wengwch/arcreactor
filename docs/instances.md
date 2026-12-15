@@ -24,7 +24,7 @@
 
 查询规格使用 `GET /api/v1/flavors?hypervisorTypeId={id}`，唯一的查询参数 `hypervisorTypeId` 必填。列表只返回该类型下已启用且 `gpus` 不超过单台 `ACTIVE` 宿主机最大剩余 GPU 数的规格。该类型无可用 GPU 时，上限为 0。
 查询已启用规格的价格使用 `GET /api/v1/flavors/{flavorId}/price`。规格已停用或不存在时，接口返回业务错误码 `10901`。小时、日、周和月各自的原价和折扣价均为宿主机类型对应单卡价格乘以规格的 `gpus`，单位为元。未配置的价格返回 `null`。
-当前租约订单按宿主机类型的周期单价乘以租期数量计费，详见[租约计价规则](rentals.md#方案价格与配置)。
+GPU 实例的租约报价为单卡周期价 × 显卡数量 × 租期数量，纯 CPU 实例按单实例周期价乘以租期数量计费，详见[租约计价规则](rentals.md#方案价格与配置)。
 
 查询镜像分类列表使用 `GET /api/v1/image-categories?hypervisorTypeId={id}`。`hypervisorTypeId` 取自所选规格的 `hypervisorType`，缺失或空白时返回 HTTP 400。
 列表和详情仅返回已启用的镜像分类。列表按所选宿主机类型和当前认证用户（`authentication.name`）筛选，`hypervisorTypes` 和 `userWhitelist` 各自为空时表示该项不限制。
@@ -209,6 +209,9 @@ NetworkRequirement network = new NetworkRequirement(segmentationId, userNetworkS
 `HypervisorActor` 创建时传入 `HypervisorSettings`，预留结果保留时长和清理间隔由 Runtime
 读取 `cloud.reservation` 配置后组装，Actor 内部通过 settings 使用。
 宿主机、实例、用户资源和浮动 IP 的 Actor ask 共用 `cloud.ask-timeout`（默认 3 秒），通过 `PekkoRuntime.getConfig().getAskTimeout()` 获取。
+
+`cloud.instance.actor-idle-timeout` 仅控制 `InstanceWorkflowActor` 的空闲回收时间，默认 `30m`，可用环境变量 `INSTANCE_ACTOR_IDLE_TIMEOUT` 覆盖，时长必须为正。
+Pekko 只用经分片投递的消息刷新空闲计时。实例内部的轮询定时器和异步回调不会刷新计时，设置时应为 Nova 和 SSH 检查预留足够时间。
 
 `InstanceService` 完成参数和本地资源校验后，构造包含实例所有者 `userId`、原始 Share 和网络规格的 `InstanceSpec`，
 通过 `PekkoRuntime.instanceActor(instanceId)` 直接 ask `CreateInstance`。
@@ -653,7 +656,7 @@ Nova 的 [`name` 查询参数](https://docs.openstack.org/api-guide/compute/serv
 创建请求异常或未返回实例时，直接持久化 `InstanceProvisioningFailed` 并进入 `FAILED`，保留资源等待人工删除。
 `requestProvisioningCheck()` 在已有实例 ID 时按 ID 查询，缺少实例 ID 时使用固定名称查找实例，
 正常轮询和重启恢复共用这条查询链，不重新提交 Nova 创建。
-`cloud.instance.provisioning.max-poll-attempts` 限制 `PROVISIONING` 的检查总次数，默认 `60`，包含首次检查，必须大于 0；其他阶段的轮询不受此配置影响。
+`cloud.instance.provisioning.max-poll-attempts` 限制 `PROVISIONING`、重启和重建各自的检查总次数，默认 `60`，包含首次检查，必须大于 0。
 `PekkoRuntime.Config.getInstanceProvisioningMaxPollAttempts()` 读取该配置并传入 `InstanceWorkflowSettings.maxProvisioningPollAttempts`，非正数在 settings 初始化时被拒绝。
 `CheckProvisioning` 和 `ProvisioningChecked` 传递从 1 开始的 attempt，计数不写入领域事件或持久化状态；每次实际 Nova 查询计一次，`ACTIVE` 后同轮 SSH 检查不额外计数。
 暂时查询错误和尚未就绪的结果均消耗次数；等待在途请求时重新安排同一次检查，不递增 attempt。
@@ -986,6 +989,7 @@ Actor 仅分发相关命令、回放事件，并委托处理器重置请求状�
 失败时 `phase` 为 `FAILED`，具体原因见 `failureCode` 和 `failureMessage`。
 `failedAt` 仅在为空时写入异常时间；操作开始、执行中和再次失败均保留已有值，实例恢复 `ACTIVE` 时清空。
 Nova 恢复 `ACTIVE`、没有在途任务且原 SSH 映射连通后才完成；重建还会确认目标镜像。
+默认配置下，重启或重建的 60 次检查累计等待 11 分 15 秒，另计 Nova 请求和 SSH 探测耗时。调整实例 Actor 空闲回收时间不会改变检查次数和间隔。
 失败代码使用 `NOVA_REBOOT_...`、`NOVA_REBUILD_...` 前缀。Actor 拒绝、受理超时和受理未确认沿用管理操作错误码。
 
 Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受理的操作继续等待完成；

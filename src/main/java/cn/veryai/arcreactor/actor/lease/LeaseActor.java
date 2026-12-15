@@ -497,9 +497,10 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
       return;
     }
     String currentPollId = pollId;
+    var spec = state.instanceSpec();
     // Return the quote to the mailbox before deciding whether to create the order.
     CompletionStage<BigDecimal> quote = CompletableFuture.supplyAsync(
-        () -> priceService.quote(state.instanceSpec().hypervisorType(), purchase.plan()),
+        () -> priceService.quote(spec.hypervisorType(), spec.gpuCount(), purchase.plan()),
         runtime.getBlockingExecutor()).orTimeout(runtime.getConfig().getAskTimeout().toMillis(), TimeUnit.MILLISECONDS);
     context.pipeToSelf(quote, (amount, error) ->
         new PriceQuoteCompleted(currentPollId, amount, describe(error)));

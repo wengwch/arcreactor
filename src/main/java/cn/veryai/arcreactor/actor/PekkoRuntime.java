@@ -41,6 +41,7 @@ import lombok.Getter;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.apache.pekko.actor.typed.ActorSystem;
 import org.apache.pekko.actor.typed.DispatcherSelector;
+import org.apache.pekko.cluster.sharding.typed.ClusterShardingSettings;
 import org.apache.pekko.cluster.sharding.typed.javadsl.ClusterSharding;
 import org.apache.pekko.cluster.sharding.typed.javadsl.Entity;
 import org.apache.pekko.cluster.sharding.typed.javadsl.EntityRef;
@@ -105,13 +106,17 @@ public final class PekkoRuntime {
           Entity.of(
               FloatingIpActor.TYPE_KEY,
               context -> FloatingIpActor.create(context.getEntityId(), openStackClient, floatingIpSettings)));
+      var shardingSettings = ClusterShardingSettings.create(actorSystem);
+      var instancePassivation = shardingSettings.passivationStrategySettings()
+          .withIdleEntityPassivation(config.getInstanceActorIdleTimeout());
       sharding.init(
           Entity.of(
               InstanceWorkflowActor.TYPE_KEY,
               context ->
                   InstanceWorkflowActor.create(
                       context.getEntityId(), hypervisorPlacement, openStackClient, cloudInitRenderer,
-                      floatingIpForwardings, dependencyPreparer, instanceSettings)));
+                      floatingIpForwardings, dependencyPreparer, instanceSettings))
+              .withSettings(shardingSettings.withPassivationStrategy(instancePassivation)));
       LeaseSettings leaseSettings = new LeaseSettings(config.getRentalRetryInterval());
       sharding.init(Entity.of(LeaseActor.TYPE_KEY,
           context -> LeaseActor.create(context.getEntityId(), this, leaseSettings, rentalPriceService)));
@@ -214,6 +219,14 @@ public final class PekkoRuntime {
 
     public Duration getReservationOutcomeCleanupInterval() {
       return source.getDuration("cloud.reservation.outcome-cleanup-interval");
+    }
+
+    public Duration getInstanceActorIdleTimeout() {
+      Duration timeout = source.getDuration("cloud.instance.actor-idle-timeout");
+      if (timeout.isZero() || timeout.isNegative()) {
+        throw new IllegalArgumentException("cloud.instance.actor-idle-timeout must be positive");
+      }
+      return timeout;
     }
 
     public Duration getInstancePollInitialDelay() {

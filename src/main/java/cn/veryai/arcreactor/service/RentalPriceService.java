@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 public class RentalPriceService {
     private final HypervisorTypeRepo hypervisorTypes;
 
-    public BigDecimal quote(String hypervisorTypeId, RentalPlan plan) {
+    public BigDecimal quote(String hypervisorTypeId, int gpuCount, RentalPlan plan) {
         HypervisorTypeEntity type = hypervisorTypes.findById(hypervisorTypeId);
         if (type == null) throw new BaseException(ErrorCode.HYPERVISOR_TYPE_NOT_FOUND);
         BigDecimal discount = switch (plan.unit()) {
@@ -35,7 +35,11 @@ public class RentalPriceService {
         if (price == null || price.signum() <= 0) {
             throw new IllegalArgumentException("rental price must be positive");
         }
-        BigDecimal amount = price.multiply(BigDecimal.valueOf(plan.quantity())).setScale(2, RoundingMode.HALF_UP);
+        // CPU-only instances are priced per instance.
+        int billingUnits = gpuCount == 0 ? 1 : gpuCount;
+        BigDecimal amount = price.multiply(BigDecimal.valueOf(billingUnits))
+                .multiply(BigDecimal.valueOf(plan.quantity()))
+                .setScale(2, RoundingMode.HALF_UP);
         if (amount.signum() <= 0) throw new IllegalArgumentException("rental amount must be at least one cent");
         if (amount.precision() > 19) throw new IllegalArgumentException("rental amount exceeds DECIMAL(19,2)");
         return amount;
