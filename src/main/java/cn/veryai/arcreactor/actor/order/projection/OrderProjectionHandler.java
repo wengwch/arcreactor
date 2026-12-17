@@ -22,31 +22,36 @@ public final class OrderProjectionHandler extends JdbcHandler<EventEnvelope<Orde
     public void process(JdbcProjectionSession session, EventEnvelope<OrderEvent> envelope) {
         String orderId = entityId(envelope.persistenceId());
         OrderProjectionMapper mapper = session.mapper(OrderProjectionMapper.class);
-        Long projectedVersion = mapper.findVersionForUpdate(orderId);
-        long version = envelope.sequenceNr();
-        long previousVersion = projectedVersion == null ? 0 : projectedVersion;
-        if (version <= previousVersion) {
+        Long storedProjectionVersion = mapper.findProjectionVersionForUpdate(orderId);
+        long projectionVersion = envelope.sequenceNr();
+        long previousProjectionVersion = storedProjectionVersion == null ? 0 : storedProjectionVersion;
+        if (projectionVersion <= previousProjectionVersion) {
             return;
         }
-        if (version != previousVersion + 1) {
+        if (projectionVersion != previousProjectionVersion + 1) {
             throw new IllegalStateException("Missing order projection events for " + orderId
-                    + ": projected " + previousVersion + ", received " + version);
+                    + ": projected " + previousProjectionVersion + ", received " + projectionVersion);
         }
         Instant updatedAt = Instant.ofEpochMilli(envelope.timestamp());
         int written = switch (envelope.event()) {
             case OrderCreated created -> mapper.insertCreated(orderId, created.pricingContext().userId(),
-                    created.leaseId(), version, updatedAt);
+                    created.leaseId(), projectionVersion, updatedAt);
             case OrderLocked locked -> mapper.updateLocked(orderId, locked.result().terms().amount(),
-                    Set.copyOf(locked.result().couponIds()), version, updatedAt);
-            case OrderSettlementRequested ignored -> mapper.updateSettlementRequested(orderId, version, updatedAt);
-            case OrderSettled settled -> mapper.updateSettled(orderId, settled.deductAmount(), version, updatedAt);
-            case OrderInsufficientFunds ignored ->
-                    mapper.updateInsufficientFunds(orderId, ErrorCode.INSUFFICIENT_FUNDS.name(), version, updatedAt);
-            case OrderRejected rejected -> mapper.updateRejected(orderId, rejected.error(), version, updatedAt);
-            case OrderOperationFailed failed -> mapper.updateError(orderId, failed.error(), version, updatedAt);
+                    Set.copyOf(locked.result().couponIds()), projectionVersion, updatedAt);
+            case OrderSettlementRequested ignored ->
+                    mapper.updateSettlementRequested(orderId, projectionVersion, updatedAt);
+            case OrderSettled settled ->
+                    mapper.updateSettled(orderId, settled.deductAmount(), projectionVersion, updatedAt);
+            case OrderInsufficientFunds ignored -> mapper.updateInsufficientFunds(orderId,
+                    ErrorCode.INSUFFICIENT_FUNDS.name(), projectionVersion, updatedAt);
+            case OrderRejected rejected ->
+                    mapper.updateRejected(orderId, rejected.error(), projectionVersion, updatedAt);
+            case OrderOperationFailed failed ->
+                    mapper.updateError(orderId, failed.error(), projectionVersion, updatedAt);
         };
         if (written != 1) {
-            throw new IllegalStateException("Order projection changed while applying " + orderId + " event " + version);
+            throw new IllegalStateException("Order projection changed while applying " + orderId
+                    + " event " + projectionVersion);
         }
     }
 

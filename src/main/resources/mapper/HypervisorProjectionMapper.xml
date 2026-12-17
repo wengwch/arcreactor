@@ -5,8 +5,8 @@
 <mapper namespace="cn.veryai.arcreactor.actor.hypervisor.projection.mybatis.HypervisorProjectionMapper">
 
     <!-- Duplicate journal events must not apply resource deltas or regress status. -->
-    <sql id="newerResource">
-        WHERE id = #{hypervisorId} AND resource_version &lt; #{version}
+    <sql id="newerProjectionVersion">
+        WHERE id = #{hypervisorId} AND projection_version &lt; #{projectionVersion}
     </sql>
 
     <update id="updateCapacity">
@@ -25,8 +25,8 @@
           reserved_gpu = 0,
           running_vms = 0,
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          resource_version = #{version}
-        <include refid="newerResource"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="applyResourceDelta">
@@ -41,8 +41,8 @@
           used_gpus = used_gpus + #{resources.gpuRequest} * #{usedMultiplier},
           running_vms = running_vms + #{usedMultiplier},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          resource_version = #{version}
-        <include refid="newerResource"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateStatus">
@@ -53,8 +53,8 @@
                 ELSE COALESCE(#{expectedMaintenanceTime,javaType=java.time.Instant,jdbcType=TIMESTAMP}, expected_maintenance_time)
             END,
             updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-            resource_version = #{version}
-        <include refid="newerResource"/>
+            projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateInstanceMaintenanceTime">
@@ -66,15 +66,15 @@
         </foreach>
     </update>
 
-    <select id="findResourceVersion" resultType="java.lang.Long">
-        SELECT resource_version FROM hypervisor_host WHERE id = #{hypervisorId}
+    <select id="findProjectionVersion" resultType="java.lang.Long">
+        SELECT projection_version FROM hypervisor_host WHERE id = #{hypervisorId}
     </select>
 
-    <update id="advanceVersion">
+    <update id="advanceProjectionVersion">
         UPDATE hypervisor_host
-        SET resource_version = #{version},
+        SET projection_version = #{projectionVersion},
             updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
-        <include refid="newerResource"/>
+        <include refid="newerProjectionVersion"/>
     </update>
 
 </mapper>

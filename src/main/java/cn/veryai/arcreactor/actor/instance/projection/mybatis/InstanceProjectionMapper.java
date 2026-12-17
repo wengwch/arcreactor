@@ -17,47 +17,47 @@ public interface InstanceProjectionMapper {
             @Param("requestId") String requestId,
             @Param("spec") InstanceSpec spec,
             @Param("phase") InstancePhase phase,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt);
 
     int updatePhase(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
-    int updateVersion(
+    int updateProjectionVersion(
             @Param("instanceId") String instanceId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateConnection(
             @Param("instanceId") String instanceId,
             @Param("internalPort") int internalPort,
             @Param("resources") InstanceForwardingResources resources,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateDeleted(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,
             @Param("deletedAt") Instant deletedAt,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateDependencies(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,
             @Param("dependencies") PreparedDependencies dependencies,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateScheduling(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,
             @Param("reservationId") String reservationId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateHypervisor(
@@ -65,27 +65,27 @@ public interface InstanceProjectionMapper {
             @Param("phase") InstancePhase phase,
             @Param("hypervisorId") String hypervisorId,
             @Param("hostname") String hostname,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateSecurityGroup(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,
             @Param("osSecurityGroupId") String osSecurityGroupId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateNetwork(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,
             @Param("network") PreparedNetwork network,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateQos(
             @Param("instanceId") String instanceId,
             @Param("network") PreparedNetwork network,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateServerOperation(
@@ -96,7 +96,7 @@ public interface InstanceProjectionMapper {
             @Param("osImageId") String osImageId,
             @Param("failureCode") String failureCode,
             @Param("failedAt") Instant failedAt,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateNovaServer(
@@ -104,14 +104,14 @@ public interface InstanceProjectionMapper {
             @Param("phase") InstancePhase phase,
             @Param("osServerId") String osServerId,
             @Param("novaStatus") String novaStatus,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateNovaDeletion(
             @Param("instanceId") String instanceId,
             @Param("phase") InstancePhase phase,
             @Param("osServerId") String osServerId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateFailure(
@@ -120,6 +120,6 @@ public interface InstanceProjectionMapper {
             @Param("failureCode") String failureCode,
             @Param("failureMessage") String failureMessage,
             @Param("failedAt") Instant failedAt,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 }

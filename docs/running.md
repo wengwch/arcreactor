@@ -94,14 +94,28 @@ DDL 会隐式提交，部分 DDL 失败时要继续停写，排查后使用**完
 避免从头重放时实时发布的新事件先于历史扫描推进消费进度；查询结果的可见延迟受轮询间隔影响。
 R2DBC 投影管理 timestamp offset、每个 persistence ID 的序号及回溯事件。
 
-| 投影 | 投影名称 | 读模型版本字段 |
+每张表的 `projection_version` 由下表对应的投影维护，记录该行最近应用的事件序号（`envelope.sequenceNr()`）。
+序号只在同一个 persistence ID 内比较。租约投影写入订单租期时不推进订单版本，宿主机投影写入实例维护时间时
+也不推进实例版本。Java 实体和 API 响应统一使用 `projectionVersion`。升级时，客户端需同步改用新字段名。
+
+| 投影 | 投影名称 | 维护版本的表 |
 | --- | --- | --- |
-| 宿主机资源 | `hypervisor-resource-r2dbc-v1` | `resource_version` |
-| 实例 | `instance-view-r2dbc-v1` | `workflow_version` |
-| 用户资源 | `user-resources-r2dbc-v1` | `resource_version` |
-| 浮动 IP 与端口转发 | `floating-ip-r2dbc-v1` | `resource_version` |
-| 租约 | `lease-rental-r2dbc-v1` | `workflow_version` |
-| 订单 | `order-rental-r2dbc-v1` | `workflow_version` |
+| 宿主机资源 | `hypervisor-resource-r2dbc-v1` | `hypervisor_host` |
+| 实例 | `instance-view-r2dbc-v1` | `instance_view` |
+| 用户资源 | `user-resources-r2dbc-v1` | `user_cluster_project`、`user_region_share`、`user_region_network`、`user_region_router` |
+| 浮动 IP 与端口转发 | `floating-ip-r2dbc-v1` | `floating_ip`、`port_forwarding` |
+| 租约 | `lease-rental-r2dbc-v1` | `lease_view` |
+| 订单 | `order-rental-r2dbc-v1` | `order_view` |
+
+旧库从 `workflow_version` 和 `resource_version` 升级时，先停止所有旧版应用节点。
+若缺少 `lease_view.created_at`，先执行依赖旧列名的[租约创建时间迁移](../sql/migrations/add-lease-created-at.sql)。
+然后执行一次[投影版本列改名脚本](../sql/migrations/rename-projection-version.sql)。
+脚本只改投影表的列名，保留原值和默认值，不转换 Actor 事件或快照。新库直接使用当前建表脚本。
+
+`InstanceWorkflowState` 和 `HypervisorState` 使用 `stateVersion` 记录 Actor 当前状态版本。
+`ReconcileInstanceForwardings`、`UpdateInstanceQos` 和 QoS 事件中的 `InstanceQosUpdate` 也使用 `stateVersion`。
+投影异步消费事件，读模型的 `projectionVersion` 可能滞后。需要校验 Actor 当前状态的命令应使用查询 Actor 得到的 `stateVersion`。
+开发阶段只读写 `stateVersion`，不兼容使用旧版本字段名的命令、事件和快照。
 
 各处理器通过 `AsyncJdbcProjectionHandler` 执行 MyBatis 写入：同一事件涉及的业务字段和版本在同一个
 JDBC 事务中先提交，处理器成功完成后，R2DBC 投影再独立保存 offset。两次提交不属于同一事务。
@@ -120,7 +134,7 @@ JDBC 事务中先提交，处理器成功完成后，R2DBC 投影再独立保存
 
 用户资源采用物理删除，不保存删除墓碑。首次从头重放时，早期创建事件可能暂时重新插入已删除的项目、网络、
 路由或 Share；消费到对应删除事件后才恢复最终状态，因此不能在重放未追平时开放业务入口。
-已有较高 `workflow_version` 或 `resource_version` 的行会跳过更早事件，重放不会自动修复过去漏事件
+已有较高 `projection_version` 的行会跳过更早事件，重放不会自动修复过去漏事件
 造成的历史资源计数或字段缺失；这类数据须结合完整日志另行核对、回填或有计划地重建。
 只保留 Actor 快照不足以重建这些事件投影。
 

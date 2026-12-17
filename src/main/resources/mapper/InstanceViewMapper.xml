@@ -70,7 +70,7 @@
         <result column="failure_message" property="failureMessage"/>
         <result column="failed_at" property="failedAt"/>
         <result column="deleted_at" property="deletedAt"/>
-        <result column="workflow_version" property="workflowVersion"/>
+        <result column="projection_version" property="projectionVersion"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
     </resultMap>
@@ -90,7 +90,7 @@
         parent_max_burst_mbits, os_sub_port_id, sub_fixed_ip, os_sub_qos_policy_id,
         os_sub_qos_ingress_rule_id, os_sub_qos_egress_rule_id, sub_max_mbps, sub_max_burst_mbits,
         os_sub_floating_ip_id, sub_floating_ip_address, os_trunk_id,
-        failure_code, failure_message, failed_at, deleted_at, workflow_version,
+        failure_code, failure_message, failed_at, deleted_at, projection_version,
         created_at, updated_at
     </sql>
 

@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.veryai.arcreactor.actor.lease.projection.mybatis.LeaseProjectionMapper">
-    <select id="findVersionForUpdate" resultType="java.lang.Long" useCache="false">
-        SELECT workflow_version
+    <select id="findProjectionVersionForUpdate" resultType="java.lang.Long" useCache="false">
+        SELECT projection_version
         FROM lease_view
         WHERE lease_id = #{leaseId,jdbcType=VARCHAR}
         FOR UPDATE
     </select>
 
-    <sql id="advanceVersion">
-        workflow_version = #{version,jdbcType=BIGINT},
+    <sql id="advanceProjectionVersion">
+        projection_version = #{projectionVersion,jdbcType=BIGINT},
         updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
     </sql>
 
-    <sql id="expectedVersion">
+    <sql id="previousProjectionVersion">
         WHERE lease_id = #{leaseId,jdbcType=VARCHAR}
-          AND workflow_version = #{version,jdbcType=BIGINT} - 1
+          AND projection_version = #{projectionVersion,jdbcType=BIGINT} - 1
     </sql>
 
     <sql id="clearCurrentPeriod">
@@ -37,12 +37,12 @@
     <insert id="insertCreated">
         INSERT INTO lease_view
           (lease_id, user_id, phase, total_amount, renewal_plan_unit, renewal_plan_quantity, plan_revision,
-           auto_renew, next_action_at, workflow_version, created_at, updated_at)
+           auto_renew, next_action_at, projection_version, created_at, updated_at)
         VALUES
           (#{leaseId,jdbcType=VARCHAR}, #{userId,jdbcType=VARCHAR}, 'WAITING_LOCK', 0.00,
            #{plan.unit,jdbcType=VARCHAR}, #{plan.quantity,jdbcType=INTEGER}, 1,
            #{autoRenew,jdbcType=BOOLEAN}, NULL,
-           #{version,jdbcType=BIGINT}, #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+           #{projectionVersion,jdbcType=BIGINT}, #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
            #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
     </insert>
 
@@ -51,15 +51,15 @@
         SET renewal_plan_unit = #{plan.unit,jdbcType=VARCHAR},
             renewal_plan_quantity = #{plan.quantity,jdbcType=INTEGER},
             plan_revision = #{planRevision,jdbcType=BIGINT},
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateAutoRenew">
         UPDATE lease_view
         SET auto_renew = #{enabled,jdbcType=BOOLEAN},
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateRenewalStarted">
@@ -67,8 +67,8 @@
         SET next_action_at = NULL,
             phase = 'RENEWING',
             error = NULL,
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updatePurchaseRequested">
@@ -81,8 +81,8 @@
             pending_plan_quantity = #{purchase.pricingContext.requestedPlan.quantity,jdbcType=INTEGER},
             pending_starts_at = #{purchase.pricingContext.startsAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
             error = NULL,
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updatePeriodEnded">
@@ -92,8 +92,8 @@
             last_period_ends_at = #{endsAt,javaType=java.time.Instant,jdbcType=TIMESTAMP,typeHandler=org.apache.ibatis.type.InstantTypeHandler},
             error = NULL,
             <include refid="clearCurrentPeriod"/>
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updatePurchaseLocked">
@@ -104,16 +104,16 @@
             pending_plan_unit = #{terms.effectivePlan.unit,jdbcType=VARCHAR},
             pending_plan_quantity = #{terms.effectivePlan.quantity,jdbcType=INTEGER},
             error = NULL,
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateSettlementRequested">
         UPDATE lease_view
         SET next_action_at = NULL,
             settlement_order_id = #{orderId,jdbcType=VARCHAR},
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateSettlementCompleted">
@@ -125,8 +125,8 @@
                 ELSE NULL
             END,
             settlement_order_id = NULL,
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateSuspended">
@@ -136,8 +136,8 @@
             <include refid="clearCurrentPeriod"/>
             <include refid="clearPendingPurchase"/>
             error = #{error},
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateTerminationStarted">
@@ -147,8 +147,8 @@
             terminated_at = #{terminatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP,typeHandler=org.apache.ibatis.type.InstantTypeHandler},
             auto_renew = FALSE,
             error = NULL,
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateTerminationPrepared">
@@ -160,16 +160,16 @@
             <include refid="clearCurrentPeriod"/>
             <include refid="clearPendingPurchase"/>
             error = #{error,jdbcType=LONGVARCHAR},
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateTerminated">
         UPDATE lease_view
         SET next_action_at = NULL,
             phase = 'TERMINATED',
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <select id="findPeriodOrderForUpdate" resultType="string" useCache="false">
@@ -207,13 +207,13 @@
             phase = 'ACTIVE',
             <include refid="clearPendingPurchase"/>
             error = NULL,
-            <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
-    <update id="updateVersion">
+    <update id="updateProjectionVersion">
         UPDATE lease_view
-        SET <include refid="advanceVersion"/>
-        <include refid="expectedVersion"/>
+        SET <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 </mapper>

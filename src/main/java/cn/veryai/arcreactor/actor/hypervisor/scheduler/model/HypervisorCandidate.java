@@ -9,7 +9,7 @@ public record HypervisorCandidate(String hypervisorId, HypervisorStatus status, 
         long totalMemoryGb, long reservedMemoryGb, long usedMemoryGb,
         long totalDiskGb, long reservedDiskGb, long usedDiskGb,
         int totalGpus, int reservedGpus, int usedGpus,
-        long resourceVersion) implements Serializable {
+        long projectionVersion) implements Serializable {
     public HypervisorCandidate {
         Objects.requireNonNull(hypervisorId);
         Objects.requireNonNull(status);

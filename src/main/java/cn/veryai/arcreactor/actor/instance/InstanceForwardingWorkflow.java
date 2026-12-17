@@ -337,7 +337,7 @@ final class InstanceForwardingWorkflow {
       timers.cancel(timerKey(event.forwarding()));
       // Deletion failures wait for CheckDeletion; creation outcomes still need lifecycle reconciliation.
       if (!(event instanceof ForwardingDeletionFailed)) {
-        context.getSelf().tell(new ReconcileInstanceForwardings(next.pollingGeneration(), next.version()));
+        context.getSelf().tell(new ReconcileInstanceForwardings(next.pollingGeneration(), next.stateVersion()));
       }
     });
   }

@@ -120,8 +120,8 @@ public final class HypervisorActor
                 command.instanceId(), assigned.orElseThrow());
         return Effect().persist(new ResourcesReserved(reservation)).thenRun(nextState -> {
             context.getLog().info("reservation accepted hypervisorId={} requestId={} reservationId={} "
-                            + "instanceId={} resourceVersion={}", hypervisorId, command.requestId(),
-                    command.reservationId(), command.instanceId(), nextState.version());
+                            + "instanceId={} stateVersion={}", hypervisorId, command.requestId(),
+                    command.reservationId(), command.instanceId(), nextState.stateVersion());
             command.replyTo().tell(new ReserveAccepted(reservation.reservationId(), false));
         });
     }
@@ -151,8 +151,8 @@ public final class HypervisorActor
         Instant now = clock.instant();
         return Effect().persist(new ReservationConfirmed(reservation, now)).thenRun(next -> {
             context.getLog().info("reservation confirmed hypervisorId={} requestId={} reservationId={} "
-                            + "instanceId={} resourceVersion={}", hypervisorId, reservation.requestId(),
-                    reservation.reservationId(), reservation.instanceId(), next.version());
+                            + "instanceId={} stateVersion={}", hypervisorId, reservation.requestId(),
+                    reservation.reservationId(), reservation.instanceId(), next.stateVersion());
             command.replyTo().tell(ConfirmReply.succeeded(false));
         });
     }
@@ -165,8 +165,8 @@ public final class HypervisorActor
         }
         return Effect().persist(new ReservationCancelled(reservation, clock.instant())).thenRun(next -> {
             context.getLog().info("reservation cancelled hypervisorId={} requestId={} reservationId={} "
-                            + "instanceId={} resourceVersion={}", hypervisorId, reservation.requestId(),
-                    reservation.reservationId(), reservation.instanceId(), next.version());
+                            + "instanceId={} stateVersion={}", hypervisorId, reservation.requestId(),
+                    reservation.reservationId(), reservation.instanceId(), next.stateVersion());
             command.replyTo().tell(ActionReply.succeeded(false));
         });
     }
@@ -185,8 +185,8 @@ public final class HypervisorActor
         }
         return Effect().persist(events).thenRun(next -> {
             context.getLog().info("allocation released hypervisorId={} requestId={} reservationId={} "
-                            + "instanceId={} resourceVersion={}", hypervisorId, allocation.requestId(),
-                    allocation.reservationId(), allocation.instanceId(), next.version());
+                            + "instanceId={} stateVersion={}", hypervisorId, allocation.requestId(),
+                    allocation.reservationId(), allocation.instanceId(), next.stateVersion());
             command.replyTo().tell(ReleaseReply.succeeded(false));
         });
     }
@@ -282,8 +282,8 @@ public final class HypervisorActor
     @Override
     public SignalHandler<HypervisorState> signalHandler() {
         return newSignalHandlerBuilder().onSignal(RecoveryCompleted.class, (state, signal) -> {
-            context.getLog().info("actor recovery completed hypervisorId={} resourceVersion={} reservations={}",
-                    hypervisorId, state.version(), state.reservations().size());
+            context.getLog().info("actor recovery completed hypervisorId={} stateVersion={} reservations={}",
+                    hypervisorId, state.stateVersion(), state.reservations().size());
             context.getSelf().tell(new CleanReservationOutcomes());
             timers.startTimerWithFixedDelay("reservation-outcome-cleanup",
                     new CleanReservationOutcomes(), settings.outcomeCleanupInterval());

@@ -28,41 +28,41 @@ public final class UserProjectionHandler
     UserEvent event = envelope.event();
     UserProjectionMapper mapper = session.mapper(UserProjectionMapper.class);
     String userId = entityId(envelope.persistenceId());
-    long version = envelope.sequenceNr();
+    long projectionVersion = envelope.sequenceNr();
     Instant timestamp = Instant.ofEpochMilli(envelope.timestamp());
 
     if (event instanceof ProjectStateChanged(UserProjectState project)) {
-      mapper.upsertProject(userId, project, version, timestamp);
+      mapper.upsertProject(userId, project, projectionVersion, timestamp);
     } else if (event instanceof ShareStateChanged(UserShareState share)) {
-      upsertShare(mapper, userId, share, version, timestamp);
+      upsertShare(mapper, userId, share, projectionVersion, timestamp);
     } else if (event instanceof NetworkStateChanged(UserNetworkState network)) {
-      upsertNetwork(mapper, userId, network, version, timestamp);
+      upsertNetwork(mapper, userId, network, projectionVersion, timestamp);
     } else if (event instanceof UserNetworkDeleted deleted) {
-      mapper.deleteRouter(userId, deleted.regionId(), version);
-      mapper.deleteNetwork(userId, deleted.regionId(), version);
+      mapper.deleteRouter(userId, deleted.regionId(), projectionVersion);
+      mapper.deleteNetwork(userId, deleted.regionId(), projectionVersion);
     } else if (event instanceof UserShareDeleted deleted) {
-      mapper.deleteShare(userId, deleted.shareId(), version);
+      mapper.deleteShare(userId, deleted.shareId(), projectionVersion);
     } else if (event instanceof UserProjectDeleted deleted) {
-      mapper.deleteProject(userId, deleted.clusterId(), version);
+      mapper.deleteProject(userId, deleted.clusterId(), projectionVersion);
     }
   }
 
   private static void upsertShare(UserProjectionMapper mapper, String userId, UserShareState share,
-      long version, Instant timestamp) {
+      long projectionVersion, Instant timestamp) {
     ShareKind kind = share.spec().kind();
     String shareId = share.shareId();
     mapper.upsertShare(userId, share,
         UserShareNaming.name(userId, kind, shareId),
         UserShareNaming.description(userId, kind, shareId),
         UserShareNaming.accessTo(userId, share.regionId()),
-        version, timestamp);
+        projectionVersion, timestamp);
   }
 
   private static void upsertNetwork(UserProjectionMapper mapper, String userId, UserNetworkState network,
-      long version, Instant timestamp) {
+      long projectionVersion, Instant timestamp) {
     // Network and router rows commit together; the projection offset is saved separately afterward.
-    mapper.upsertNetwork(userId, network, version, timestamp);
-    mapper.upsertRouter(userId, network, version, timestamp);
+    mapper.upsertNetwork(userId, network, projectionVersion, timestamp);
+    mapper.upsertRouter(userId, network, projectionVersion, timestamp);
   }
 
   static String entityId(String persistenceId) {

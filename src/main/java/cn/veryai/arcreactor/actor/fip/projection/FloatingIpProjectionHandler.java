@@ -36,9 +36,9 @@ public final class FloatingIpProjectionHandler
           + envelope.persistenceId());
     }
     FloatingIpProjectionMapper mapper = session.mapper(FloatingIpProjectionMapper.class);
-    long version = envelope.sequenceNr();
+    long projectionVersion = envelope.sequenceNr();
     Instant timestamp = Instant.ofEpochMilli(envelope.timestamp());
-    projectForwarding(mapper, event, version, timestamp);
+    projectForwarding(mapper, event, projectionVersion, timestamp);
 
     byte[] portMask = null;
     Status status;
@@ -68,41 +68,41 @@ public final class FloatingIpProjectionHandler
 
     // Status-only events preserve the bitmap; port changes carry the status at the time of the event.
     String encodedPortMask = portMask == null ? null : Base64.getEncoder().encodeToString(portMask);
-    mapper.updateState(identity, status, encodedPortMask, version);
+    mapper.updateState(identity, status, encodedPortMask, projectionVersion);
   }
 
   private static void projectForwarding(FloatingIpProjectionMapper mapper, FloatingIpEvent event,
-      long version, Instant timestamp) {
+      long projectionVersion, Instant timestamp) {
     String claimId;
     int written;
     if (event instanceof ForwardingCreationRequested created) {
       claimId = created.claimId();
-      written = mapper.upsertForwardingCreated(created, version, timestamp);
+      written = mapper.upsertForwardingCreated(created, projectionVersion, timestamp);
     } else if (event instanceof ForwardingPortAllocated allocated) {
       claimId = allocated.claimId();
-      written = mapper.updateForwardingAllocated(allocated, version, timestamp);
+      written = mapper.updateForwardingAllocated(allocated, projectionVersion, timestamp);
     } else if (event instanceof ForwardingBecameReady ready) {
       claimId = ready.claimId();
-      written = mapper.updateForwardingReady(ready, version, timestamp);
+      written = mapper.updateForwardingReady(ready, projectionVersion, timestamp);
     } else if (event instanceof ForwardingCreationFailed failed) {
       claimId = failed.claimId();
-      written = mapper.updateForwardingCreationFailed(failed, version, timestamp);
+      written = mapper.updateForwardingCreationFailed(failed, projectionVersion, timestamp);
     } else if (event instanceof ForwardingDeletionStarted started) {
       claimId = started.claimId();
-      written = mapper.updateForwardingDeletionStarted(started, version, timestamp);
+      written = mapper.updateForwardingDeletionStarted(started, projectionVersion, timestamp);
     } else if (event instanceof ForwardingDeletionFailed failed) {
       claimId = failed.claimId();
-      written = mapper.updateForwardingDeletionFailed(failed, version, timestamp);
+      written = mapper.updateForwardingDeletionFailed(failed, projectionVersion, timestamp);
     } else if (event instanceof ForwardingDeleted deleted) {
       claimId = deleted.claimId();
-      written = mapper.upsertForwardingDeleted(deleted, version, timestamp, deleted.deletedAt());
+      written = mapper.upsertForwardingDeleted(deleted, projectionVersion, timestamp, deleted.deletedAt());
     } else {
       // Actor outcome retention does not remove forwarding history from the read model.
       return;
     }
     if (written == 0) {
-      Long projectedVersion = mapper.findForwardingVersion(event.identity(), claimId);
-      if (projectedVersion == null || projectedVersion < version) {
+      Long storedProjectionVersion = mapper.findForwardingProjectionVersion(event.identity(), claimId);
+      if (storedProjectionVersion == null || storedProjectionVersion < projectionVersion) {
         throw new IllegalStateException("port forwarding creation record is missing; replay the projection from creation: "
             + event.identity().entityId() + "/" + claimId);
       }

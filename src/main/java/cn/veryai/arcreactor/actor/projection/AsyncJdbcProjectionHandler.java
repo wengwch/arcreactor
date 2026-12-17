@@ -32,7 +32,7 @@ public final class AsyncJdbcProjectionHandler<Envelope> extends Handler<Envelope
                 try {
                     delegate.process(session, envelope);
                     // The projection may save its offset only after this transaction commits.
-                    // A crash before offset persistence redelivers the event; workflow_version deduplicates it.
+                    // A crash before offset persistence redelivers the event; projection_version deduplicates it.
                     session.commit();
                     return Done.getInstance();
                 } catch (Exception | Error failure) {

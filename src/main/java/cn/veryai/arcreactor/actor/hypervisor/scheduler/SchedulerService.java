@@ -91,7 +91,7 @@ public final class SchedulerService implements HypervisorPlacement {
                 host.getRam(), host.getReservedMemoryGb(), host.getUsedRam(),
                 host.getDisk(), host.getReservedDiskGb(), host.getUsedDisk(),
                 host.getGpus(), host.getReservedGpu(), host.getUsedGpus(),
-                host.getResourceVersion());
+                host.getProjectionVersion());
     }
 
     private List<ScoredCandidate> rank(List<HypervisorCandidate> candidates, ScheduleRequest request) {

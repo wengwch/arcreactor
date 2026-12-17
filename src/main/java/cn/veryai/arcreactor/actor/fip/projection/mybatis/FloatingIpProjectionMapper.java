@@ -19,45 +19,45 @@ public interface FloatingIpProjectionMapper {
       @Param("identity") FloatingIpIdentity identity,
       @Param("status") Status status,
       @Param("portMask") String portMask,
-      @Param("version") long version);
+      @Param("projectionVersion") long projectionVersion);
 
   int upsertForwardingCreated(
       @Param("event") ForwardingCreationRequested event,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int updateForwardingAllocated(
       @Param("event") ForwardingPortAllocated event,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int updateForwardingReady(
       @Param("event") ForwardingBecameReady event,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int updateForwardingCreationFailed(
       @Param("event") ForwardingCreationFailed event,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int updateForwardingDeletionStarted(
       @Param("event") ForwardingDeletionStarted event,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int updateForwardingDeletionFailed(
       @Param("event") ForwardingDeletionFailed event,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int upsertForwardingDeleted(
       @Param("event") ForwardingDeleted event,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt,
       @Param("deletedAt") Instant deletedAt);
 
-  Long findForwardingVersion(
+  Long findForwardingProjectionVersion(
       @Param("identity") FloatingIpIdentity identity,
       @Param("claimId") String claimId);
 }

@@ -3,7 +3,7 @@
 # 新建库执行 sql/hypervisors.sql、sql/rentals.sql 和 sql/coupons.sql。
 # 每个请求单独执行；创建租约会操作真实实例资源。
 @baseUrl = http://localhost:9001
-@userId = test-user-003
+@userId = 8164096f-2945-4796-96cd-06897b514643
 @gpuType = demo-gpu-t4
 @couponId = replace-with-created-coupon-id
 @regionId = Test-SH-01

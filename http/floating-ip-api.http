@@ -1,6 +1,6 @@
 # local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
-# 新库先执行 sql/floating-ips.sql，直接使用当前状态、域名和投影版本字段。
-# DESTROYED 记录保留投影版本，不参与实例创建的候选地址选择，但内部列表查询仍会返回。
+# 新库先执行 sql/floating-ips.sql。内部列表返回的 projectionVersion 对应 floating_ip.projection_version。
+# DESTROYED 记录保留 projectionVersion，不参与实例创建的候选地址选择，但内部列表查询仍会返回。
 # 先执行 http/sys-network-router.http 中的公网网络请求，保存 csvPublicNetworkId，
 # 或把 extNetId 直接改为已存在的公网网络业务 ID；不能使用 OpenStack 网络 ID。
 # Test-SH-01 所属集群的 osAdminDefaultProjectId 应为 31205d8c26f4471cbed5f8c5a689a585。

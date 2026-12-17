@@ -36,7 +36,7 @@
         <result column="available_disk_gb" property="availableDiskGb"/>
         <result column="reserved_gpu" property="reservedGpu"/>
         <result column="available_gpu" property="availableGpu"/>
-        <result column="resource_version" property="resourceVersion"/>
+        <result column="projection_version" property="projectionVersion"/>
         <result column="updated_at" property="updatedAt"/>
     </resultMap>
 
@@ -54,7 +54,7 @@
         <include refid="hostColumns"/>,
         running_vms,
         reserved_vcpu, available_vcpu, reserved_memory_gb, available_memory_gb,
-        reserved_disk_gb, available_disk_gb, reserved_gpu, available_gpu, resource_version, updated_at
+        reserved_disk_gb, available_disk_gb, reserved_gpu, available_gpu, projection_version, updated_at
     </sql>
 
     <insert id="insert">
@@ -75,7 +75,7 @@
         name is initialized only on insert. Refreshes preserve name, description,
         hypervisor_type, cpu_type, ram_type, disk_type, gpu_type and gpus.
         Sync stages CPU, memory and disk totals/usage for the next UpdateCapacity command.
-        GPU fields remain locally configured; reservations, running_vms and resource_version
+        GPU fields remain locally configured; reservations, running_vms and projection_version
         are maintained by the actor projection and are not changed by manual sync.
     -->
     <insert id="upsertFromOpenstack">

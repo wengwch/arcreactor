@@ -90,7 +90,7 @@ public class InstanceQosService {
                 mapper.upsertCurrent(currentId, instanceId, recordId, expiresAt, switchedAt, replacedRecordId);
                 return recordId;
             }).thenApply(savedRecordId -> {
-                dispatch(instanceId, savedRecordId, parentPort, subPort, state.version());
+                dispatch(instanceId, savedRecordId, parentPort, subPort, state.stateVersion());
                 return new InstanceMutationResult(savedRecordId);
             });
         });
@@ -153,16 +153,16 @@ public class InstanceQosService {
                 return true;
             }).thenAccept(reset -> {
                 // Reset is a separate execution and does not create a new business history record.
-                if (reset) dispatch(instanceId, UUID.randomUUID().toString(), parentPort, subPort, state.version());
+                if (reset) dispatch(instanceId, UUID.randomUUID().toString(), parentPort, subPort, state.stateVersion());
             });
         });
     }
 
     private void dispatch(String instanceId, String operationId, PortBandwidthLimit parentPort,
-            PortBandwidthLimit subPort, long expectedVersion) {
+            PortBandwidthLimit subPort, long stateVersion) {
         // The database transaction has committed. Sending the command completes the service operation.
         runtime.instanceActor(instanceId).tell(new UpdateInstanceQos(operationId, parentPort, subPort,
-                expectedVersion, runtime.getActorSystem().ignoreRef()));
+                stateVersion, runtime.getActorSystem().ignoreRef()));
     }
 
     private CompletionStage<InstanceWorkflowState> getState(String instanceId) {

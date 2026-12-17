@@ -59,7 +59,7 @@ Accept: application/json
 # 订单 LOCKED 时加上 amount，SETTLED 时按 totalAmount - order.amount + order.deductAmount 更新，失败时总计不变。
 # 例如锁定 100.00 后总计为 100.00，成功结算消费 40.00 后总计为 40.00。体验券零金额订单不改变总计。
 # LeaseActor 生成 PurchaseLocked / SettlementCompleted 时计算并保存事件发生后的 totalAmount；明确结算失败时仍生成完成事件，沿用原总计并清除待办，按原流程终止租约或继续收尾。
-# State 和投影直接采用 event.totalAmount，SQL 仅赋值，重放不重新计算；投影将金额与 workflow_version 在同一事务更新，按版本跳过重复或更旧事件，防止总计回退。
+# State 和投影直接采用 event.totalAmount，SQL 仅赋值，重放不重新计算；投影将金额与 projection_version 在同一事务更新，按版本跳过重复或更旧事件，防止总计回退。
 # 租约响应不包含券 ID。实际用券信息见订单详情或租约订单列表。
 # phase=WAITING_LOCK 表示等待订单冻结。phase=PROVISIONING 表示新单已冻结，等待实例可用。
 # phase=SUSPENDED 表示停止计费但保留实例，settled 仍为 false。

@@ -50,88 +50,94 @@ public final class InstanceProjectionHandler
             EventEnvelope<InstanceWorkflowEvent> envelope) {
         InstanceProjectionMapper mapper = session.mapper(InstanceProjectionMapper.class);
         InstanceWorkflowEvent event = envelope.event();
-        long version = envelope.sequenceNr();
+        long projectionVersion = envelope.sequenceNr();
         Instant timestamp = Instant.ofEpochMilli(envelope.timestamp());
         String instanceId = entityId(envelope.persistenceId());
 
         if (event instanceof InstanceCreationRequested created) {
-            mapper.upsertCreated(instanceId, created.requestId(), created.spec(), InstancePhase.SCHEDULING, version,
-                    created.requestedAt(), timestamp);
+            mapper.upsertCreated(instanceId, created.requestId(), created.spec(), InstancePhase.SCHEDULING,
+                    projectionVersion, created.requestedAt(), timestamp);
         } else if (event instanceof DependencyPreparationStarted) {
-            mapper.updatePhase(instanceId, InstancePhase.PREPARING_DEPENDENCIES, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.PREPARING_DEPENDENCIES, projectionVersion, timestamp);
         } else if (event instanceof DependenciesPrepared prepared) {
-            mapper.updateDependencies(instanceId, InstancePhase.PREPARING_DEPENDENCIES, prepared.dependencies(), version, timestamp);
+            mapper.updateDependencies(instanceId, InstancePhase.PREPARING_DEPENDENCIES, prepared.dependencies(),
+                    projectionVersion, timestamp);
         } else if (event instanceof SecurityGroupPreparationStarted) {
-            mapper.updatePhase(instanceId, InstancePhase.PREPARING_SECURITY_GROUP, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.PREPARING_SECURITY_GROUP, projectionVersion, timestamp);
         } else if (event instanceof SecurityGroupPrepared prepared) {
-            mapper.updateSecurityGroup(instanceId, InstancePhase.PREPARING_SECURITY_GROUP, prepared.osSecurityGroupId(), version, timestamp);
+            mapper.updateSecurityGroup(instanceId, InstancePhase.PREPARING_SECURITY_GROUP, prepared.osSecurityGroupId(),
+                    projectionVersion, timestamp);
         } else if (event instanceof SchedulingStarted started) {
-            mapper.updateScheduling(instanceId, InstancePhase.SCHEDULING, started.reservationId(), version, timestamp);
+            mapper.updateScheduling(instanceId, InstancePhase.SCHEDULING, started.reservationId(),
+                    projectionVersion, timestamp);
         } else if (event instanceof NetworkPreparationStarted) {
-            mapper.updatePhase(instanceId, InstancePhase.PREPARING_NETWORK, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.PREPARING_NETWORK, projectionVersion, timestamp);
         } else if (event instanceof NetworkPrepared prepared) {
-            mapper.updateNetwork(instanceId, InstancePhase.PREPARING_NETWORK, prepared.resources(), version, timestamp);
+            mapper.updateNetwork(instanceId, InstancePhase.PREPARING_NETWORK, prepared.resources(),
+                    projectionVersion, timestamp);
         } else if (event instanceof ForwardingPreparationStarted) {
-            mapper.updatePhase(instanceId, InstancePhase.PREPARING_FORWARDING, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.PREPARING_FORWARDING, projectionVersion, timestamp);
         } else if (event instanceof ForwardingCreated created) {
             var forwarding = created.forwarding();
-            mapper.updateConnection(instanceId, forwarding.internalPort(), forwarding.resources(), version, timestamp);
+            mapper.updateConnection(instanceId, forwarding.internalPort(), forwarding.resources(),
+                    projectionVersion, timestamp);
         } else if (event instanceof InstanceQosUpdated updated) {
-            mapper.updateQos(instanceId, updated.resources(), version, timestamp);
+            mapper.updateQos(instanceId, updated.resources(), projectionVersion, timestamp);
         } else if (event instanceof InstanceForwardingEvent
                 || event instanceof InstanceQosUpdateRequested || event instanceof InstanceQosUpdateFailed) {
-            mapper.updateVersion(instanceId, version, timestamp);
+            mapper.updateProjectionVersion(instanceId, projectionVersion, timestamp);
         } else if (event instanceof InstanceServerOperationRequested requested) {
             mapper.updateServerOperation(instanceId, requested.operation().type().instancePhase(), requested.operation(),
-                    null, null, null, null, version, timestamp);
+                    null, null, null, null, projectionVersion, timestamp);
         } else if (event instanceof InstanceServerOperationSubmitted submitted) {
             mapper.updateServerOperation(instanceId, submitted.operation().type().instancePhase(), submitted.operation(),
-                    null, null, null, null, version, timestamp);
+                    null, null, null, null, projectionVersion, timestamp);
         } else if (event instanceof InstanceServerOperationCompleted completed) {
             mapper.updateServerOperation(instanceId, InstancePhase.ACTIVE, completed.operation(),
-                    "ACTIVE", completed.osImageId(), null, null, version, timestamp);
+                    "ACTIVE", completed.osImageId(), null, null, projectionVersion, timestamp);
         } else if (event instanceof InstanceServerOperationFailed failed) {
             mapper.updateServerOperation(instanceId, InstancePhase.FAILED, failed.operation(),
                     failed.novaStatus() == null ? null : failed.novaStatus().name(), null,
                     failed.failureCode(), failed.failedAt(),
-                    version, timestamp);
+                    projectionVersion, timestamp);
         } else if (event instanceof HypervisorReservationStarted started) {
             mapper.updateHypervisor(instanceId, InstancePhase.RESERVING_RESOURCES, started.hypervisorId(),
-                    started.hostname(), version, timestamp);
+                    started.hostname(), projectionVersion, timestamp);
         } else if (event instanceof HypervisorSelected selected) {
             mapper.updateHypervisor(instanceId, InstancePhase.RESERVING_RESOURCES, selected.hypervisorId(),
-                    selected.hostname(), version, timestamp);
+                    selected.hostname(), projectionVersion, timestamp);
         } else if (event instanceof NovaCreationStarted) {
-            mapper.updatePhase(instanceId, InstancePhase.PROVISIONING, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.PROVISIONING, projectionVersion, timestamp);
         } else if (event instanceof NovaServerCreated created) {
             mapper.updateNovaServer(instanceId, InstancePhase.PROVISIONING, created.osServerId(),
-                    created.status().name(), version, timestamp);
+                    created.status().name(), projectionVersion, timestamp);
         } else if (event instanceof SshConnectivityVerified || event instanceof ReservationConfirmedForInstance) {
-            mapper.updatePhase(instanceId, InstancePhase.CONFIRMING, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.CONFIRMING, projectionVersion, timestamp);
         } else if (event instanceof InstanceDeletionStarted) {
-            mapper.updatePhase(instanceId, InstancePhase.DELETING_NOVA, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.DELETING_NOVA, projectionVersion, timestamp);
         } else if (event instanceof NovaDeletionAccepted accepted) {
-            mapper.updateNovaDeletion(instanceId, InstancePhase.DELETING_NOVA, accepted.osServerId(), version, timestamp);
+            mapper.updateNovaDeletion(instanceId, InstancePhase.DELETING_NOVA, accepted.osServerId(),
+                    projectionVersion, timestamp);
         } else if (event instanceof NovaServerDeleted) {
-            mapper.updatePhase(instanceId, InstancePhase.DELETING_FORWARDINGS, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.DELETING_FORWARDINGS, projectionVersion, timestamp);
         } else if (event instanceof InstanceForwardingsDeleted) {
-            mapper.updatePhase(instanceId, InstancePhase.DELETING_NETWORK, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.DELETING_NETWORK, projectionVersion, timestamp);
         } else if (event instanceof InstanceNetworkDeleted) {
-            mapper.updatePhase(instanceId, InstancePhase.DELETING_SECURITY_GROUP, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.DELETING_SECURITY_GROUP, projectionVersion, timestamp);
         } else if (event instanceof InstanceSecurityGroupDeleted) {
-            mapper.updatePhase(instanceId, InstancePhase.CANCELLING_RESERVATION, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.CANCELLING_RESERVATION, projectionVersion, timestamp);
         } else if (event instanceof InstanceReservationCancelled) {
-            mapper.updatePhase(instanceId, InstancePhase.RELEASING_ALLOCATION, version, timestamp);
+            mapper.updatePhase(instanceId, InstancePhase.RELEASING_ALLOCATION, projectionVersion, timestamp);
         } else if (event instanceof InstanceDeleted deleted) {
-            mapper.updateDeleted(instanceId, InstancePhase.DELETED, deleted.deletedAt(), version, timestamp);
+            mapper.updateDeleted(instanceId, InstancePhase.DELETED, deleted.deletedAt(), projectionVersion, timestamp);
         } else if (event instanceof InstanceActivated) {
-            mapper.updateFailure(instanceId, InstancePhase.ACTIVE, null, null, null, version, timestamp);
+            mapper.updateFailure(instanceId, InstancePhase.ACTIVE, null, null, null, projectionVersion, timestamp);
         } else if (event instanceof InstanceProvisioningFailed failed) {
             mapper.updateFailure(instanceId, InstancePhase.FAILED, failed.failureCode(),
-                    failed.failureMessage(), failed.failedAt(), version, timestamp);
+                    failed.failureMessage(), failed.failedAt(), projectionVersion, timestamp);
         } else if (event instanceof InstanceDeletionFailed failed) {
             mapper.updateFailure(instanceId, InstancePhase.DELETE_FAILED, failed.failureCode(),
-                    failed.failureMessage(), failed.failedAt(), version, timestamp);
+                    failed.failureMessage(), failed.failedAt(), projectionVersion, timestamp);
         }
     }
 

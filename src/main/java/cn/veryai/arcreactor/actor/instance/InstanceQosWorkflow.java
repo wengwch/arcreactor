@@ -50,7 +50,7 @@ final class InstanceQosWorkflow {
       command.replyTo().tell(InstanceMutationReply.accepted(command.operationId()));
       return effects.none();
     }
-    if (state.version() != command.expectedVersion()) {
+    if (state.stateVersion() != command.stateVersion()) {
       command.replyTo().tell(InstanceMutationReply.rejected("Instance state has changed"));
       return effects.none();
     }
@@ -59,7 +59,7 @@ final class InstanceQosWorkflow {
       return effects.none();
     }
     InstanceQosUpdate update = new InstanceQosUpdate(command.operationId(), InstanceQosUpdate.Phase.UPDATING,
-        command.parentPort(), command.subPort(), null, state.version() + 1, null);
+        command.parentPort(), command.subPort(), null, state.stateVersion() + 1, null);
     return effects.persist(new InstanceQosUpdateRequested(instanceId, update)).thenRun(next -> {
       command.replyTo().tell(InstanceMutationReply.accepted(update.operationId()));
       request(next);
@@ -93,11 +93,11 @@ final class InstanceQosWorkflow {
     if (command.failure() != null || command.resources() == null) {
       InstanceQosUpdate failed = update.failed(
           command.failure() == null ? "QoS update returned no resources" : command.failure(),
-          completedAt, state.version() + 1);
+          completedAt, state.stateVersion() + 1);
       return effects.persist(new InstanceQosUpdateFailed(instanceId, failed));
     }
     return effects.persist(new InstanceQosUpdated(instanceId,
-        update.completed(completedAt, state.version() + 1), command.resources()));
+        update.completed(completedAt, state.stateVersion() + 1), command.resources()));
   }
 
   void reset() {

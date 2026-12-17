@@ -319,7 +319,9 @@ public final class InstanceWorkflowActor
 
   private Effect<InstanceWorkflowEvent, InstanceWorkflowState> onReconcileInstanceForwardings(
       InstanceWorkflowState state, ReconcileInstanceForwardings command) {
-    if (state.pollingGeneration() != command.generation() || state.version() != command.version()) return Effect().none();
+    if (state.pollingGeneration() != command.generation() || state.stateVersion() != command.stateVersion()) {
+      return Effect().none();
+    }
     if (state.phase() == InstancePhase.PREPARING_FORWARDING) return prepareInstanceForwardings(state);
     if (state.phase() == InstancePhase.DELETING_FORWARDINGS) {
       return deleteInstanceForwardings(state);
@@ -426,7 +428,7 @@ public final class InstanceWorkflowActor
   }
 
   private void reconcileInstanceForwardings(InstanceWorkflowState state) {
-    context.getSelf().tell(new ReconcileInstanceForwardings(state.pollingGeneration(), state.version()));
+    context.getSelf().tell(new ReconcileInstanceForwardings(state.pollingGeneration(), state.stateVersion()));
   }
 
   private Effect<InstanceWorkflowEvent, InstanceWorkflowState> onSchedulingCompleted(
@@ -1064,8 +1066,8 @@ public final class InstanceWorkflowActor
     deletionPollAttempt = 0;
     context.getLog().info(
         "workflow recovery completed instanceId={} requestId={} phase={} "
-            + "workflowVersion={} hypervisorId={} reservationId={} provisioningStartedAt={} osNovaServerId={}",
-        instanceId, state.requestId(), state.phase(), state.version(), state.hypervisorId(),
+            + "stateVersion={} hypervisorId={} reservationId={} provisioningStartedAt={} osNovaServerId={}",
+        instanceId, state.requestId(), state.phase(), state.stateVersion(), state.hypervisorId(),
         state.reservationId(), state.provisioningStartedAt(), state.osNovaServerId());
     if (state.phase().isDeleting()) {
       if (state.phase() == InstancePhase.DELETING_FORWARDINGS) {

@@ -62,7 +62,7 @@ public class HypervisorHostEntity {
   private long availableDiskGb;
   private int reservedGpu;
   private int availableGpu;
-  private long resourceVersion;
+  private long projectionVersion;
   private Instant updatedAt;
 
   public boolean hasAvailableGpu() {

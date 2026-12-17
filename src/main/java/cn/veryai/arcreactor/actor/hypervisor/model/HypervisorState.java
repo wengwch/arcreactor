@@ -14,7 +14,7 @@ public record HypervisorState(
     Map<String, Reservation> reservations,
     Map<String, Allocation> allocations,
     Map<String, ReservationOutcome> reservationOutcomes,
-    long version,
+    long stateVersion,
     Map<String, Instant> reservationOutcomeTimes,
     int runningVms,
     Set<String> maintenanceInstanceIds)
@@ -187,7 +187,7 @@ public record HypervisorState(
 
   public HypervisorState withStatus(HypervisorStatus nextStatus, Set<String> nextMaintenanceInstanceIds) {
     return new HypervisorState(hypervisorId, nextStatus, capacity, baselineUsage, reservations, allocations,
-        reservationOutcomes, version + 1, reservationOutcomeTimes, runningVms, nextMaintenanceInstanceIds);
+        reservationOutcomes, stateVersion + 1, reservationOutcomeTimes, runningVms, nextMaintenanceInstanceIds);
   }
 
   public boolean canUpdateCapacity() {
@@ -199,7 +199,7 @@ public record HypervisorState(
       throw new IllegalStateException("capacity updates require maintenance with no reservations or allocations");
     }
     return new HypervisorState(hypervisorId, status, nextCapacity, nextUsage, reservations, allocations,
-        reservationOutcomes, version + 1, reservationOutcomeTimes, runningVms, maintenanceInstanceIds);
+        reservationOutcomes, stateVersion + 1, reservationOutcomeTimes, runningVms, maintenanceInstanceIds);
   }
 
   private HypervisorState copy(
@@ -232,7 +232,7 @@ public record HypervisorState(
         nextReservations,
         nextAllocations,
         nextOutcomes,
-        version + 1,
+        stateVersion + 1,
         nextOutcomeTimes,
         nextAllocations.size(),
         maintenanceInstanceIds);

@@ -5,15 +5,15 @@
         UPDATE floating_ip
         SET status = #{status,jdbcType=VARCHAR},
             port_mask = COALESCE(#{portMask,jdbcType=LONGVARCHAR}, port_mask),
-            resource_version = #{version,jdbcType=BIGINT}
+            projection_version = #{projectionVersion,jdbcType=BIGINT}
         WHERE id = #{identity.floatingIpId,jdbcType=VARCHAR}
-          AND resource_version &lt; #{version,jdbcType=BIGINT}
+          AND projection_version &lt; #{projectionVersion,jdbcType=BIGINT}
     </update>
 
-    <sql id="newerForwarding">
+    <sql id="newerForwardingProjectionVersion">
         WHERE floating_ip_id = #{event.identity.floatingIpId,jdbcType=VARCHAR}
           AND claim_id = #{event.claimId,jdbcType=VARCHAR}
-          AND resource_version &lt; #{version,jdbcType=BIGINT}
+          AND projection_version &lt; #{projectionVersion,jdbcType=BIGINT}
     </sql>
 
     <!-- A claim ID can be reused after the actor's retention window. A new create resets its lifecycle.
@@ -23,7 +23,7 @@
           floating_ip_id, region_id, os_floating_ip_id, claim_id, instance_id, user_id, os_project_id, kind,
           floating_ip, domain, os_internal_port_id, fixed_ip, internal_port, external_port,
           os_tcp_forwarding_id, os_udp_forwarding_id, phase, failure_message,
-          resource_version, created_at, updated_at, deleted_at)
+          projection_version, created_at, updated_at, deleted_at)
         VALUES (
           #{event.identity.floatingIpId,jdbcType=VARCHAR},
           #{event.identity.regionId,jdbcType=VARCHAR},
@@ -39,26 +39,26 @@
           #{event.spec.fixedIp,jdbcType=VARCHAR},
           #{event.spec.internalPort,jdbcType=INTEGER},
           NULL, NULL, NULL, 'CREATING', NULL,
-          #{version,jdbcType=BIGINT}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, NULL)
+          #{projectionVersion,jdbcType=BIGINT}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, NULL)
         ON DUPLICATE KEY UPDATE
-          instance_id = IF(resource_version &lt; VALUES(resource_version), VALUES(instance_id), instance_id),
-          user_id = IF(resource_version &lt; VALUES(resource_version), VALUES(user_id), user_id),
-          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
-          kind = IF(resource_version &lt; VALUES(resource_version), VALUES(kind), kind),
-          floating_ip = IF(resource_version &lt; VALUES(resource_version), VALUES(floating_ip), floating_ip),
-          domain = IF(resource_version &lt; VALUES(resource_version), VALUES(domain), domain),
-          os_internal_port_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_internal_port_id), os_internal_port_id),
-          fixed_ip = IF(resource_version &lt; VALUES(resource_version), VALUES(fixed_ip), fixed_ip),
-          internal_port = IF(resource_version &lt; VALUES(resource_version), VALUES(internal_port), internal_port),
-          external_port = IF(resource_version &lt; VALUES(resource_version), VALUES(external_port), external_port),
-          os_tcp_forwarding_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_tcp_forwarding_id), os_tcp_forwarding_id),
-          os_udp_forwarding_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_udp_forwarding_id), os_udp_forwarding_id),
-          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
-          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
-          created_at = IF(resource_version &lt; VALUES(resource_version), VALUES(created_at), created_at),
-          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          deleted_at = IF(resource_version &lt; VALUES(resource_version), VALUES(deleted_at), deleted_at),
-          resource_version = GREATEST(resource_version, VALUES(resource_version))
+          instance_id = IF(projection_version &lt; VALUES(projection_version), VALUES(instance_id), instance_id),
+          user_id = IF(projection_version &lt; VALUES(projection_version), VALUES(user_id), user_id),
+          os_project_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_project_id), os_project_id),
+          kind = IF(projection_version &lt; VALUES(projection_version), VALUES(kind), kind),
+          floating_ip = IF(projection_version &lt; VALUES(projection_version), VALUES(floating_ip), floating_ip),
+          domain = IF(projection_version &lt; VALUES(projection_version), VALUES(domain), domain),
+          os_internal_port_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_internal_port_id), os_internal_port_id),
+          fixed_ip = IF(projection_version &lt; VALUES(projection_version), VALUES(fixed_ip), fixed_ip),
+          internal_port = IF(projection_version &lt; VALUES(projection_version), VALUES(internal_port), internal_port),
+          external_port = IF(projection_version &lt; VALUES(projection_version), VALUES(external_port), external_port),
+          os_tcp_forwarding_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_tcp_forwarding_id), os_tcp_forwarding_id),
+          os_udp_forwarding_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_udp_forwarding_id), os_udp_forwarding_id),
+          phase = IF(projection_version &lt; VALUES(projection_version), VALUES(phase), phase),
+          failure_message = IF(projection_version &lt; VALUES(projection_version), VALUES(failure_message), failure_message),
+          created_at = IF(projection_version &lt; VALUES(projection_version), VALUES(created_at), created_at),
+          updated_at = IF(projection_version &lt; VALUES(projection_version), VALUES(updated_at), updated_at),
+          deleted_at = IF(projection_version &lt; VALUES(projection_version), VALUES(deleted_at), deleted_at),
+          projection_version = GREATEST(projection_version, VALUES(projection_version))
     </insert>
 
     <update id="updateForwardingAllocated">
@@ -67,8 +67,8 @@
           phase = 'CREATING',
           failure_message = NULL,
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          resource_version = #{version,jdbcType=BIGINT}
-        <include refid="newerForwarding"/>
+          projection_version = #{projectionVersion,jdbcType=BIGINT}
+        <include refid="newerForwardingProjectionVersion"/>
     </update>
 
     <update id="updateForwardingReady">
@@ -81,8 +81,8 @@
           phase = 'READY',
           failure_message = NULL,
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          resource_version = #{version,jdbcType=BIGINT}
-        <include refid="newerForwarding"/>
+          projection_version = #{projectionVersion,jdbcType=BIGINT}
+        <include refid="newerForwardingProjectionVersion"/>
     </update>
 
     <update id="updateForwardingCreationFailed">
@@ -90,16 +90,16 @@
           phase = 'FAILED',
           failure_message = #{event.failure,jdbcType=LONGVARCHAR},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          resource_version = #{version,jdbcType=BIGINT}
-        <include refid="newerForwarding"/>
+          projection_version = #{projectionVersion,jdbcType=BIGINT}
+        <include refid="newerForwardingProjectionVersion"/>
     </update>
 
     <update id="updateForwardingDeletionStarted">
         UPDATE port_forwarding SET
           phase = 'DELETING',
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          resource_version = #{version,jdbcType=BIGINT}
-        <include refid="newerForwarding"/>
+          projection_version = #{projectionVersion,jdbcType=BIGINT}
+        <include refid="newerForwardingProjectionVersion"/>
     </update>
 
     <update id="updateForwardingDeletionFailed">
@@ -107,15 +107,15 @@
           phase = 'DELETE_FAILED',
           failure_message = #{event.failure,jdbcType=LONGVARCHAR},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          resource_version = #{version,jdbcType=BIGINT}
-        <include refid="newerForwarding"/>
+          projection_version = #{projectionVersion,jdbcType=BIGINT}
+        <include refid="newerForwardingProjectionVersion"/>
     </update>
 
     <!-- Deleting an unknown claim also creates a terminal row. Existing rows retain their mapping details. -->
     <insert id="upsertForwardingDeleted">
         INSERT INTO port_forwarding (
           floating_ip_id, region_id, os_floating_ip_id, claim_id, floating_ip, domain, phase,
-          resource_version, created_at, updated_at, deleted_at)
+          projection_version, created_at, updated_at, deleted_at)
         VALUES (
           #{event.identity.floatingIpId,jdbcType=VARCHAR},
           #{event.identity.regionId,jdbcType=VARCHAR},
@@ -123,17 +123,17 @@
           #{event.claimId,jdbcType=VARCHAR},
           #{event.identity.floatingIp,jdbcType=VARCHAR},
           #{event.identity.domain,jdbcType=VARCHAR},
-          'DELETED', #{version,jdbcType=BIGINT},
+          'DELETED', #{projectionVersion,jdbcType=BIGINT},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}, #{deletedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
         ON DUPLICATE KEY UPDATE
-          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
-          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          deleted_at = IF(resource_version &lt; VALUES(resource_version), VALUES(deleted_at), deleted_at),
-          resource_version = GREATEST(resource_version, VALUES(resource_version))
+          phase = IF(projection_version &lt; VALUES(projection_version), VALUES(phase), phase),
+          updated_at = IF(projection_version &lt; VALUES(projection_version), VALUES(updated_at), updated_at),
+          deleted_at = IF(projection_version &lt; VALUES(projection_version), VALUES(deleted_at), deleted_at),
+          projection_version = GREATEST(projection_version, VALUES(projection_version))
     </insert>
 
-    <select id="findForwardingVersion" resultType="java.lang.Long">
-        SELECT resource_version
+    <select id="findForwardingProjectionVersion" resultType="java.lang.Long">
+        SELECT projection_version
         FROM port_forwarding
         WHERE floating_ip_id = #{identity.floatingIpId,jdbcType=VARCHAR}
           AND claim_id = #{claimId,jdbcType=VARCHAR}

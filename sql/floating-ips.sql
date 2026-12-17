@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS floating_ip (
   domain VARCHAR(255) NULL,
   status VARCHAR(16) NOT NULL DEFAULT 'DISABLED',
   port_mask TEXT NOT NULL,
-  resource_version BIGINT NOT NULL DEFAULT 0,
+  projection_version BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   UNIQUE KEY uk_floating_ip_region_os_id (region_id, os_floating_ip_id)
 ) ENGINE=InnoDB;

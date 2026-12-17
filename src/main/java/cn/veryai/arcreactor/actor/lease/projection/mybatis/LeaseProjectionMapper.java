@@ -11,7 +11,7 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface LeaseProjectionMapper {
-    Long findVersionForUpdate(
+    Long findProjectionVersionForUpdate(
             @Param("leaseId") String leaseId);
 
     int insertCreated(
@@ -19,7 +19,7 @@ public interface LeaseProjectionMapper {
             @Param("userId") String userId,
             @Param("plan") RentalPlan plan,
             @Param("autoRenew") boolean autoRenew,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt);
 
@@ -27,55 +27,55 @@ public interface LeaseProjectionMapper {
             @Param("leaseId") String leaseId,
             @Param("plan") RentalPlan plan,
             @Param("planRevision") long planRevision,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateAutoRenew(
             @Param("leaseId") String leaseId,
             @Param("enabled") boolean enabled,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateRenewalStarted(
             @Param("leaseId") String leaseId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updatePurchaseRequested(
             @Param("leaseId") String leaseId,
             @Param("purchase") LeasePurchase purchase,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updatePurchaseLocked(
             @Param("leaseId") String leaseId,
             @Param("totalAmount") BigDecimal totalAmount,
             @Param("terms") OrderTerms terms,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateSettlementRequested(
             @Param("leaseId") String leaseId,
             @Param("orderId") String orderId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateSettlementCompleted(
             @Param("leaseId") String leaseId,
             @Param("totalAmount") BigDecimal totalAmount,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updatePeriodEnded(
             @Param("leaseId") String leaseId,
             @Param("endsAt") Instant endsAt,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updatePeriodStarted(
             @Param("leaseId") String leaseId,
             @Param("period") LeasePeriod period,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     String findPeriodOrderForUpdate(
@@ -94,29 +94,29 @@ public interface LeaseProjectionMapper {
     int updateSuspended(
             @Param("leaseId") String leaseId,
             @Param("error") String error,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateTerminationStarted(
             @Param("leaseId") String leaseId,
             @Param("terminatedAt") Instant terminatedAt,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateTerminationPrepared(
             @Param("leaseId") String leaseId,
             @Param("terminatedAt") Instant terminatedAt,
             @Param("error") String error,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateTerminated(
             @Param("leaseId") String leaseId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
-    int updateVersion(
+    int updateProjectionVersion(
             @Param("leaseId") String leaseId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 }

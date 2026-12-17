@@ -1,28 +1,28 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.veryai.arcreactor.actor.order.projection.mybatis.OrderProjectionMapper">
-    <sql id="projectionMetadata">
-        workflow_version = #{version,jdbcType=BIGINT},
+    <sql id="advanceProjectionVersion">
+        projection_version = #{projectionVersion,jdbcType=BIGINT},
         updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP}
     </sql>
 
-    <sql id="previousVersion">
+    <sql id="previousProjectionVersion">
         WHERE order_id = #{orderId,jdbcType=VARCHAR}
-          AND workflow_version = #{version,jdbcType=BIGINT} - 1
+          AND projection_version = #{projectionVersion,jdbcType=BIGINT} - 1
     </sql>
 
-    <select id="findVersionForUpdate" resultType="java.lang.Long" useCache="false">
-        SELECT workflow_version FROM order_view
+    <select id="findProjectionVersionForUpdate" resultType="java.lang.Long" useCache="false">
+        SELECT projection_version FROM order_view
         WHERE order_id = #{orderId,jdbcType=VARCHAR}
         FOR UPDATE
     </select>
 
     <insert id="insertCreated">
         INSERT INTO order_view
-          (order_id, user_id, lease_id, phase, coupon_ids, workflow_version, created_at, updated_at)
+          (order_id, user_id, lease_id, phase, coupon_ids, projection_version, created_at, updated_at)
         VALUES
           (#{orderId,jdbcType=VARCHAR}, #{userId,jdbcType=VARCHAR}, #{leaseId,jdbcType=VARCHAR}, 'LOCKING', '',
-           #{version,jdbcType=BIGINT}, #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
+           #{projectionVersion,jdbcType=BIGINT}, #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
            #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
     </insert>
 
@@ -32,16 +32,16 @@
             amount = #{amount,jdbcType=DECIMAL},
             coupon_ids = #{couponIds,jdbcType=LONGVARCHAR,typeHandler=cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler},
             error = NULL,
-            <include refid="projectionMetadata"/>
-        <include refid="previousVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateSettlementRequested">
         UPDATE order_view
         SET phase = 'SETTLING',
             error = NULL,
-            <include refid="projectionMetadata"/>
-        <include refid="previousVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateSettled">
@@ -49,30 +49,30 @@
         SET phase = 'SETTLED',
             deduct_amount = #{deductAmount,jdbcType=DECIMAL},
             error = NULL,
-            <include refid="projectionMetadata"/>
-        <include refid="previousVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateInsufficientFunds">
         UPDATE order_view
         SET phase = 'INSUFFICIENT_FUNDS',
             error = #{error},
-            <include refid="projectionMetadata"/>
-        <include refid="previousVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateError">
         UPDATE order_view
         SET error = #{error,jdbcType=LONGVARCHAR},
-            <include refid="projectionMetadata"/>
-        <include refid="previousVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 
     <update id="updateRejected">
         UPDATE order_view
         SET phase = 'REJECTED',
             error = #{error,jdbcType=LONGVARCHAR},
-            <include refid="projectionMetadata"/>
-        <include refid="previousVersion"/>
+            <include refid="advanceProjectionVersion"/>
+        <include refid="previousProjectionVersion"/>
     </update>
 </mapper>

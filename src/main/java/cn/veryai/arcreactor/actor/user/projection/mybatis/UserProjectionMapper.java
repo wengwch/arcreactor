@@ -12,7 +12,7 @@ public interface UserProjectionMapper {
   int upsertProject(
       @Param("userId") String userId,
       @Param("project") UserProjectState project,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int upsertShare(
@@ -21,38 +21,38 @@ public interface UserProjectionMapper {
       @Param("name") String name,
       @Param("description") String description,
       @Param("accessTo") String accessTo,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int upsertNetwork(
       @Param("userId") String userId,
       @Param("network") UserNetworkState network,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int upsertRouter(
       @Param("userId") String userId,
       @Param("network") UserNetworkState network,
-      @Param("version") long version,
+      @Param("projectionVersion") long projectionVersion,
       @Param("updatedAt") Instant updatedAt);
 
   int deleteRouter(
       @Param("userId") String userId,
       @Param("regionId") String regionId,
-      @Param("version") long version);
+      @Param("projectionVersion") long projectionVersion);
 
   int deleteNetwork(
       @Param("userId") String userId,
       @Param("regionId") String regionId,
-      @Param("version") long version);
+      @Param("projectionVersion") long projectionVersion);
 
   int deleteShare(
       @Param("userId") String userId,
       @Param("shareId") String shareId,
-      @Param("version") long version);
+      @Param("projectionVersion") long projectionVersion);
 
   int deleteProject(
       @Param("userId") String userId,
       @Param("clusterId") String clusterId,
-      @Param("version") long version);
+      @Param("projectionVersion") long projectionVersion);
 }

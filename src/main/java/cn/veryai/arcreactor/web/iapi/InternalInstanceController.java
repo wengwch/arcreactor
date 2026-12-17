@@ -156,7 +156,7 @@ public class InternalInstanceController {
                     PortBandwidthLimit subPort = param.getSubPort() == null
                             ? null : param.getSubPort().toLimit();
                     String operationId = UUID.randomUUID().toString();
-                    actor.tell(new UpdateInstanceQos(operationId, parentPort, subPort, state.version(),
+                    actor.tell(new UpdateInstanceQos(operationId, parentPort, subPort, state.stateVersion(),
                             runtime.getActorSystem().ignoreRef()));
                     return new InstanceMutationResult(operationId);
                 }).thenApply(result -> ResponseEntity

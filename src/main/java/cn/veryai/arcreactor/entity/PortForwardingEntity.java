@@ -28,7 +28,7 @@ public class PortForwardingEntity {
     private String osUdpForwardingId;
     private ForwardingClaim.Phase phase;
     private String failureMessage;
-    private long resourceVersion;
+    private long projectionVersion;
     private Instant createdAt;
     private Instant updatedAt;
     private Instant deletedAt;

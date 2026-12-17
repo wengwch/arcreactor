@@ -26,7 +26,7 @@ public record InstanceWorkflowState(
         long pollingGeneration,
         String failureCode,
         String failureMessage,
-        long version,
+        long stateVersion,
         Map<String, InstanceForwardingState> forwardingStates,
         InstanceConnectionEndpoints connectionEndpoints,
         NetworkPreparation networkPreparation,
@@ -98,7 +98,7 @@ public record InstanceWorkflowState(
         }
         return new InstanceWorkflowState(instanceId, userId, requestId, nextPhase, spec, hypervisorId, hostname,
                 reservationId, osNovaServerId, status == null ? novaStatus : status,
-                provisioningStartedAt, pollingGeneration + 1, code, operation.failure(), version + 1,
+                provisioningStartedAt, pollingGeneration + 1, code, operation.failure(), stateVersion + 1,
                 forwardingStates, connectionEndpoints, networkPreparation, dependencies, securityGroupPreparation,
                 novaDeletionAccepted, remainingHypervisors, qosUpdate, nextOsImageId, nextImage, operation,
                 nextFailedAt, deletedAt);
@@ -109,7 +109,7 @@ public record InstanceWorkflowState(
             InstanceQosUpdate nextQosUpdate) {
         return new InstanceWorkflowState(instanceId, userId, requestId, phase, spec, hypervisorId, hostname, reservationId,
                 osNovaServerId, novaStatus, provisioningStartedAt, pollingGeneration,
-                failureCode, failureMessage, version + 1, nextForwardings, nextEndpoints,
+                failureCode, failureMessage, stateVersion + 1, nextForwardings, nextEndpoints,
                 network, dependencies, securityGroupPreparation,
                 novaDeletionAccepted, remainingHypervisors, nextQosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -163,7 +163,7 @@ public record InstanceWorkflowState(
         return new InstanceWorkflowState(instanceId, userId, requestId, InstancePhase.PREPARING_SECURITY_GROUP, spec,
                 hypervisorId, hostname, reservationId, osNovaServerId, novaStatus,
                 provisioningStartedAt, pollingGeneration + 1,
-                failureCode, failureMessage, version + 1, forwardingStates, connectionEndpoints,
+                failureCode, failureMessage, stateVersion + 1, forwardingStates, connectionEndpoints,
                 networkPreparation, dependencies, preparation,
                 novaDeletionAccepted, remainingHypervisors, qosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -181,7 +181,7 @@ public record InstanceWorkflowState(
         return new InstanceWorkflowState(instanceId, userId, requestId, InstancePhase.PREPARING_DEPENDENCIES, spec,
                 hypervisorId, hostname, reservationId, osNovaServerId, novaStatus,
                 provisioningStartedAt, pollingGeneration + 1,
-                failureCode, failureMessage, version + 1, forwardingStates, connectionEndpoints,
+                failureCode, failureMessage, stateVersion + 1, forwardingStates, connectionEndpoints,
                 networkPreparation, dependencies, securityGroupPreparation,
                 novaDeletionAccepted, remainingHypervisors, qosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -190,7 +190,7 @@ public record InstanceWorkflowState(
     public InstanceWorkflowState dependenciesPrepared(PreparedDependencies prepared) {
         return new InstanceWorkflowState(instanceId, userId, requestId, phase, spec, hypervisorId, hostname, reservationId,
                 osNovaServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration, failureCode, failureMessage, version + 1,
+                pollingGeneration, failureCode, failureMessage, stateVersion + 1,
                 forwardingStates, connectionEndpoints, networkPreparation, prepared,
                 securityGroupPreparation, novaDeletionAccepted, remainingHypervisors, qosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -214,7 +214,7 @@ public record InstanceWorkflowState(
     private InstanceWorkflowState withNetwork(InstancePhase nextPhase, NetworkPreparation preparation) {
         return new InstanceWorkflowState(instanceId, userId, requestId, nextPhase, spec, hypervisorId, hostname, reservationId,
                 osNovaServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration + 1, failureCode, failureMessage, version + 1,
+                pollingGeneration + 1, failureCode, failureMessage, stateVersion + 1,
                 forwardingStates, connectionEndpoints, preparation, dependencies,
                 securityGroupPreparation, novaDeletionAccepted, remainingHypervisors, qosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -225,7 +225,7 @@ public record InstanceWorkflowState(
                 InstancePhase.SCHEDULING, nextSpec,
                 hypervisorId, hostname, reservationId,
                 osNovaServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration, null, null, version + 1,
+                pollingGeneration, null, null, stateVersion + 1,
                 Map.of(), InstanceConnectionEndpoints.EMPTY, networkPreparation, dependencies, securityGroupPreparation,
                 novaDeletionAccepted, remainingHypervisors, qosUpdate, nextSpec.osImageId(), nextSpec.image(), serverOperation,
                 null, null);
@@ -242,7 +242,7 @@ public record InstanceWorkflowState(
         return new InstanceWorkflowState(instanceId, userId, requestId, InstancePhase.RESERVING_RESOURCES, spec,
                 nextHypervisorId, nextHostname, reservationId,
                 osNovaServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration + 1, failureCode, failureMessage, version + 1,
+                pollingGeneration + 1, failureCode, failureMessage, stateVersion + 1,
                 forwardingStates, connectionEndpoints, networkPreparation,
                 dependencies, securityGroupPreparation, novaDeletionAccepted, nextRemainingHypervisors,
                 qosUpdate, osImageId, image, serverOperation, failedAt, deletedAt);
@@ -252,7 +252,7 @@ public record InstanceWorkflowState(
         return new InstanceWorkflowState(instanceId, userId, requestId, InstancePhase.RESERVING_RESOURCES, spec,
                 nextHypervisorId, nextHostname, reservationId,
                 osNovaServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration, failureCode, failureMessage, version + 1,
+                pollingGeneration, failureCode, failureMessage, stateVersion + 1,
                 forwardingStates, connectionEndpoints, networkPreparation,
                 dependencies, securityGroupPreparation, novaDeletionAccepted, List.of(), qosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -282,7 +282,7 @@ public record InstanceWorkflowState(
         // A new persisted deletion intent may resubmit Nova deletion; recovery keeps the saved flag.
         return new InstanceWorkflowState(instanceId, userId, requestId, InstancePhase.DELETING_NOVA, spec,
                 hypervisorId, hostname, reservationId, osNovaServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration + 1, failureCode, failureMessage, version + 1,
+                pollingGeneration + 1, failureCode, failureMessage, stateVersion + 1,
                 forwardingStates, connectionEndpoints, networkPreparation, dependencies, securityGroupPreparation,
                 false, remainingHypervisors, qosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -292,7 +292,7 @@ public record InstanceWorkflowState(
         return new InstanceWorkflowState(instanceId, userId, requestId, InstancePhase.DELETING_NOVA, spec,
                 hypervisorId, hostname, reservationId,
                 osServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration + 1, failureCode, failureMessage, version + 1,
+                pollingGeneration + 1, failureCode, failureMessage, stateVersion + 1,
                 forwardingStates, connectionEndpoints, networkPreparation,
                 dependencies, securityGroupPreparation, true, remainingHypervisors, qosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -305,7 +305,7 @@ public record InstanceWorkflowState(
     public InstanceWorkflowState forwardingsDeleted() {
         return new InstanceWorkflowState(instanceId, userId, requestId, InstancePhase.DELETING_NETWORK, spec,
                 hypervisorId, hostname, reservationId, osNovaServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration + 1, failureCode, failureMessage, version + 1,
+                pollingGeneration + 1, failureCode, failureMessage, stateVersion + 1,
                 Map.of(), connectionEndpoints, networkPreparation, dependencies,
                 securityGroupPreparation, novaDeletionAccepted, remainingHypervisors, qosUpdate, osImageId, image, serverOperation,
                 failedAt, deletedAt);
@@ -316,7 +316,7 @@ public record InstanceWorkflowState(
                 : new NetworkPreparation(networkPreparation.resources(), true);
         return new InstanceWorkflowState(instanceId, userId, requestId, InstancePhase.DELETING_SECURITY_GROUP, spec,
                 hypervisorId, hostname, reservationId, osNovaServerId, novaStatus, provisioningStartedAt,
-                pollingGeneration + 1, failureCode, failureMessage, version + 1,
+                pollingGeneration + 1, failureCode, failureMessage, stateVersion + 1,
                 forwardingStates, connectionEndpoints, deletedNetwork, dependencies, securityGroupPreparation,
                 novaDeletionAccepted, remainingHypervisors, qosUpdate, osImageId, image, serverOperation, failedAt, deletedAt);
     }
@@ -374,7 +374,7 @@ public record InstanceWorkflowState(
         return new InstanceWorkflowState(instanceId, userId, nextRequestId, nextPhase, nextSpec,
                 nextHypervisorId, hostname, nextReservationId, nextServerId, nextNovaStatus,
                 nextStartedAt, nextGeneration,
-                nextFailureCode, nextFailureMessage, version + 1, forwardingStates, connectionEndpoints,
+                nextFailureCode, nextFailureMessage, stateVersion + 1, forwardingStates, connectionEndpoints,
                 networkPreparation, dependencies, securityGroupPreparation,
                 novaDeletionAccepted, remainingHypervisors, qosUpdate, osImageId, image, serverOperation,
                 nextFailedAt, nextDeletedAt);

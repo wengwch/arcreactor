@@ -447,7 +447,7 @@ FIP 返回有效的 `READY` 后，处理器补建该内部端口缺失的 TCP、
 创建或查询 FIP claim 的 ask 同步异常、异步失败保留原始异常类型和信息，通过 `ForwardingStatusCompleted.failure` 传回并记录日志。
 这类异常表示结果不确定，继续查询当前浮动 IP 上的原 claim，不据此记录创建失败或切换候选；查询明确返回 `NOT_FOUND` 时仍使用原 claim ID 和规格重提创建。
 转发结果校验和安全组规则操作继续按原有规则区分明确失败与可重试异常。
-转发创建结果或删除成功持久化后发送 `ReconcileInstanceForwardings`，命令携带当时的 generation 和状态 version；实例主流程校验两者仍一致后再推进。
+转发创建结果或删除成功持久化后发送 `ReconcileInstanceForwardings`。命令的 `generation` 和 `stateVersion` 分别取自当时的 `pollingGeneration` 和 `stateVersion`，实例主流程校验两者仍一致后再推进。
 转发删除失败只持久化结果并取消该转发的查询定时器，由主流程已有的 `CheckDeletion` 安排后续重试，不发送立即推进命令。
 系统端口全部 `READY` 后才持久化 `NovaCreationStarted` 并进入 `PROVISIONING`；系统端口失败由主流程记录实例创建失败。
 用户端口创建完成或失败只更新转发状态。
@@ -774,8 +774,8 @@ Nova 删除提交与查询、网络删除、安全组删除、取消预留和释
 `DELETING_FORWARDINGS` 通过内部 `ReconcileInstanceForwardings` 调用 `deleteInstanceForwardings()`，与准备转发一样逐条推进。
 删除方法统一处理等待、失败重试和阶段完成，按 claim ID 顺序选择一条剩余记录，委托 `InstanceForwardingWorkflow.delete()` 删除。
 存在 `DELETING` 记录时先等待其完成，结果持久化并移除记录后再处理下一条；恢复出的多条在途删除也先等待完成，不继续启动其他记录。
-进入或恢复转发清理阶段时，以及上一条转发删除成功后，发送带 generation 和状态 version 的推进命令，立即处理下一条记录，包括此前的 `DELETE_FAILED`；因此检查上限为 `1` 时，失败转发也能先获得一次实际删除机会。
-本次转发删除再次失败时只记录结果，不发送推进命令，等待主流程的 `CheckDeletion`；失败事件会更新状态 version，排队中的旧推进命令因版本不匹配而失效。用户的单条删除命令仍独立校验和回复。
+进入或恢复转发清理阶段时，以及上一条转发删除成功后，实例会用当前的 `pollingGeneration` 和 `stateVersion` 发送推进命令，立即处理下一条记录，包括此前的 `DELETE_FAILED`。因此检查上限为 `1` 时，失败转发也能先获得一次实际删除机会。
+本次转发删除再次失败时只记录结果，不发送推进命令，等待主流程的 `CheckDeletion`。失败事件会更新 `stateVersion`，排队中的旧推进命令因版本不匹配而失效。用户的单条删除命令仍独立校验和回复。
 `CheckDeletion` 校验 generation、检查次数及上限后调用同一清理方法，允许重试 `DELETE_FAILED`；
 已有检查定时器不会因转发结果通知而延期。
 每条转发先持久化 `ForwardingDeletionRequested`，再通过 `requestDeletion()` 提交删除或查询状态。
@@ -819,7 +819,7 @@ FIP Actor 对执行中的删除返回当前进度，对已删除的 claim 返回
 预留或分配已经不存在时返回成功，重试和重启恢复不会重复扣减资源。
 已结束的预留结果（包括 `ReservationRejected` 记录的拒绝终态）仍按 `cloud.reservation.outcome-retention` 定期清理，
 该清理不影响进行中的预留和分配。拒绝记录只保存预留 ID 和终态时间，不增加资源占用；
-对应投影只推进 `resource_version`，不修改容量、预留或已用计数。
+对应投影只推进 `projection_version`，不修改容量、预留或已用计数。
 用户级项目、Share 和网络由多个实例复用，实例删除不会删除这些资源。
 查询接口及 `instance_view` 投影展示当前具体删除阶段，保留已知资源 ID 和失败原因供排查；删除次数耗尽时显示 `DELETE_FAILED` 及新的删除失败信息。
 删除接口等待受理超时返回 `11719`，未能确认受理返回 `11720`；这些错误不等于删除已撤销，应先查询实例状态。
@@ -873,9 +873,9 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 一次返回符合条件的全部记录，无匹配项时 `result` 为 `[]`。
 
 响应沿用 `RespWrapper`，字段按 `instance_view` 列名转为 camelCase，包含名称、备注、用户、区域、
-资源规格、实例阶段、已投影的资源 ID、限速值、失败信息和 `workflowVersion`。
-从旧版用户或内部实例详情迁移时，读取 `workflowVersion` 取代 `version`，
-并改从顶层读取 `parentMaxMbps` 等网络字段。内部实例详情还提供 `osParentPortId`。实例详情提供逻辑 `shareId`，
+资源规格、实例阶段、已投影的资源 ID、限速值、失败信息和 `projectionVersion`。
+租约关联的 `instance` 也使用 `projectionVersion` 表示实例投影版本。
+从旧版实例详情迁移时，改从顶层读取 `parentMaxMbps` 等网络字段。内部实例详情还提供 `osParentPortId`。实例详情提供逻辑 `shareId`，
 对应的 Manila `osShareId` 可从共享存储详情读取。原先使用内嵌 `forwardings` 的客户端应调用端口转发接口，其结果包含各次尝试及删除历史。
 列表和详情均返回 `hostname`，直接读取事件投影写入的 `instance_view.hostname`；宿主机事件尚未投影时为 `null`。
 列表和详情均返回 `imageCategoryId`、`imageId` 和 `imageName`。内部接口还返回 `osImageId`。
@@ -969,7 +969,8 @@ URL 每次请求时获取，不写入 Actor 状态或读模型。实例不存在
 用户及内部端口转发查询都通过 `instance_view` 核对实例归属后读取 `port_forwarding`。
 公开接口过滤 `DELETED` 状态的转发，仍返回删除中的 `DELETING` 和删除失败的 `DELETE_FAILED`。内部接口返回全部状态，包括 `DELETED`。没有匹配的投影记录时返回 `[]`。
 公开接口先返回 `SYSTEM`、再返回 `USER`，类型为空的记录排在最后。同一类型内按 `internalPort` 升序排列，端口为空的记录排在该组末尾。
-公开接口返回 `claimId`、`floatingIpId`、`kind`、`internalPort`、`externalPort`、`phase`、`failureMessage`、`resourceVersion` 和时间等字段。
+公开接口返回 `claimId`、`floatingIp`、`kind`、`internalPort`、`externalPort`、`phase`、`failureMessage` 和时间等字段。
+内部接口还返回 `floatingIpId` 和该转发记录的 `projectionVersion`。
 以 `os` 开头的 OpenStack 资源标识仅在内部接口返回，包括浮动 IP、项目、内部端口和 TCP/UDP 规则 ID。
 `claimId` 对应创建或删除接口返回的 `operationId`，也用于删除接口的 `claimId` 路径参数。
 同一 claim 在不同候选浮动 IP 上的尝试按 `(floatingIpId, claimId)` 分别返回。
@@ -1021,7 +1022,7 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 公开入口先按用户 ID 和实例 ID 查询 `instance_view`，确认实例属于该用户且 `phase` 为 `ACTIVE`，再查询一次 Actor，确认 `requestId` 非空且实例属于该用户。
 内部入口只检查 `userId`、`instanceId` 非空白且长度不超过 255，再查询一次 Actor，确认 `requestId` 非空且 `userId` 匹配；ID 格式不符合要求时返回 `BAD_REQUEST`。内部更新不查询 `instance_view`，不要求实例已有投影记录。校验失败时，在发送更新命令前返回错误。
 两个入口各自通过上述校验后，若两个端口参数均为空，即返回 HTTP `200` 和 `{"code":200,"result":{"operationId":null}}`，不检查 Actor 的 `ACTIVE` 状态或管理互斥，不写库或发送更新命令。
-非空更新再检查这次查询得到的 Actor 状态为 `ACTIVE` 且 `hasPendingOperation()` 为 `false`，并使用同一状态中的版本提交更新。
+非空更新再检查这次查询得到的 Actor 状态为 `ACTIVE` 且 `hasPendingOperation()` 为 `false`，并使用同一次查询返回的 `stateVersion` 提交更新。
 等待 Actor 受理的用户转发操作被拒绝时返回 `11722`，受理等待超时和结果未确认分别为 `11723`、`11724`；
 结果不确定时先查询实例状态，再决定是否重试。QoS 发送后的 Actor 拒绝或执行失败不回传接口，也不修改已登记的业务记录。接口示例见 `http/instances.http`。
 
@@ -1033,7 +1034,7 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 | `PUT /iapi/v1/instances/{instanceId}/qos?userId={userId}` | 仅有可选的 `parentPort`、`subPort`，不含 `expiresAt` | 有更新时为独立执行 UUID，不对应历史记录；否则为 `null` |
 
 内部接口使用 `InternalUpdateInstanceQosParam`，按原始速率直接发送命令，允许降速、`0` 不限速以及超出公开更新配置范围。
-非空更新生成独立执行 UUID，以本次查询的 Actor 版本作为 `expectedVersion`，回复地址使用 `ignoreRef`；HTTP `202` 只表示命令已发送，不等待 Actor 受理或执行结果。
+非空更新生成独立执行 UUID，命令携带本次查询取得的 `stateVersion`，回复地址使用 `ignoreRef`。HTTP `202` 只表示命令已发送，不等待 Actor 受理或执行结果。
 内部更新不创建历史记录、不切换或取消当前业务记录，也不登记过期任务；已有公开 QoS 当前记录到期时，扫描任务仍可能发送默认限速重置，覆盖此次内部调整，因此内部更新不保证永久保持目标速率。
 
 创建用户转发前，服务根据数据库当前记录确认实例属于该用户且处于 `ACTIVE`，并检查内部端口在 1–65535 范围内。
@@ -1060,7 +1061,7 @@ FloatingIpActor 在位图空闲范围内按随机起点分配公网端口，同�
 
 QoS 由独立的 `InstanceQosWorkflow` 负责更新受理、OpenStack 请求、回调校验、请求 token 和恢复，
 与实例 Actor 共用邮箱和事件日志。公开更新、内部直接更新和定时过期重置统一使用 `UpdateInstanceQos`，
-命令包含 `operationId`、父子端口目标、`expectedVersion` 和回复地址。
+命令包含 `operationId`、父子端口目标、`stateVersion` 和回复地址。
 `InstanceQosService` 先提交 QoS 业务记录，再通过 `tell` 发送更新命令，回复地址使用 `ignoreRef`；
 service 不等待 Actor 受理或 OpenStack 执行结果，发送后即完成调用。
 内部 Controller 直接 `tell` 相同命令，不登记业务记录；成功后同样由 `InstanceQosUpdated` 投影更新 `instance_view`。
@@ -1127,17 +1128,18 @@ OpenStack 成功后，Actor 通过 `InstanceQosUpdated(instanceId, update, resou
 `InstanceQosUpdateRequested` 持久化，成功和失败使用各自明确的结果事件。
 重启后独立恢复已持久化的创建、删除和 QoS 修改意图：用户转发创建使用原 claim ID 和规格重复提交，再补充未完成的安全组规则；删除使用原 claim ID 直接重复提交，确认删除后清理安全组规则。
 QoS 恢复由 `InstanceQosWorkflow.recover()` 继续执行已持久化的 `UPDATING` 意图，沿用原目标参数和操作标识；已结束的成功或失败结果不自动重试。
-`InstanceQosUpdate` 保存 `operationId`、`phase`、`parentPort`、`subPort`、`failure`，以及请求或结果的 `version`、结果的 `completedAt`。
+`InstanceQosUpdate` 保存 `operationId`、`phase`、`parentPort`、`subPort`、`failure`、`stateVersion` 和 `completedAt`。
+请求、成功和失败事件中的 `update.stateVersion` 都记录该事件生效后的实例状态版本。
 `InstanceWorkflowState` 只保留一个 `InstanceQosUpdate qosUpdate`，用于保存最新执行及其结果。
 Actor 执行阶段为 `UPDATING`、`READY`、`FAILED`，只有 `UPDATING` 阻止新的更新、删除、重启、重建等管理操作；
 完成或失败后自动解除互斥，最新结果保留到下一次执行覆盖，无需外部确认。
 `inProgressQos()` 只选择 `UPDATING`，供请求、回调和恢复使用。网络删除后也保留最新 `qosUpdate` 供诊断。
-Actor 在邮箱中校验实例状态、管理互斥和 `expectedVersion`，但公开 service 和内部 Controller 均不处理发送后的拒绝回复。
+Actor 在邮箱中校验实例状态、管理互斥和命令携带的 `stateVersion`，但公开 service 和内部 Controller 均不处理发送后的拒绝回复。
 数据库中的业务阶段由独立的 `InstanceQosPhase` 表示，与 Actor 的执行阶段无关。
 
 ### QoS 历史、当前记录和定时过期重置
 
-公开非空更新通过 `InstanceQosService.update` 的读模型和 Actor 校验后，使用同一次 Actor 查询取得的实例版本继续提交。
+公开非空更新通过 `InstanceQosService.update` 的读模型和 Actor 校验后，使用同一次 Actor 查询取得的 `stateVersion` 提交命令。实例投影异步更新，查询接口返回的 `projectionVersion` 可能滞后。
 登记事务检查租约到期上限、锁定当前记录并核对端口速率基准。随后将旧当前记录标为 `CANCELLED`，插入保存取整目标的 `READY` 记录并切换当前记录。内部直接更新不参与此流程。
 事务提交后发送 `UpdateInstanceQos`，不等待受理、完成或失败结果，不进行结果对账、补偿或重发。
 公开 QoS 接口返回 HTTP `202` 仅表示业务记录已登记且更新命令已发送，不保证 Actor 已受理或远端已成功。
@@ -1146,10 +1148,10 @@ Actor 在邮箱中校验实例状态、管理互斥和 `expectedVersion`，但�
 | --- | --- |
 | `instance_qos_record` | 公开 Service 登记的 QoS 目标历史，以 UUID 字符串 `id` 为主键；保存 `instance_id`、取整后的父子端口登记目标、`expires_at`、业务阶段、登记切换字段及取消/过期时间；不包含内部直接更新 |
 | `instance_current_qos` | 每个实例由公开 Service 登记且尚未过期或取消的最新 QoS 目标，以独立 UUID 字符串 `id` 为主键，`instance_id` 唯一；通过 `record_id` 关联同一实例的历史记录 `id`，并保存 `expires_at`、`READY` 阶段、`switched_at` 和 `replaced_record_id`；内部直接更新不改变该记录 |
-| `instance_view` 的 QoS 字段 | `InstanceProjection` 根据 `NetworkPrepared` 和 `InstanceQosUpdated` 保存最后确认的父子端口 policy、规则和速率，统一使用 `workflow_version` 做投影幂等保护 |
+| `instance_view` 的 QoS 字段 | `InstanceProjection` 根据 `NetworkPrepared` 和 `InstanceQosUpdated` 保存最后确认的父子端口 policy、规则和速率，统一使用 `projection_version` 做投影幂等保护 |
 
 业务记录阶段只有 `READY`、`EXPIRED`、`CANCELLED`。`READY` 表示已登记当前目标，`switchedAt` 表示数据库登记切换时间，二者均不表示远端更新已确认。
-更新命令的 `expectedVersion` 使用提交前读取的 Actor 版本，由 Actor 在受理时校验；QoS 业务表不保存该版本。
+更新命令的 `stateVersion` 取自提交前读取的 `InstanceWorkflowState.stateVersion`，由 Actor 在受理时校验。QoS 业务表不保存该版本。
 旧记录的 `cancelledAt` 与新记录的 `switchedAt` 使用同一个登记时间；两张业务表的 `replacedRecordId` 均保存上一条历史记录的 `id`，由事务中锁定的旧当前记录的 `recordId` 确定，首次登记时为 `null`。
 当前表仅保存 `READY` 记录，直到新目标登记、过期处理或实例资源清理时切换或移除。
 初次登记当前记录时生成独立的 UUID `id`；替换当前目标时保留该行的 `id`，仅更新关联历史记录的 `recordId` 等目标字段。
@@ -1203,7 +1205,7 @@ service 的 `expire` 处理先查询 Actor；实例有进行中的管理操作�
 在事务中取消当前业务记录并删除当前记录，不再发送 QoS 命令；仅开始删除或网络删除前发生失败时不按已删除网络清理。
 租约 Actor 直接发起的实例删除也由同一扫描流程清理，不依赖 HTTP 删除入口。
 
-尚未上线，直接使用新状态和事件结构，不提供旧 QoS 快照或事件的兼容转换。
+QoS 命令、事件和快照统一使用 `stateVersion`，开发阶段不兼容旧字段名。
 QoS 业务表按 `sql/read-model.sql` 的最终定义创建；已有旧表删除后重建 `instance_qos_record` 和 `instance_current_qos`，不迁移旧记录。
 QoS 业务表由 service 直接维护，不通过重放实例投影重建；
 Actor 事件和快照用于恢复已经受理且未完成的执行。过期处理由内置定时任务触发，不提供单独的过期 HTTP API。
@@ -1297,18 +1299,18 @@ router 表中的 `phase` 表示整个用户网络流程，不表示 Neutron 路�
 | `UserShareDeleted` | 按 `(user_id, share_id)` 删除 `user_region_share` |
 | `UserProjectDeleted` | 按 `(user_id, cluster_id)` 删除 `user_cluster_project` |
 
-每条 DELETE 均要求 `resource_version` 小于删除事件的日志序号，避免旧删除事件移除更新的记录。
+每条 DELETE 均要求 `projection_version` 小于删除事件的日志序号，避免旧删除事件移除更新的记录。
 同一 User 的日志按序消费；同一事件涉及的网络、路由删除在一个 JDBC 事务内提交，Share、项目也先提交业务事务，
 成功后再由 R2DBC 投影独立保存 offset。重复删除已不存在的记录不产生额外变化。
 这些表不保留删除墓碑；新投影从头重放时，旧创建事件可能暂时重新插入已删除资源，消费到删除事件后才恢复最终状态。
 
-项目和三个区域资源表均使用事件日志序号 `resource_version` 防止旧事件或重复事件覆盖最新状态。
+项目和三个区域资源表均使用事件日志序号 `projection_version` 防止旧事件或重复事件覆盖最新状态。
 Project、网络和 Share 的创建、就绪、失败事件通过 upsert 写入资源状态；即使就绪或失败事件先于创建事件
 到达，也能插入完整记录，后到的创建事件不会清空资源 ID 或回退状态。
 `created_at` 保留当前资源生命周期中已应用事件的最早时间，旧版本事件不会回填这个字段，避免删除后重建的资源被上一个生命周期改写；
 `updated_at` 取最新版本事件时间。它们不是远端资源的创建和更新时间。`share_id` 是用户范围内的逻辑 Share ID，`os_share_id` 才是 Manila ID，
 `size_gib` 的单位为 GiB。Share 状态为 `READY` 时，投影将访问凭据写入 `access_key`，其余阶段该字段为 NULL；
-该字段同样受 `resource_version` 保护，旧事件不会清空已就绪的 access key。
+该字段同样受 `projection_version` 保护，旧事件不会清空已就绪的 access key。
 
 执行 `sql/read-model.sql` 初始化读模型表。`user-resources-r2dbc-v1` 投影消费 User 事件更新读模型，
 查询结果在投影追上事件日志后完整可见。
@@ -1327,11 +1329,11 @@ QoS 资源记录对应 `os_parent_qos_policy_id`、`os_parent_qos_ingress_rule_i
 `FloatingIpProjection` 消费 `FloatingIpActor` 的事件，投影名为 `floating-ip-r2dbc-v1`，
 与其他投影一起由 `cloud.projection.enabled` 和 `cloud.projection.slice-ranges` 控制。
 投影按事件中的内部 `floatingIpId` 匹配 `floating_ip.id`，直接更新已登记记录的 `status`、`port_mask`
-和 `resource_version`。`status` 是非空 `VARCHAR(16)`，登记时默认为 `DISABLED`；实体和 Actor 共用 `FloatingIpState.Status` 枚举，JSON 使用枚举名称。
+和 `projection_version`。`status` 是非空 `VARCHAR(16)`，登记时默认为 `DISABLED`；实体和 Actor 共用 `FloatingIpState.Status` 枚举，JSON 使用枚举名称。
 `FloatingIpEnabled`、`FloatingIpDisabled` 分别写入 `ENABLED`、`DISABLED`。
 `FloatingIpDestructionStarted` 写入 `DESTROYING`，拒绝或异常产生的 `FloatingIpDestructionFailed` 恢复为 `DISABLED`，两者保留当前端口位图。
 `FloatingIpDestroyed` 写入 `DESTROYED` 并清空端口位图。
-销毁后的登记记录作为投影墓碑保留，普通查询不返回这些记录；`resource_version` 阻止旧事件和重复事件覆盖销毁状态。
+销毁后的登记记录作为投影墓碑保留，普通查询不返回这些记录；`projection_version` 阻止旧事件和重复事件覆盖销毁状态。
 Actor 保证 `DESTROYED` 为终态，`updateState` 只按事件版本更新，不再额外判断当前 `status`。
 名称、描述、外部网络、地址和可选域名 `domain` 等字段仍由登记流程维护；域名最多 255 字符，省略、`null` 或空白均保存为 `NULL`。
 
@@ -1383,14 +1385,14 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 `status=DESTROYING` 时恢复仅继续删除浮动 IP；`status=DESTROYED` 时不再执行 OpenStack 资源操作。
 同步总位图时使用从当次查询的完整 OpenStack 规则列表提取的公网端口整数列表。
 
-`resource_version` 默认是 0，随后保存最近一次启停、端口位图或销毁状态事件的日志序号，只有更新的事件才能覆盖状态和位图。
-`port_forwarding.resource_version` 保存该 claim 最近消费的事件序号，重复或旧事件不会覆盖较新状态。
+`projection_version` 默认是 0，随后保存最近一次启停、端口位图或销毁状态事件的日志序号，只有更新的事件才能覆盖状态和位图。
+`port_forwarding.projection_version` 保存该 claim 最近消费的事件序号，重复或旧事件不会覆盖较新状态。
 登记记录在发送 Actor 启用命令前已提交，销毁后仍保留；`updateState` 返回 0 时直接忽略旧事件和重复事件，不再二次查询版本。
 `status`、位图、端口转发记录及版本在同一个 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset；转发更新事件缺少对应创建记录时，
 投影仍报错而不推进 offset，避免丢失转发更新。投影不调用 Actor 或 OpenStack。
 投影只更新已有 `floating_ip` 登记行，不创建名称、地址等登记元数据；升级前须核对这些基础记录。
 事务重试及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)。
-浮动 IP 登记表使用 `sql/floating-ips.sql` 初始化，直接保存 `status` 和投影版本。
+浮动 IP 登记表使用 `sql/floating-ips.sql` 初始化，直接保存 `status` 和投影版本。内部接口通过 `projectionVersion` 返回投影版本。
 `DESTROYING` 由销毁开始事件投影，未完成的销毁会在 Actor 恢复后的完成或失败事件中继续更新状态。
 当前状态与事件结构直接用于开发阶段，不提供历史事件兼容转换。
 端口转发表随 `sql/read-model.sql` 初始化，也可单独执行 `sql/migrations/add-port-forwarding-projection.sql`。
@@ -1414,7 +1416,7 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 `SchedulingStarted` 单独写入 `reservation_id`，值来自事件中的 `reservationId`，此时宿主机尚未选定，`hypervisor_id` 和 `hostname` 为空。
 `HypervisorReservationStarted` 和 `HypervisorSelected` 将事件中的 `hypervisorId`、`hostname` 一起写入，并更新为 `RESERVING_RESOURCES` 阶段，
 保留由 `SchedulingStarted` 写入的 `reservation_id`。
-候选切换时同步更新 ID 和名称，沿用 `workflow_version` 校验，重复或旧事件不会覆盖较新的选择；后续阶段更新保留 hostname。
+候选切换时同步更新 ID 和名称，沿用 `projection_version` 校验，重复或旧事件不会覆盖较新的选择；后续阶段更新保留 hostname。
 `NovaCreationStarted` 仅将投影阶段更新为 `PROVISIONING`，`NovaServerCreated` 写入服务器 ID 和 Nova 状态。
 `DependencyPreparationStarted` 再更新为 `PREPARING_DEPENDENCIES`；
 `DependenciesPrepared` 补齐项目 ID、实际复用的逻辑 Share ID、父子网络和子网 ID；
@@ -1427,7 +1429,7 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 `parent_max_mbps`、`parent_max_burst_mbits`、`sub_max_mbps`、`sub_max_burst_mbits`；成功的到期重置同样通过该事件写入重置后的资源和速率。
 未指定更新的端口保留在完整资源结果中，投影按结果中的两组 QoS 资源一起写入。
 QoS 请求和失败事件只推进实例投影版本及更新时间，不改写这些资源字段。
-QoS 资源更新与其他实例投影统一使用 `workflow_version` 做幂等保护，防止旧事件或重复事件覆盖新状态。
+QoS 资源更新与其他实例投影统一使用 `projection_version` 做幂等保护，防止旧事件或重复事件覆盖新状态。
 `instance_view` 按 `sql/read-model.sql` 的最终定义创建。
 已有库升级时，[合并增量脚本](../sql/migrations/migrate-rental-coupons-and-pricing.sql)中的 `ALTER TABLE instance_view` 会删除 `description`，并将 `remark` 改为 `TEXT`，保留已有备注。若只升级实例视图，应在旧版读写节点停用后仅执行这条语句。完整脚本还会[变更租赁表并删除旧体验券表](rentals.md#租赁数据初始化)。
 `instance_view` 不再保存 `qos_update` JSON，已登记目标的业务阶段、截止时间和历史由独立 QoS 表及查询接口提供；重置执行成功且事件被投影时写入重置后的速率。
@@ -1435,7 +1437,7 @@ QoS 资源更新与其他实例投影统一使用 `workflow_version` 做幂等�
 业务记录先登记目标，实例视图在成功资源事件被投影后才更新；发送或执行失败不会撤销业务登记，因此两者也可能持续不一致。
 关闭 `cloud.projection.enabled` 后视图停止更新，service 仍执行业务登记和过期处理。
 部署这项写入职责调整不会自动补齐已消费事件对应的缺失 QoS 字段；这些字段会在下一次成功资源事件投影时更新，
-或通过重建实例读模型并从创建事件开始重放补齐。仅重置投影进度会被已有 `workflow_version` 拦截。
+或通过重建实例读模型并从创建事件开始重放补齐。仅重置投影进度会被已有 `projection_version` 拦截。
 这些管理事件不改变实例的 `ACTIVE` 阶段。
 重启、重建的请求、Nova 受理、完成和失败事件同步实例生命周期阶段。
 完成事件更新已确认的 `os_image_id` 和 Nova 状态。重建成功时根据完成事件中的镜像快照写入目标镜像的 `image_category_id`、`image_id`、`image_name`，缺少快照时不补查当前镜像目录；失败事件保存失败代码及原因。
@@ -1451,20 +1453,20 @@ QoS 删列迁移保留已有速率、独立 QoS 表、事件日志和投影偏�
 本地规格 ID 和硬件名称直接来自创建事件中的规格快照。创建事件缺少该快照时，`flavor_id`、`cpu_name`、`gpu_name` 为 `null`，投影不查询当前规格目录补齐。
 新库使用 [sql/read-model.sql](../sql/read-model.sql) 创建 `instance_view.vram`，类型为 `INT NOT NULL DEFAULT 0`。实例创建事件携带总显存快照，投影直接保存该值。
 缺少 SSH/Jupyter 连接字段时先执行 `sql/migrations/add-instance-connection-fields.sql`；脚本只加列，历史记录的账号凭据和 IP 为 `null`、端口为 `0`。
-已有实例需重建实例读模型并从创建事件开始重放，才能补齐这些字段；仅重置投影进度会被已有 `workflow_version` 拦截。
+已有实例需重建实例读模型并从创建事件开始重放，才能补齐这些字段；仅重置投影进度会被已有 `projection_version` 拦截。
 已有库若缺少 `remark` 列，先执行[新增实例备注脚本](../sql/migrations/add-instance-remark.sql)。备注由接口直接写入，重建读模型前应备份 `instance_id` 和 `remark`，待重放完成后按实例 ID 恢复备注。
 旧 `nova_operation_id` 列可在部署不再读写该字段的代码后，通过 `sql/migrations/remove-instance-nova-operation-id.sql` 删除；新库、实例状态和查询接口均不再包含该字段。
 `InstanceDeletionStarted` 将实例投影置为 `DELETING_NOVA`；各资源清理完成事件分别推进到上表中的下一删除阶段。
 `NovaDeletionAccepted` 保存服务器 ID 并保持 `DELETING_NOVA`，只有 `InstanceDeleted` 才将投影置为 `DELETED`。
 删除阶段切换保留已有资源 ID 和失败信息，便于查询进度及排查。
 `InstanceDeletionFailed` 复用失败字段更新，将投影置为 `DELETE_FAILED` 并写入删除失败码和详情，仅在 `failed_at` 为空时记录异常时间，保留已有资源 ID。
-实例阶段及 `workflow_version` 在同一个 JDBC 事务内提交；处理器成功完成后，R2DBC 投影再独立保存 offset。
+实例阶段及 `projection_version` 在同一个 JDBC 事务内提交；处理器成功完成后，R2DBC 投影再独立保存 offset。
 `os_project_id`、`os_image_id`、`os_flavor_id`、网络、子网、端口及共享存储 ID
 来自事件中的 OpenStack 资源，`hypervisor_type` 是应用中的宿主机类型 ID。
 `memory_gb`、`disk_gb` 和总显存 `vram` 的单位为 GB。
 SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `sshPasswd`、`jupyterToken` 返回；共享存储访问凭据不写入此表。
 
-每次状态更新以日志序号 `workflow_version` 判断新旧，忽略相同或更早的事件，
+每次状态更新以日志序号 `projection_version` 判断新旧，忽略相同或更早的事件，
 避免重放时覆盖较新的状态和资源信息。进入 `ACTIVE` 时清除失败信息。
 项目、网络等资源的字段在相应资源就绪事件投影后填入，之前保持为空。
 宿主机和预留 ID 在发送预留命令前即写入，是否已预留成功需结合当前阶段判断。
@@ -1491,7 +1493,7 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 `used_disk`、`used_gpus`，包含维护时导入的基础占用和随后由本系统确认的分配。
 `reserved_*` 表示实例创建中的临时预留，与 OpenStack 的宿主机保留资源不同；
 后者已包含在同步的基础占用中。`available_*` 是生成列，等于总容量减去 `used_*` 和 `reserved_*`。
-内存和磁盘统一使用 GB，主机查询返回这些字段及 `resourceVersion`、`updatedAt`。
+内存和磁盘统一使用 GB，主机查询返回这些字段及 `projectionVersion`、`updatedAt`。
 
 | 操作 | `reserved_*` | `used_*` | `running_vms` |
 | --- | --- | --- | --- |
@@ -1519,7 +1521,7 @@ Actor 的计数为空不能证明外部操作已经结束。
 上游列表中缺失的主机不会自动删除。新主机也按上述顺序同步、配置并启用。
 候选查询按区域、宿主机类型、可选 hostname、状态和可用资源过滤，最终仍由 Actor 原子校验资源并预留。
 
-`resource_version` 保存最近一次资源或状态事件的日志序号，同一行内的容量、资源增减、
+`projection_version` 保存最近一次资源或状态事件的日志序号，同一行内的容量、资源增减、
 维护状态和维护计划共用该版本保护，重复或旧事件不会重复计数或覆盖新状态。
 设置维护计划时，请求体中的 `expectedMaintenanceTime` 使用 ISO 8601 格式的 UTC 字符串，例如 `2026-11-25T10:30:00.000Z`。宿主机 Actor 将 `allocations` 中已确认且未释放的实例 ID 写入排空事件。投影按这些 ID 批量更新对应实例视图的预计维护时间，与宿主机的更新在同一事务中提交。
 重新启用宿主机时，投影将 `hypervisor_host.hypervisor_status` 更新为 `ACTIVE`，并在同一事务中清空宿主机和本次维护计划所记录实例的预计维护时间。
@@ -1527,7 +1529,7 @@ Actor 的计数为空不能证明外部操作已经结束。
 已有数据库在升级前需执行[实例维护时间迁移](../sql/migrations/add-instance-expected-maintenance-time.sql)添加该列。初始值为 `NULL`，在设置维护计划时按事件中的实例 ID 写入。
 `hypervisor_host.expected_maintenance_time` 和 `instance_view.expected_maintenance_time` 均使用 `DATETIME(6)` 保存 UTC 时间。旧库中这两个列原本也是 `DATETIME`，切换 UTC 时必须按历史实际写入时区转换已有值，不能仅改连接配置；步骤见[数据库时间](running.md#数据库时间)。
 `running_vms` 只统计 Actor 已确认且未释放的实例分配，与资源增减在同一条 SQL 中更新，
-并与 `resource_version` 在同一 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset。`CapacityUpdated` 将预留计数和 `running_vms` 置零，
+并与 `projection_version` 在同一 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset。`CapacityUpdated` 将预留计数和 `running_vms` 置零，
 此时 Actor 已保证没有预留和分配；人工同步、修改 GPU 数量及单独更新状态不修改这些计数。
 分配明细保留在 Actor 的 `allocations` 中，用于释放、幂等判断和重启恢复。
 主机必须先登记；若更新事件对应的主机记录不存在，投影报错并停止推进 offset，避免丢失资源账目。
@@ -1535,8 +1537,9 @@ Actor 的计数为空不能证明外部操作已经结束。
 已有较高版本的资源行会跳过更早事件，更换投影名称不能自动纠正过去漏事件造成的资源计数偏差。
 
 新库执行 `sql/hypervisors.sql` 创建包含资源字段的主机表，再执行 `sql/read-model.sql` 创建实例、用户等读模型表。
-本次按开发阶段直接调整表和 Actor 状态，不提供旧资源计数、事件或快照的兼容转换。
-已有开发数据需在停止应用后重建宿主机资源读模型，并清理对应 Hypervisor 的旧日志、快照及投影进度；
+[投影版本列改名脚本](../sql/migrations/rename-projection-version.sql)只修改数据库列名。宿主机 Actor 快照使用 `stateVersion`，不兼容旧字段名。
+以下重建步骤仅适用于仍使用旧版宿主机资源计数结构的开发库。该结构不提供旧资源计数、事件或快照的兼容转换。
+这类开发库需在停止应用后重建宿主机资源读模型，并清理对应 Hypervisor 的旧日志、快照及投影进度，
 恢复应用后重新同步主机、配置 GPU 并启用，不能只重置表里的计数而保留旧 Actor 状态。
 `CREATE TABLE IF NOT EXISTS` 不会修改已有表结构，旧 `hypervisor_resource` 表不再使用。
 原有 `instance_allocation` 表可通过 `sql/migrations/remove-instance-allocation.sql` 删除；

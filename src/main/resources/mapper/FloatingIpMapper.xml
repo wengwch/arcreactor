@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="cn.veryai.arcreactor.mapper.FloatingIpMapper">
+    <sql id="columns">
+        id, name, description, region_id, ext_net_id, os_ext_net_id,
+        os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask,
+        projection_version
+    </sql>
+
     <select id="findById" resultType="cn.veryai.arcreactor.entity.FloatingIpEntity">
-        SELECT id, name, description, region_id, ext_net_id, os_ext_net_id,
-               os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask, resource_version
+        SELECT <include refid="columns"/>
         FROM floating_ip
         WHERE id = #{id}
           AND status != 'DESTROYED'
@@ -14,8 +19,7 @@
     </select>
 
     <select id="findByRegionId" resultType="cn.veryai.arcreactor.entity.FloatingIpEntity">
-        SELECT id, name, description, region_id, ext_net_id, os_ext_net_id,
-               os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask, resource_version
+        SELECT <include refid="columns"/>
         FROM floating_ip
         WHERE region_id = #{regionId}
           AND status != 'DESTROYED'
@@ -23,8 +27,7 @@
     </select>
 
     <select id="findAll" resultType="cn.veryai.arcreactor.entity.FloatingIpEntity">
-        SELECT id, name, description, region_id, ext_net_id, os_ext_net_id,
-               os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask, resource_version
+        SELECT <include refid="columns"/>
         FROM floating_ip
         <where>
             <if test="regionId != null">region_id = #{regionId}</if>

@@ -29,29 +29,29 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
     public void process(JdbcProjectionSession session, EventEnvelope<LeaseEvent> envelope) {
         String leaseId = entityId(envelope.persistenceId());
         LeaseProjectionMapper mapper = session.mapper(LeaseProjectionMapper.class);
-        Long projectedVersion = mapper.findVersionForUpdate(leaseId);
-        long version = envelope.sequenceNr();
-        long previousVersion = projectedVersion == null ? 0 : projectedVersion;
+        Long storedProjectionVersion = mapper.findProjectionVersionForUpdate(leaseId);
+        long projectionVersion = envelope.sequenceNr();
+        long previousProjectionVersion = storedProjectionVersion == null ? 0 : storedProjectionVersion;
         Instant updatedAt = Instant.ofEpochMilli(envelope.timestamp());
-        if (version <= previousVersion) {
+        if (projectionVersion <= previousProjectionVersion) {
             return;
         }
-        if (version != previousVersion + 1) {
+        if (projectionVersion != previousProjectionVersion + 1) {
             throw new IllegalStateException("Missing lease projection events for " + leaseId
-                    + ": projected " + previousVersion + ", received " + version);
+                    + ": projected " + previousProjectionVersion + ", received " + projectionVersion);
         }
         int written = switch (envelope.event()) {
             case LeaseCreated created -> mapper.insertCreated(leaseId, created.userId(), created.plan(),
-                    created.autoRenew(), version, created.createdAt(), updatedAt);
+                    created.autoRenew(), projectionVersion, created.createdAt(), updatedAt);
             case RenewalPlanChanged changed -> mapper.updateRenewalPlan(leaseId, changed.plan(),
-                    changed.planRevision(), version, updatedAt);
+                    changed.planRevision(), projectionVersion, updatedAt);
             case AutoRenewConfigured configured ->
-                    mapper.updateAutoRenew(leaseId, configured.enabled(), version, updatedAt);
-            case RenewalStarted ignored -> mapper.updateRenewalStarted(leaseId, version, updatedAt);
+                    mapper.updateAutoRenew(leaseId, configured.enabled(), projectionVersion, updatedAt);
+            case RenewalStarted ignored -> mapper.updateRenewalStarted(leaseId, projectionVersion, updatedAt);
             case PurchaseRequested requested -> mapper.updatePurchaseRequested(leaseId,
-                    requested.purchase(), version, updatedAt);
-            case PurchaseLocked locked ->
-                    mapper.updatePurchaseLocked(leaseId, locked.totalAmount(), locked.terms(), version, updatedAt);
+                    requested.purchase(), projectionVersion, updatedAt);
+            case PurchaseLocked locked -> mapper.updatePurchaseLocked(leaseId, locked.totalAmount(),
+                    locked.terms(), projectionVersion, updatedAt);
             case SettlementRequested requested -> {
                 String orderId = requested.settlement().orderId();
                 Instant actualEndsAt = requested.settlement().context().actualEndsAt();
@@ -59,28 +59,30 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
                     lockPeriodOrder(mapper, leaseId, orderId);
                     mapper.updateOrderActualEnd(leaseId, orderId, actualEndsAt);
                 }
-                yield mapper.updateSettlementRequested(leaseId, orderId, version, updatedAt);
+                yield mapper.updateSettlementRequested(leaseId, orderId, projectionVersion, updatedAt);
             }
             case SettlementCompleted completed ->
-                    mapper.updateSettlementCompleted(leaseId, completed.totalAmount(), version, updatedAt);
-            case PeriodEnded ended -> mapper.updatePeriodEnded(leaseId, ended.endsAt(), version, updatedAt);
+                    mapper.updateSettlementCompleted(leaseId, completed.totalAmount(), projectionVersion, updatedAt);
+            case PeriodEnded ended -> mapper.updatePeriodEnded(leaseId, ended.endsAt(), projectionVersion, updatedAt);
             case PeriodStarted started -> {
                 var period = started.period();
                 lockPeriodOrder(mapper, leaseId, period.orderId());
                 mapper.updateOrderPeriod(leaseId, period);
-                yield mapper.updatePeriodStarted(leaseId, period, version, updatedAt);
+                yield mapper.updatePeriodStarted(leaseId, period, projectionVersion, updatedAt);
             }
             case LeaseSuspended ignored ->
-                    mapper.updateSuspended(leaseId, ErrorCode.INSTANCE_FAILED.name(), version, updatedAt);
+                    mapper.updateSuspended(leaseId, ErrorCode.INSTANCE_FAILED.name(), projectionVersion, updatedAt);
             case LeaseTerminationStarted started ->
-                    mapper.updateTerminationStarted(leaseId, started.terminatedAt(), version, updatedAt);
+                    mapper.updateTerminationStarted(leaseId, started.terminatedAt(), projectionVersion, updatedAt);
             case LeaseTerminationPrepared prepared -> mapper.updateTerminationPrepared(leaseId,
-                    prepared.terminatedAt(), prepared.reason(), version, updatedAt);
-            case LeaseTerminated ignored -> mapper.updateTerminated(leaseId, version, updatedAt);
-            case InstanceCreationRequested ignored -> mapper.updateVersion(leaseId, version, updatedAt);
+                    prepared.terminatedAt(), prepared.reason(), projectionVersion, updatedAt);
+            case LeaseTerminated ignored -> mapper.updateTerminated(leaseId, projectionVersion, updatedAt);
+            case InstanceCreationRequested ignored ->
+                    mapper.updateProjectionVersion(leaseId, projectionVersion, updatedAt);
         };
         if (written != 1) {
-            throw new IllegalStateException("Lease projection changed while applying " + leaseId + " event " + version);
+            throw new IllegalStateException("Lease projection changed while applying " + leaseId
+                    + " event " + projectionVersion);
         }
     }
 

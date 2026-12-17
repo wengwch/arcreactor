@@ -20,7 +20,7 @@
         <result column="os_udp_forwarding_id" property="osUdpForwardingId"/>
         <result column="phase" property="phase"/>
         <result column="failure_message" property="failureMessage"/>
-        <result column="resource_version" property="resourceVersion"/>
+        <result column="projection_version" property="projectionVersion"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
         <result column="deleted_at" property="deletedAt"/>
@@ -31,7 +31,7 @@
                instance_id, user_id, os_project_id, kind, floating_ip, domain,
                os_internal_port_id, fixed_ip, internal_port, external_port,
                os_tcp_forwarding_id, os_udp_forwarding_id, phase, failure_message,
-               resource_version, created_at, updated_at, deleted_at
+               projection_version, created_at, updated_at, deleted_at
         FROM port_forwarding
         WHERE instance_id = #{instanceId}
     </select>

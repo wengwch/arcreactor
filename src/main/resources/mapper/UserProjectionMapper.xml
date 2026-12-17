@@ -12,7 +12,7 @@
           os_project_id,
           phase,
           failure_message,
-          resource_version,
+          projection_version,
           created_at,
           updated_at)
         VALUES (
@@ -22,17 +22,17 @@
           #{project.osProjectId,jdbcType=VARCHAR},
           #{project.phase,jdbcType=VARCHAR},
           #{project.failureMessage,jdbcType=LONGVARCHAR},
-          #{version,jdbcType=BIGINT},
+          #{projectionVersion,jdbcType=BIGINT},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
         ON DUPLICATE KEY UPDATE
-          name = IF(resource_version &lt; VALUES(resource_version), VALUES(name), name),
-          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
-          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
-          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
-          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          created_at = IF(resource_version &lt; VALUES(resource_version), LEAST(created_at, VALUES(created_at)), created_at),
-          resource_version = GREATEST(resource_version, VALUES(resource_version))
+          name = IF(projection_version &lt; VALUES(projection_version), VALUES(name), name),
+          os_project_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_project_id), os_project_id),
+          phase = IF(projection_version &lt; VALUES(projection_version), VALUES(phase), phase),
+          failure_message = IF(projection_version &lt; VALUES(projection_version), VALUES(failure_message), failure_message),
+          updated_at = IF(projection_version &lt; VALUES(projection_version), VALUES(updated_at), updated_at),
+          created_at = IF(projection_version &lt; VALUES(projection_version), LEAST(created_at, VALUES(created_at)), created_at),
+          projection_version = GREATEST(projection_version, VALUES(projection_version))
     </insert>
 
     <insert id="upsertShare">
@@ -55,7 +55,7 @@
           access_key,
           phase,
           failure_message,
-          resource_version,
+          projection_version,
           created_at,
           updated_at)
         VALUES (
@@ -77,27 +77,27 @@
           #{share.accessKey,jdbcType=LONGVARCHAR},
           #{share.phase,jdbcType=VARCHAR},
           #{share.failureMessage,jdbcType=LONGVARCHAR},
-          #{version,jdbcType=BIGINT},
+          #{projectionVersion,jdbcType=BIGINT},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
         ON DUPLICATE KEY UPDATE
-          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
-          name = IF(resource_version &lt; VALUES(resource_version), VALUES(name), name),
-          description = IF(resource_version &lt; VALUES(resource_version), VALUES(description), description),
-          size_gib = IF(resource_version &lt; VALUES(resource_version), VALUES(size_gib), size_gib),
-          share_proto = IF(resource_version &lt; VALUES(resource_version), VALUES(share_proto), share_proto),
-          share_type = IF(resource_version &lt; VALUES(resource_version), VALUES(share_type), share_type),
-          access_to = IF(resource_version &lt; VALUES(resource_version), VALUES(access_to), access_to),
-          os_share_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_share_id), os_share_id),
-          os_export_location_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_export_location_id), os_export_location_id),
-          export_location_path = IF(resource_version &lt; VALUES(resource_version), VALUES(export_location_path), export_location_path),
-          os_grant_access_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_grant_access_id), os_grant_access_id),
-          access_key = IF(resource_version &lt; VALUES(resource_version), VALUES(access_key), access_key),
-          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
-          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
-          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          created_at = IF(resource_version &lt; VALUES(resource_version), LEAST(created_at, VALUES(created_at)), created_at),
-          resource_version = GREATEST(resource_version, VALUES(resource_version))
+          os_project_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_project_id), os_project_id),
+          name = IF(projection_version &lt; VALUES(projection_version), VALUES(name), name),
+          description = IF(projection_version &lt; VALUES(projection_version), VALUES(description), description),
+          size_gib = IF(projection_version &lt; VALUES(projection_version), VALUES(size_gib), size_gib),
+          share_proto = IF(projection_version &lt; VALUES(projection_version), VALUES(share_proto), share_proto),
+          share_type = IF(projection_version &lt; VALUES(projection_version), VALUES(share_type), share_type),
+          access_to = IF(projection_version &lt; VALUES(projection_version), VALUES(access_to), access_to),
+          os_share_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_share_id), os_share_id),
+          os_export_location_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_export_location_id), os_export_location_id),
+          export_location_path = IF(projection_version &lt; VALUES(projection_version), VALUES(export_location_path), export_location_path),
+          os_grant_access_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_grant_access_id), os_grant_access_id),
+          access_key = IF(projection_version &lt; VALUES(projection_version), VALUES(access_key), access_key),
+          phase = IF(projection_version &lt; VALUES(projection_version), VALUES(phase), phase),
+          failure_message = IF(projection_version &lt; VALUES(projection_version), VALUES(failure_message), failure_message),
+          updated_at = IF(projection_version &lt; VALUES(projection_version), VALUES(updated_at), updated_at),
+          created_at = IF(projection_version &lt; VALUES(projection_version), LEAST(created_at, VALUES(created_at)), created_at),
+          projection_version = GREATEST(projection_version, VALUES(projection_version))
     </insert>
 
     <insert id="upsertNetwork">
@@ -114,7 +114,7 @@
           os_subnet_id,
           phase,
           failure_message,
-          resource_version,
+          projection_version,
           created_at,
           updated_at)
         VALUES (
@@ -130,23 +130,23 @@
           #{network.osSubnetId,jdbcType=VARCHAR},
           #{network.phase,jdbcType=VARCHAR},
           #{network.failureMessage,jdbcType=LONGVARCHAR},
-          #{version,jdbcType=BIGINT},
+          #{projectionVersion,jdbcType=BIGINT},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
         ON DUPLICATE KEY UPDATE
-          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
-          name = IF(resource_version &lt; VALUES(resource_version), VALUES(name), name),
-          ipv4_cidr = IF(resource_version &lt; VALUES(resource_version), VALUES(ipv4_cidr), ipv4_cidr),
-          dns = IF(resource_version &lt; VALUES(resource_version), VALUES(dns), dns),
-          gateway = IF(resource_version &lt; VALUES(resource_version), VALUES(gateway), gateway),
-          os_local_network_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_local_network_id), os_local_network_id),
-          os_network_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_network_id), os_network_id),
-          os_subnet_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_subnet_id), os_subnet_id),
-          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
-          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
-          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          created_at = IF(resource_version &lt; VALUES(resource_version), LEAST(created_at, VALUES(created_at)), created_at),
-          resource_version = GREATEST(resource_version, VALUES(resource_version))
+          os_project_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_project_id), os_project_id),
+          name = IF(projection_version &lt; VALUES(projection_version), VALUES(name), name),
+          ipv4_cidr = IF(projection_version &lt; VALUES(projection_version), VALUES(ipv4_cidr), ipv4_cidr),
+          dns = IF(projection_version &lt; VALUES(projection_version), VALUES(dns), dns),
+          gateway = IF(projection_version &lt; VALUES(projection_version), VALUES(gateway), gateway),
+          os_local_network_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_local_network_id), os_local_network_id),
+          os_network_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_network_id), os_network_id),
+          os_subnet_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_subnet_id), os_subnet_id),
+          phase = IF(projection_version &lt; VALUES(projection_version), VALUES(phase), phase),
+          failure_message = IF(projection_version &lt; VALUES(projection_version), VALUES(failure_message), failure_message),
+          updated_at = IF(projection_version &lt; VALUES(projection_version), VALUES(updated_at), updated_at),
+          created_at = IF(projection_version &lt; VALUES(projection_version), LEAST(created_at, VALUES(created_at)), created_at),
+          projection_version = GREATEST(projection_version, VALUES(projection_version))
     </insert>
 
     <insert id="upsertRouter">
@@ -161,7 +161,7 @@
           os_router_port_id,
           phase,
           failure_message,
-          resource_version,
+          projection_version,
           created_at,
           updated_at)
         VALUES (
@@ -175,49 +175,49 @@
           #{network.osRouterPortId,jdbcType=VARCHAR},
           #{network.phase,jdbcType=VARCHAR},
           #{network.failureMessage,jdbcType=LONGVARCHAR},
-          #{version,jdbcType=BIGINT},
+          #{projectionVersion,jdbcType=BIGINT},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
         ON DUPLICATE KEY UPDATE
-          os_project_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_project_id), os_project_id),
-          os_local_network_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_local_network_id), os_local_network_id),
-          os_network_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_network_id), os_network_id),
-          os_subnet_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_subnet_id), os_subnet_id),
-          os_router_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_router_id), os_router_id),
-          os_router_port_id = IF(resource_version &lt; VALUES(resource_version), VALUES(os_router_port_id), os_router_port_id),
-          phase = IF(resource_version &lt; VALUES(resource_version), VALUES(phase), phase),
-          failure_message = IF(resource_version &lt; VALUES(resource_version), VALUES(failure_message), failure_message),
-          updated_at = IF(resource_version &lt; VALUES(resource_version), VALUES(updated_at), updated_at),
-          created_at = IF(resource_version &lt; VALUES(resource_version), LEAST(created_at, VALUES(created_at)), created_at),
-          resource_version = GREATEST(resource_version, VALUES(resource_version))
+          os_project_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_project_id), os_project_id),
+          os_local_network_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_local_network_id), os_local_network_id),
+          os_network_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_network_id), os_network_id),
+          os_subnet_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_subnet_id), os_subnet_id),
+          os_router_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_router_id), os_router_id),
+          os_router_port_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_router_port_id), os_router_port_id),
+          phase = IF(projection_version &lt; VALUES(projection_version), VALUES(phase), phase),
+          failure_message = IF(projection_version &lt; VALUES(projection_version), VALUES(failure_message), failure_message),
+          updated_at = IF(projection_version &lt; VALUES(projection_version), VALUES(updated_at), updated_at),
+          created_at = IF(projection_version &lt; VALUES(projection_version), LEAST(created_at, VALUES(created_at)), created_at),
+          projection_version = GREATEST(projection_version, VALUES(projection_version))
     </insert>
 
     <delete id="deleteRouter">
         DELETE FROM user_region_router
         WHERE user_id = #{userId,jdbcType=VARCHAR}
           AND region_id = #{regionId,jdbcType=VARCHAR}
-          AND resource_version &lt; #{version,jdbcType=BIGINT}
+          AND projection_version &lt; #{projectionVersion,jdbcType=BIGINT}
     </delete>
 
     <delete id="deleteNetwork">
         DELETE FROM user_region_network
         WHERE user_id = #{userId,jdbcType=VARCHAR}
           AND region_id = #{regionId,jdbcType=VARCHAR}
-          AND resource_version &lt; #{version,jdbcType=BIGINT}
+          AND projection_version &lt; #{projectionVersion,jdbcType=BIGINT}
     </delete>
 
     <delete id="deleteShare">
         DELETE FROM user_region_share
         WHERE user_id = #{userId,jdbcType=VARCHAR}
           AND share_id = #{shareId,jdbcType=VARCHAR}
-          AND resource_version &lt; #{version,jdbcType=BIGINT}
+          AND projection_version &lt; #{projectionVersion,jdbcType=BIGINT}
     </delete>
 
     <delete id="deleteProject">
         DELETE FROM user_cluster_project
         WHERE user_id = #{userId,jdbcType=VARCHAR}
           AND cluster_id = #{clusterId,jdbcType=VARCHAR}
-          AND resource_version &lt; #{version,jdbcType=BIGINT}
+          AND projection_version &lt; #{projectionVersion,jdbcType=BIGINT}
     </delete>
 
 </mapper>

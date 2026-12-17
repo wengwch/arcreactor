@@ -81,7 +81,7 @@ public class InstanceViewEntity {
     private String failureMessage;
     private Instant failedAt;
     private Instant deletedAt;
-    private long workflowVersion;
+    private long projectionVersion;
     private Instant createdAt;
     private Instant updatedAt;
 }

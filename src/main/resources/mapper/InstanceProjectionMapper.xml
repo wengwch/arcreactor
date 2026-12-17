@@ -5,8 +5,8 @@
 <mapper namespace="cn.veryai.arcreactor.actor.instance.projection.mybatis.InstanceProjectionMapper">
 
     <!-- Equal or older journal sequence numbers must not overwrite newer projection state. -->
-    <sql id="newerWorkflow">
-        WHERE instance_id = #{instanceId} AND workflow_version &lt; #{version}
+    <sql id="newerProjectionVersion">
+        WHERE instance_id = #{instanceId} AND projection_version &lt; #{projectionVersion}
     </sql>
 
     <!-- Complete confirmed resources preserve skipped ports and explicit zero bandwidth limits. -->
@@ -51,7 +51,7 @@
           ssh_passwd,
           jupyter_token,
           phase,
-          workflow_version,
+          projection_version,
           created_at,
           updated_at)
         VALUES (
@@ -81,53 +81,53 @@
           #{spec.cloudInit.password,jdbcType=LONGVARCHAR},
           #{spec.cloudInit.jupyterToken,jdbcType=LONGVARCHAR},
           #{phase},
-          #{version},
+          #{projectionVersion},
           #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
           #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
         ON DUPLICATE KEY UPDATE
-          request_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(request_id), request_id),
-          name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(name), name),
-          user_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(user_id), user_id),
-          cluster_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(cluster_id), cluster_id),
-          region_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(region_id), region_id),
-          image_category_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(image_category_id), image_category_id),
-          image_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(image_id), image_id),
-          image_name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(image_name), image_name),
-          os_image_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(os_image_id), os_image_id),
-          os_flavor_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(os_flavor_id), os_flavor_id),
-          flavor_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(flavor_id), flavor_id),
-          cpu_name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(cpu_name), cpu_name),
-          gpu_name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(gpu_name), gpu_name),
-          hypervisor_type = IF(workflow_version &lt; VALUES(workflow_version), VALUES(hypervisor_type), hypervisor_type),
-          vcpus = IF(workflow_version &lt; VALUES(workflow_version), VALUES(vcpus), vcpus),
-          memory_gb = IF(workflow_version &lt; VALUES(workflow_version), VALUES(memory_gb), memory_gb),
-          disk_gb = IF(workflow_version &lt; VALUES(workflow_version), VALUES(disk_gb), disk_gb),
-          gpu_count = IF(workflow_version &lt; VALUES(workflow_version), VALUES(gpu_count), gpu_count),
-          vram = IF(workflow_version &lt; VALUES(workflow_version), VALUES(vram), vram),
-          share_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(share_id), share_id),
-          segmentation_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(segmentation_id), segmentation_id),
-          ssh_username = IF(workflow_version &lt; VALUES(workflow_version), VALUES(ssh_username), ssh_username),
-          ssh_passwd = IF(workflow_version &lt; VALUES(workflow_version), VALUES(ssh_passwd), ssh_passwd),
-          jupyter_token = IF(workflow_version &lt; VALUES(workflow_version), VALUES(jupyter_token), jupyter_token),
-          phase = IF(workflow_version &lt; VALUES(workflow_version), VALUES(phase), phase),
-          created_at = IF(workflow_version &lt; VALUES(workflow_version), VALUES(created_at), created_at),
-          updated_at = IF(workflow_version &lt; VALUES(workflow_version), VALUES(updated_at), updated_at),
-          workflow_version = GREATEST(workflow_version, VALUES(workflow_version))
+          request_id = IF(projection_version &lt; VALUES(projection_version), VALUES(request_id), request_id),
+          name = IF(projection_version &lt; VALUES(projection_version), VALUES(name), name),
+          user_id = IF(projection_version &lt; VALUES(projection_version), VALUES(user_id), user_id),
+          cluster_id = IF(projection_version &lt; VALUES(projection_version), VALUES(cluster_id), cluster_id),
+          region_id = IF(projection_version &lt; VALUES(projection_version), VALUES(region_id), region_id),
+          image_category_id = IF(projection_version &lt; VALUES(projection_version), VALUES(image_category_id), image_category_id),
+          image_id = IF(projection_version &lt; VALUES(projection_version), VALUES(image_id), image_id),
+          image_name = IF(projection_version &lt; VALUES(projection_version), VALUES(image_name), image_name),
+          os_image_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_image_id), os_image_id),
+          os_flavor_id = IF(projection_version &lt; VALUES(projection_version), VALUES(os_flavor_id), os_flavor_id),
+          flavor_id = IF(projection_version &lt; VALUES(projection_version), VALUES(flavor_id), flavor_id),
+          cpu_name = IF(projection_version &lt; VALUES(projection_version), VALUES(cpu_name), cpu_name),
+          gpu_name = IF(projection_version &lt; VALUES(projection_version), VALUES(gpu_name), gpu_name),
+          hypervisor_type = IF(projection_version &lt; VALUES(projection_version), VALUES(hypervisor_type), hypervisor_type),
+          vcpus = IF(projection_version &lt; VALUES(projection_version), VALUES(vcpus), vcpus),
+          memory_gb = IF(projection_version &lt; VALUES(projection_version), VALUES(memory_gb), memory_gb),
+          disk_gb = IF(projection_version &lt; VALUES(projection_version), VALUES(disk_gb), disk_gb),
+          gpu_count = IF(projection_version &lt; VALUES(projection_version), VALUES(gpu_count), gpu_count),
+          vram = IF(projection_version &lt; VALUES(projection_version), VALUES(vram), vram),
+          share_id = IF(projection_version &lt; VALUES(projection_version), VALUES(share_id), share_id),
+          segmentation_id = IF(projection_version &lt; VALUES(projection_version), VALUES(segmentation_id), segmentation_id),
+          ssh_username = IF(projection_version &lt; VALUES(projection_version), VALUES(ssh_username), ssh_username),
+          ssh_passwd = IF(projection_version &lt; VALUES(projection_version), VALUES(ssh_passwd), ssh_passwd),
+          jupyter_token = IF(projection_version &lt; VALUES(projection_version), VALUES(jupyter_token), jupyter_token),
+          phase = IF(projection_version &lt; VALUES(projection_version), VALUES(phase), phase),
+          created_at = IF(projection_version &lt; VALUES(projection_version), VALUES(created_at), created_at),
+          updated_at = IF(projection_version &lt; VALUES(projection_version), VALUES(updated_at), updated_at),
+          projection_version = GREATEST(projection_version, VALUES(projection_version))
     </insert>
 
     <update id="updatePhase">
         UPDATE instance_view SET
           phase = #{phase},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
-    <update id="updateVersion">
+    <update id="updateProjectionVersion">
         UPDATE instance_view SET
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateConnection">
@@ -143,8 +143,8 @@
               jupyter_domain = #{resources.domain,jdbcType=VARCHAR},
           </if>
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateDeleted">
@@ -152,8 +152,8 @@
           phase = #{phase},
           deleted_at = #{deletedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateScheduling">
@@ -161,8 +161,8 @@
           phase = #{phase},
           reservation_id = #{reservationId,jdbcType=VARCHAR},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateHypervisor">
@@ -171,8 +171,8 @@
           hypervisor_id = #{hypervisorId,jdbcType=VARCHAR},
           hostname = #{hostname,jdbcType=VARCHAR},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateDependencies">
@@ -186,8 +186,8 @@
           os_sub_subnet_id = #{dependencies.network.osSubSubnetId,jdbcType=VARCHAR},
           os_sub_floating_network_id = #{dependencies.network.osSubFloatingNetworkId,jdbcType=VARCHAR},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateSecurityGroup">
@@ -195,8 +195,8 @@
           phase = #{phase},
           os_security_group_id = #{osSecurityGroupId,jdbcType=VARCHAR},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateNetwork">
@@ -212,16 +212,16 @@
           os_trunk_id = #{network.osTrunkId,jdbcType=VARCHAR},
           <include refid="qosResources"/>
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateQos">
         UPDATE instance_view SET
           <include refid="qosResources"/>
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateNovaServer">
@@ -230,8 +230,8 @@
           os_nova_server_id = #{osServerId,jdbcType=VARCHAR},
           nova_status = #{novaStatus,jdbcType=VARCHAR},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateServerOperation">
@@ -263,8 +263,8 @@
               ELSE failed_at
           END,
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateNovaDeletion">
@@ -272,8 +272,8 @@
           phase = #{phase},
           os_nova_server_id = #{osServerId,jdbcType=VARCHAR},
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
     <update id="updateFailure">
@@ -286,8 +286,8 @@
               ELSE COALESCE(failed_at, #{failedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
           END,
           updated_at = #{updatedAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
-          workflow_version = #{version}
-        <include refid="newerWorkflow"/>
+          projection_version = #{projectionVersion}
+        <include refid="newerProjectionVersion"/>
     </update>
 
 </mapper>

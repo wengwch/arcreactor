@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS user_cluster_project (
   os_project_id VARCHAR(255),
   phase VARCHAR(64) NOT NULL,
   failure_message TEXT,
-  resource_version BIGINT NOT NULL,
+  projection_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   PRIMARY KEY (user_id, cluster_id)
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS user_region_share (
   access_key TEXT,
   phase VARCHAR(64) NOT NULL,
   failure_message TEXT,
-  resource_version BIGINT NOT NULL,
+  projection_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   PRIMARY KEY (user_id, share_id)
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS user_region_network (
   os_subnet_id VARCHAR(255),
   phase VARCHAR(64) NOT NULL,
   failure_message TEXT,
-  resource_version BIGINT NOT NULL,
+  projection_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   PRIMARY KEY (user_id, region_id)
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS user_region_router (
   os_router_port_id VARCHAR(255),
   phase VARCHAR(64) NOT NULL COMMENT 'User network workflow phase',
   failure_message TEXT,
-  resource_version BIGINT NOT NULL,
+  projection_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   PRIMARY KEY (user_id, region_id)
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS instance_view (
   failure_message TEXT,
   failed_at DATETIME(6) NULL,
   deleted_at DATETIME(6) NULL,
-  workflow_version BIGINT NOT NULL,
+  projection_version BIGINT NOT NULL,
   created_at DATETIME(6),
   updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   INDEX idx_instance_phase (phase),
@@ -205,7 +205,7 @@ CREATE TABLE IF NOT EXISTS port_forwarding (
   os_udp_forwarding_id VARCHAR(255),
   phase VARCHAR(64) NOT NULL,
   failure_message TEXT,
-  resource_version BIGINT NOT NULL,
+  projection_version BIGINT NOT NULL,
   created_at DATETIME(6) NOT NULL,
   updated_at DATETIME(6) NOT NULL,
   deleted_at DATETIME(6) NULL,

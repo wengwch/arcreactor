@@ -20,5 +20,5 @@ public class FloatingIpEntity {
     private Status status = Status.DISABLED;
     /** Base64-encoded port bitmap; an empty bitmap is stored as an empty string. */
     private String portMask = "";
-    private long resourceVersion;
+    private long projectionVersion;
 }

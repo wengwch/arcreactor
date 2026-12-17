@@ -15,7 +15,7 @@ public interface HypervisorProjectionMapper {
             @Param("hypervisorId") String hypervisorId,
             @Param("capacity") ResourceCapacity capacity,
             @Param("usage") ResourceUsage usage,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     /** A used-resource delta confirms (+1) or releases (-1) one instance; zero leaves its count unchanged. */
@@ -24,24 +24,24 @@ public interface HypervisorProjectionMapper {
             @Param("resources") ResourceRequest resources,
             @Param("reservationMultiplier") int reservationMultiplier,
             @Param("usedMultiplier") int usedMultiplier,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateStatus(
             @Param("hypervisorId") String hypervisorId,
             @Param("status") HypervisorStatus status,
             @Param("expectedMaintenanceTime") Instant expectedMaintenanceTime,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
     int updateInstanceMaintenanceTime(
             @Param("instanceIds") Set<String> instanceIds,
             @Param("expectedMaintenanceTime") Instant expectedMaintenanceTime);
 
-    int advanceVersion(
+    int advanceProjectionVersion(
             @Param("hypervisorId") String hypervisorId,
-            @Param("version") long version,
+            @Param("projectionVersion") long projectionVersion,
             @Param("updatedAt") Instant updatedAt);
 
-    Long findResourceVersion(@Param("hypervisorId") String hypervisorId);
+    Long findProjectionVersion(@Param("hypervisorId") String hypervisorId);
 }
