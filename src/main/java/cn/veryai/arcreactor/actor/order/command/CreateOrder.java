@@ -1,9 +1,8 @@
 package cn.veryai.arcreactor.actor.order.command;
 
 import cn.veryai.arcreactor.actor.order.model.OrderState;
-import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
-import java.math.BigDecimal;
+import cn.veryai.arcreactor.actor.order.model.PricingContext;
 import org.apache.pekko.actor.typed.ActorRef;
 
-public record CreateOrder(String userId, String leaseId, BigDecimal amount,
-    TrialVoucherPayment trialVoucher, ActorRef<OrderState> replyTo) implements OrderCommand {}
+public record CreateOrder(String leaseId, PricingContext pricingContext, ActorRef<OrderState> replyTo)
+    implements OrderCommand {}

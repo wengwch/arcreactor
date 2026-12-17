@@ -2,6 +2,7 @@ package cn.veryai.arcreactor.actor.order.projection.mybatis;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Set;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -13,31 +14,30 @@ public interface OrderProjectionMapper {
             @Param("orderId") String orderId,
             @Param("userId") String userId,
             @Param("leaseId") String leaseId,
-            @Param("amount") BigDecimal amount,
-            @Param("trialVoucherId") String trialVoucherId,
-            @Param("gpuType") String gpuType,
-            @Param("trialHours") Integer trialHours,
             @Param("version") long version,
             @Param("createdAt") Instant createdAt);
 
     int updateLocked(
             @Param("orderId") String orderId,
+            @Param("amount") BigDecimal amount,
+            @Param("couponIds") Set<String> couponIds,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 
-    int updateDeductionRequested(
+    int updateSettlementRequested(
+            @Param("orderId") String orderId,
+            @Param("version") long version,
+            @Param("updatedAt") Instant updatedAt);
+
+    int updateSettled(
             @Param("orderId") String orderId,
             @Param("deductAmount") BigDecimal deductAmount,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 
-    int updateDeducted(
-            @Param("orderId") String orderId,
-            @Param("version") long version,
-            @Param("updatedAt") Instant updatedAt);
-
     int updateInsufficientFunds(
             @Param("orderId") String orderId,
+            @Param("error") String error,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 

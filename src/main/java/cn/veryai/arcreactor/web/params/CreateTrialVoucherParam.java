@@ -22,11 +22,16 @@ public class CreateTrialVoucherParam {
     private Set<String> gpuType;
 
     @Positive
+    @Schema(description = "券面额度，单位为 GPU 小时。首期分钟数按额度乘以 60 再除以 GPU 数量，向上取整。")
     private int hours;
+
+    @Schema(description = "生效时间，使用 ISO 8601 UTC 格式。省略时从发券时刻生效。", type = "string", format = "date-time",
+        example = "2027-01-01T00:00:00Z")
+    private Instant validFrom;
 
     @NotNull
     @Future
-    @Schema(description = "过期时间，使用 ISO 8601 UTC 格式。", type = "string", format = "date-time",
+    @Schema(description = "过期时间，须晚于当前时间和生效时间，使用 ISO 8601 UTC 格式。", type = "string", format = "date-time",
         example = "2027-12-31T15:59:59.000Z")
     private Instant expiresAt;
 

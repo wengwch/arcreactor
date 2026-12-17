@@ -1,10 +1,11 @@
 package cn.veryai.arcreactor.web.params;
 
 import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -26,10 +27,7 @@ public class CreateLeaseParam {
     private boolean autoRenew;
 
     @Size(max = 255)
-    private String trialVoucherId;
-
-    @AssertTrue(message = "Provide a unit; trialVoucherId must be non-blank when supplied")
-    public boolean isPaymentValid() {
-        return unit != null && (trialVoucherId == null || !trialVoucherId.isBlank());
-    }
+    @Pattern(regexp = ".*\\S.*")
+    @Schema(description = "首期优惠券 ID，当前仅支持一张体验券。省略或传 null 时使用钱包支付。")
+    private String couponId;
 }

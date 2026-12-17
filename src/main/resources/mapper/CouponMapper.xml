@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.mapper.CouponMapper">
+    <sql id="readCoupons">
+        SELECT c.id, c.user_id, c.type, c.name, c.description, c.rule_version, c.benefit, c.conditions, c.status,
+               c.valid_from, c.expires_at, c.created_at, c.locked_order_id, c.locked_at, c.used_at
+        FROM coupon c
+    </sql>
+    <insert id="insert">
+        INSERT INTO coupon
+          (id, user_id, type, name, description, rule_version, benefit, conditions, status,
+           valid_from, expires_at, created_at)
+        VALUES
+          (#{id}, #{userId}, #{type}, #{name}, #{description,jdbcType=LONGVARCHAR}, #{ruleVersion},
+           #{benefit}, #{conditions}, #{status}, #{validFrom}, #{expiresAt}, #{createdAt})
+    </insert>
+    <select id="findById" resultType="cn.veryai.arcreactor.entity.CouponEntity">
+        <include refid="readCoupons"/>
+        WHERE c.id = #{id}
+    </select>
+    <select id="list" resultType="cn.veryai.arcreactor.entity.CouponEntity">
+        <include refid="readCoupons"/>
+        <where>
+            <if test="userId != null">AND c.user_id = #{userId}</if>
+            <if test="type != null">AND c.type = #{type}</if>
+            <!-- Filter by the same instant that CouponEntity uses to render this list. -->
+            <if test="status != null">
+                <choose>
+                    <when test="status.name() == 'NOT_STARTED'">
+                        AND c.status = 'AVAILABLE' AND c.valid_from &gt; #{now}
+                    </when>
+                    <when test="status.name() == 'AVAILABLE'">
+                        AND c.status = 'AVAILABLE' AND c.valid_from &lt;= #{now} AND c.expires_at &gt; #{now}
+                    </when>
+                    <when test="status.name() == 'EXPIRED'">
+                        AND c.status = 'AVAILABLE' AND c.expires_at &lt;= #{now}
+                    </when>
+                    <otherwise>AND c.status = #{status}</otherwise>
+                </choose>
+            </if>
+        </where>
+        ORDER BY c.created_at DESC, c.id
+    </select>
+    <select id="findByIdForUpdate" resultType="cn.veryai.arcreactor.entity.CouponEntity" useCache="false">
+        <include refid="readCoupons"/>
+        WHERE c.id = #{id} FOR UPDATE
+    </select>
+    <sql id="couponIds">
+        <foreach collection="ids" item="id" separator=",">#{id}</foreach>
+    </sql>
+    <select id="findByIds" resultType="cn.veryai.arcreactor.entity.CouponEntity">
+        <include refid="readCoupons"/>
+        WHERE c.id IN (<include refid="couponIds"/>)
+        ORDER BY FIELD(c.id, <include refid="couponIds"/>)
+    </select>
+    <select id="findByIdsForUpdate" resultType="cn.veryai.arcreactor.entity.CouponEntity" useCache="false">
+        <include refid="readCoupons"/>
+        WHERE c.id IN (<include refid="couponIds"/>)
+        ORDER BY c.id FOR UPDATE
+    </select>
+    <select id="currentDatabaseTime" resultType="java.time.Instant" useCache="false">
+        SELECT CURRENT_TIMESTAMP(6)
+    </select>
+    <update id="lockAll">
+        UPDATE coupon
+        SET status = 'LOCKED', locked_order_id = #{orderId}, locked_at = #{lockedAt}
+        WHERE id IN (<include refid="couponIds"/>)
+          AND user_id = #{userId} AND status = 'AVAILABLE' AND locked_order_id IS NULL
+          AND valid_from &lt;= #{lockedAt} AND expires_at &gt; #{lockedAt}
+    </update>
+    <update id="releaseAll">
+        UPDATE coupon SET status = 'AVAILABLE', locked_order_id = NULL, locked_at = NULL
+        WHERE id IN (<include refid="couponIds"/>)
+          AND user_id = #{userId} AND locked_order_id = #{orderId} AND status = 'LOCKED'
+    </update>
+    <update id="consumeAll">
+        UPDATE coupon SET status = 'USED', used_at = CURRENT_TIMESTAMP(6)
+        WHERE id IN (<include refid="couponIds"/>)
+          AND user_id = #{userId} AND locked_order_id = #{orderId} AND status = 'LOCKED'
+    </update>
+    <update id="disable">
+        UPDATE coupon SET status = 'DISABLED'
+        WHERE id = #{id} AND status = 'AVAILABLE' AND locked_order_id IS NULL
+          AND expires_at &gt; CURRENT_TIMESTAMP(6)
+    </update>
+</mapper>

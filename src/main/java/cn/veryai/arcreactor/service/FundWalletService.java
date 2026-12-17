@@ -172,12 +172,12 @@ public class FundWalletService {
 
   @Data
   public static class FundSystemResponse<T> {
-    private int code;
+    private Integer code;
     private String message;
     private T data;
 
     public boolean isSuccess() {
-      return code == 200;
+      return Integer.valueOf(200).equals(code);
     }
   }
 }

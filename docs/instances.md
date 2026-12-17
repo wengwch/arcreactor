@@ -10,7 +10,6 @@
 ```json
 {
   "name": "gpu-instance-01",
-  "description": "实例创建接口测试",
   "flavorId": "demo-flavor-t4",
   "imageCategoryId": "demo-category-ubuntu",
   "hypervisorType": "demo-hv-t4",
@@ -19,11 +18,25 @@
 }
 ```
 
-上例中除 `description`、`hostname` 外其余字段必填，各字段最多 255 个字符。`flavorId`、`imageCategoryId`、
+上例中仅 `hostname` 可选，其余字段必填，各字段最多 255 个字符。`flavorId`、`imageCategoryId`、
 `hypervisorType` 是本地数据库中的 ID。区域、镜像分类、规格和宿主机类型必须启用。
 
 查询规格使用 `GET /api/v1/flavors?hypervisorTypeId={id}`，唯一的查询参数 `hypervisorTypeId` 必填。列表只返回该类型下已启用且 `gpus` 不超过单台 `ACTIVE` 宿主机最大剩余 GPU 数的规格。该类型无可用 GPU 时，上限为 0。
-查询已启用规格的价格使用 `GET /api/v1/flavors/{flavorId}/price`。规格已停用或不存在时，接口返回业务错误码 `10901`。小时、日、周和月各自的原价和折扣价均为宿主机类型对应单卡价格乘以规格的 `gpus`，单位为元。未配置的价格返回 `null`。
+查询已启用规格的价格使用 `GET /api/v1/flavors/{flavorId}/price`。规格已停用或不存在时，接口返回业务错误码 `10901`。响应中的 `pricingAt` 是查询时刻。四个租赁周期统一按这个时刻计价。以下为响应中的价格对象示例。
+
+```json
+{
+  "pricingAt": "2027-01-01T17:00:00Z",
+  "prices": {
+    "HOUR":  {"originalPrice": 20.00, "discountPrice": 16.00, "appliedPrice": 14.00, "source": "TIME_SLOT"},
+    "DAY":   {"originalPrice": 320.00, "discountPrice": 260.00, "appliedPrice": 260.00, "source": "DISCOUNT"},
+    "WEEK":  {"originalPrice": 1600.00, "discountPrice": null, "appliedPrice": 1600.00, "source": "ORIGINAL"},
+    "MONTH": {"originalPrice": null, "discountPrice": null, "appliedPrice": null, "source": null}
+  }
+}
+```
+
+各周期金额为整台实例购买一个周期的价格，单位为元。`originalPrice` 是原价，`discountPrice` 是默认折扣价，`appliedPrice` 是当前最低价。未配置的价格返回 `null`。不可购买时实际价格和来源均为 `null`。界面可直接展示 `prices.HOUR.appliedPrice` 等字段，无需再次乘以 GPU 数。查询不锁价，跨时段下单时会按购买请求的计价时刻重新匹配。
 GPU 实例的租约报价为单卡周期价 × 显卡数量 × 租期数量，纯 CPU 实例按单实例周期价乘以租期数量计费，详见[租约计价规则](rentals.md#方案价格与配置)。
 
 查询镜像分类列表使用 `GET /api/v1/image-categories?hypervisorTypeId={id}`。`hypervisorTypeId` 取自所选规格的 `hypervisorType`，缺失或空白时返回 HTTP 400。
@@ -61,7 +74,7 @@ OpenStack 资源关联 ID 统一使用 `os_` 数据库列名，Java 属性和 JS
 `hostname` 可选，使用宿主机记录 `hypervisor_host.hostname` 的值。省略、传 `null` 或空白字符串时自动调度；
 指定时去除首尾空白并按大小写精确匹配，只在匹配的主机上预留资源。
 主机仍需满足请求的区域、宿主机类型、ACTIVE 状态及 CPU、内存、磁盘、GPU 资源要求；
-指定主机不存在、不符合条件或预留被拒绝时，实例创建以 `NO_VALID_HOST` 失败。
+指定主机不存在、不符合条件或预留被拒绝时，实例创建以 `INSTANCE_RESOURCE_UNAVAILABLE` 失败。
 hostname 约束保存在创建事件的 `InstanceSpec` 中，重启恢复调度时继续生效。
 
 服务端从规格读取 vCPU、内存（GB）、磁盘（GB）和 GPU 数量，使用镜像和规格对应的 OpenStack ID
@@ -80,7 +93,6 @@ GPU 请求采用堆叠调度：满足全部资源要求后，优先选择可用 
 磁盘需求取规格的 `disk`，以 `diskGb` 随创建请求和调度请求传递；宿主机在维护状态下人工同步
 OpenStack 数据，启用时先向 Actor 提交容量和基础占用。候选查询和 Actor 最终预留都会检查剩余磁盘，
 预留、确认、取消和释放均同步更新资源计数，可用磁盘等于 `disk - used_disk - reserved_disk_gb`。
-`description` 保存在实例工作流的 metadata 中，并作为 Nova metadata 提交。
 
 ## 服务端默认配置
 
@@ -223,7 +235,7 @@ InstanceActor 持久化 `InstanceCreationRequested` 和 `SchedulingStarted`，�
 调度结果统一通过 `SchedulingCompleted` 返回，携带 generation、请求 token、候选结果和失败信息。
 每个 `HypervisorPlacement.Candidate` 同时携带宿主机 ID 和 hostname，直接复用候选查询中的名称。
 结果处理先校验 `SCHEDULING` 阶段、generation 和 token，再清除在途请求标识，忽略不匹配的迟到或重复回调。
-调度异常或缺少结果以 `SCHEDULING_FAILED` 失败，缺少结果时详情为 `Missing scheduling result`；候选为空时以 `NO_VALID_HOST` 失败。
+调度异常、缺少结果或没有候选主机时，实例创建以 `INSTANCE_RESOURCE_UNAVAILABLE` 失败。内部诊断信息记录具体原因。
 选定候选后先持久化 `HypervisorReservationStarted`，记录当前宿主机的 ID、hostname 和剩余候选，沿用状态中的预留 ID，
 进入 `RESERVING_RESOURCES` 后才向该宿主机发送预留命令。
 `InstanceWorkflowState.hostname` 保存当前候选的实际名称，`remainingHypervisors` 为每个剩余候选保存 ID 和 hostname；
@@ -233,7 +245,7 @@ InstanceActor 持久化 `InstanceCreationRequested` 和 `SchedulingStarted`，�
 `UNKNOWN` 表示预留结果未确认，保留同一宿主机和预留 ID 重试，不切换宿主机，避免同时占用多台宿主机的资源。
 首次请求之外的最大重试次数由 `src/main/resources/application.conf` 中的 `cloud.instance.reservation.max-retries` 配置，默认 `3`，间隔为 `cloud.instance.poll.initial-delay`；异常或缺少结果也按 `UNKNOWN` 处理。
 Runtime 的 `Config` 读取该配置并传入 `InstanceWorkflowSettings.maxResourceReservationRetries`，负数在 `InstanceWorkflowSettings` 初始化时被拒绝。
-达到配置上限后结果仍为 `UNKNOWN` 时记录 `RESERVATION_RETRY_EXHAUSTED` 并进入 `FAILED`，停止重试，保留宿主机和预留 ID，等待显式删除；配置为 `0` 时，首次请求结果为 `UNKNOWN` 即按此流程失败，不再重试。
+达到配置上限后结果仍为 `UNKNOWN` 时记录 `INSTANCE_RESOURCE_UNAVAILABLE` 并进入 `FAILED`，停止重试，保留宿主机和预留 ID，等待显式删除。配置为 `0` 时，首次请求结果为 `UNKNOWN` 即按此流程失败。
 重试次数由 `RetryResourceReservation` 和 `ResourceReservationCompleted` 传递，不持久化；切换候选宿主机或 Actor 恢复时从 0 重新计数。
 宿主机不可用或资源不足时，HypervisorActor 先持久化 `ReservationRejected` 再回复拒绝；
 拒绝记录保留期间，同一预留 ID 的后续请求返回 `RESERVATION_UNAVAILABLE`，不再分配资源。
@@ -250,7 +262,7 @@ Runtime 的 `Config` 读取该配置并传入 `InstanceWorkflowSettings.maxResou
 本次实例依赖准备立即失败。正常创建和重启恢复遵循相同规则。
 结果统一通过 `DependencyPreparationCompleted` 命令回到 InstanceActor，携带 generation、请求 token、依赖结果和失败信息。
 结果处理先校验 `PREPARING_DEPENDENCIES` 阶段、generation 和 token，再清除在途请求标识；不匹配的迟到或重复回调直接忽略。
-失败保留原业务失败码，错误详情仅包含失败码和异常类型；未返回依赖结果也按准备失败处理。
+依赖资源准备失败或没有返回依赖结果时记录 `INSTANCE_PREPARATION_FAILED`。内部诊断信息保留异常类型和原始业务数字码。创建配置无效时记录 `INSTANCE_OPERATION_FAILED`。
 成功后持久化 `DependenciesPrepared`，保存项目 ID、系统 Share 的 `READY` 回复中的逻辑 `shareId`、访问数据和父子网络/子网 ID，
 再创建专属安全组，随后进入网络准备阶段，依次创建父端口、子端口和 Trunk。
 原始请求规格保持不变，重复请求仍按原始规格判断幂等。
@@ -647,7 +659,7 @@ Trunk 创建遇到 409 时重新查询，存在即复用；准备流程不检查
 不再根据宿主机 ID 查询 `hypervisor_host`，目标区域与集群的校验继续保留。
 `createServer()` 先按目标区域、项目和固定名称 `veryai_<instanceId>` 分页查询，与 `findInstanceServer()` 共用名称生成和查找逻辑。
 Nova 的 [`name` 查询参数](https://docs.openstack.org/api-guide/compute/server_concepts.html) 支持正则匹配，查询时转义名称并添加首尾锚点，返回结果再核对项目和完整名称，不依赖 metadata 中的操作标识。
-`CreateServerRequest` 不包含 `operationId`，Nova metadata 自动写入 `veryai_instance_id` 和 `veryai_request_id`。
+`CreateServerRequest` 不包含 `operationId`。`OpenStackClient.createServer()` 直接将实例 ID 和请求 ID 写入 Nova metadata 的 `veryai_instance_id` 和 `veryai_request_id`，`InstanceSpec` 和 `CreateServerRequest` 均无需传递 metadata。
 查到唯一匹配实例时直接返回其当前状态；完整查询确认不存在后才提交创建。查询异常、分页异常或多个匹配结果均直接失败，不继续创建。
 查询与创建并非原子操作，该检查复用已可见的实例，不能保证并发请求在远端只创建一次。
 `InstanceWorkflowActor` 衔接 Nova 提交，处理 generation、请求 token、异步回调和持久化状态推进。
@@ -660,7 +672,7 @@ Nova 的 [`name` 查询参数](https://docs.openstack.org/api-guide/compute/serv
 `PekkoRuntime.Config.getInstanceProvisioningMaxPollAttempts()` 读取该配置并传入 `InstanceWorkflowSettings.maxProvisioningPollAttempts`，非正数在 settings 初始化时被拒绝。
 `CheckProvisioning` 和 `ProvisioningChecked` 传递从 1 开始的 attempt，计数不写入领域事件或持久化状态；每次实际 Nova 查询计一次，`ACTIVE` 后同轮 SSH 检查不额外计数。
 暂时查询错误和尚未就绪的结果均消耗次数；等待在途请求时重新安排同一次检查，不递增 attempt。
-最后一次检查成功仍正常推进；达到上限仍未就绪时记录 `PROVISIONING_POLL_EXHAUSTED` 并进入 `FAILED`，保存该轮已观察到的 Nova 状态和资源，取消创建定时器，保留资源等待显式删除。
+最后一次检查成功仍正常推进。达到上限仍未就绪时记录 `INSTANCE_CREATE_TIMEOUT` 并进入 `FAILED`，保存该轮已观察到的 Nova 状态和资源，取消创建定时器，保留资源等待显式删除。
 
 每轮先查询 Nova 状态，返回 `ACTIVE` 后在同一轮探测 SSH。如果 SSH 暂未连通且检查次数尚未耗尽，投影会记录 Nova 状态为 `ACTIVE`，实例阶段仍为 `PROVISIONING`。
 `InstanceSshChecker` 通过 `forwardingResourcesByInternalPort(22)` 读取对应转发状态中的 `resources`，
@@ -674,11 +686,11 @@ SSH 握手后的认证拒绝也视为连通，不使用实例密码登录；这�
 进入 `CONFIRMING`，资源预留确认成功后才进入 `ACTIVE`；投影同步这些阶段。
 确认结果统一通过 `ConfirmCompleted` 返回，携带 generation、请求 token、retryCount 和 `ReservationResult`；异常或空结果归为 `UNKNOWN`。
 结果处理先校验 `CONFIRMING` 阶段、generation 和 token，再清除在途请求标识，忽略不匹配的迟到或重复回调。
-`SUCCEEDED` 持久化 `ReservationConfirmedForInstance` 和 `InstanceActivated`；`REJECTED` 以 `RESERVATION_CONFIRM_REJECTED` 失败。
+`SUCCEEDED` 持久化 `ReservationConfirmedForInstance` 和 `InstanceActivated`。`REJECTED` 以 `INSTANCE_RESOURCE_UNAVAILABLE` 失败。
 `UNKNOWN` 通过 `RetryConfirm` 定时器按 `cloud.instance.poll.initial-delay` 重试，正常创建和恢复共用 `startConfirm()` 及结果处理。
 确认的最大重试次数由 `cloud.instance.confirm.max-retries` 独立配置，默认 `3`，表示首次确认之外最多重试 3 次；配置为 `0` 时不重试。
 `PekkoRuntime.Config.getInstanceConfirmMaxRetries()` 读取该配置并传入 `InstanceWorkflowSettings.maxConfirmationRetries`，负数在 settings 初始化时被拒绝。
-达到上限后结果仍为 `UNKNOWN` 时记录 `RESERVATION_CONFIRM_RETRY_EXHAUSTED` 并进入 `FAILED`，保留已创建资源和预留信息，等待显式删除。
+达到上限后结果仍为 `UNKNOWN` 时记录 `INSTANCE_RESOURCE_UNAVAILABLE` 并进入 `FAILED`，保留已创建资源和预留信息，等待显式删除。
 `RetryConfirm` 和 `ConfirmCompleted` 传递重试次数，首次为 0，不持久化；Actor 恢复时从 0 重新计数。
 重启处于 `PROVISIONING` 时，直接调用 `requestProvisioningCheck()`，attempt 从 1 重新计数；先查询 VM 状态，再按相同条件探测已保存的 SSH 转发目标，结果通过 `ProvisioningChecked` 处理。
 
@@ -691,11 +703,11 @@ Actor 恢复时仍处于 `PREPARING_NETWORK`，通过 `requestNetwork()` 调用 
 查找与创建并非原子操作，旧请求在远端继续执行时仍可能产生重复资源，不能保证远端恰好创建一次。
 重复资源会被明确拒绝并保留，供人工核对。
 Nova 恢复仍只查询，不重新发送创建请求。尚未保存服务器 ID 且按项目和固定名称未查到实例时，
-记录 `NOVA_CREATION_UNCONFIRMED` 并进入 `FAILED`；已保存服务器 ID 但查询返回 404 时，
-记录 `NOVA_SERVER_MISSING`。两种情况都保留资源与预留，等待人工核对后触发删除。
+记录 `INSTANCE_CREATE_UNCONFIRMED` 并进入 `FAILED`。已保存服务器 ID 但查询返回 404 时，
+记录 `INSTANCE_NOT_FOUND`。两种情况都保留资源与预留，等待人工核对后触发删除。
 已找到且尚未就绪的 Nova 实例在检查次数上限内继续查询，明确返回 `ERROR` 时进入 `FAILED`；
 暂时无法完成查询时在相同上限内重试，不提前释放资源。
-查询被明确拒绝、固定名称匹配多个实例或查询结果结构异常时记录 `NOVA_QUERY_FAILED` 并进入 `FAILED`；`408`、`429`、`5xx` 等暂时查询错误按上述检查次数上限继续轮询。
+查询被明确拒绝、固定名称匹配多个实例或查询结果结构异常时记录 `INSTANCE_STATUS_QUERY_FAILED` 并进入 `FAILED`。`408`、`429`、`5xx` 等暂时查询错误按上述检查次数上限继续轮询。
 
 `RecoveryCompleted` 清除在途标识和定时器后，按持久化阶段重新进入正常请求或查询入口，复用原有结果处理、事件持久化和阶段推进。
 调度、预留、依赖准备、安全组和网络准备直接复用对应请求；`PROVISIONING` 只恢复 Nova/SSH 检查，`CONFIRMING` 通过 `RetryConfirm` 单次定时器重新开始确认资源预留，重试次数从 0 计数。
@@ -744,7 +756,7 @@ Nova 删除提交与查询、网络删除、安全组删除、取消预留和释
 每阶段最初的清理动作不计数，后续 `CheckDeletion` 携带从 1 开始的 attempt；Actor 在内存中记录当前次数，不写入事件或持久化状态。
 非转发阶段等待在途请求时沿用同一次检查，不递增次数。
 进入新阶段、Actor 恢复和外部再次发起删除时从 0 重新计数；同阶段的 `NovaDeletionAccepted` 不重置次数。
-最后一次检查完成清理时照常推进；达到上限仍未完成时持久化 `InstanceDeletionFailed`，失败码为 `DELETION_POLL_EXHAUSTED`，进入 `DELETE_FAILED`、停止定时器并保留剩余资源。
+最后一次检查完成清理时照常推进。达到上限仍未完成时持久化 `InstanceDeletionFailed`，失败码为 `INSTANCE_DELETE_TIMEOUT`，进入 `DELETE_FAILED`、停止定时器并保留剩余资源。
 `DELETE_FAILED` 不属于 `isDeleting()`，保留失败码、原因和 `failedAt`，并拒绝重启、重建。
 删除失败后重启不会自动重试；再次发送 `DeleteInstance` 从 Nova 阶段重新按幂等语义检查整条删除链，已不存在的资源按成功处理。
 新的 `InstanceDeletionStarted` 会将 `novaDeletionAccepted` 重置为 `false`，允许新一轮删除重新提交 Nova 请求；普通 Actor 恢复保留持久化的受理标记。
@@ -819,7 +831,7 @@ Actor 持久化受理请求后，接口即返回 HTTP `202 Accepted`；项目、
 `INSTANCE_CREATE_REQUEST_TIMEOUT` 默认为 30 秒，只需覆盖 Actor 受理等待时间
 （`cloud.ask-timeout` 默认 3 秒），不再覆盖依赖准备时间。
 受理后的依赖准备失败可通过 `GET /api/v1/instances/{instanceId}` 查询。投影更新后，响应中的
-`phase`、`failureCode` 和 `failureMessage` 会反映失败状态和原因。已创建的用户级资源继续保留。
+`phase` 和 `failureCode` 表示失败状态和原因。事件、状态和投影保存 `ErrorCode` 的枚举名称。实例接口只原样返回 `Scope.INSTANCE_FAILURE` 范围内的错误码，其他非空白值统一返回 `INSTANCE_OPERATION_FAILED`。非空白的 `failureMessage` 统一显示本地化的操作失败提示。已创建的用户级资源继续保留。
 响应沿用全局 `RespWrapper`，`result` 包含：
 
 ```json
@@ -853,14 +865,14 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 | `GET /api/v1/instances/{instanceId}/forwardings` | `GET /iapi/v1/instances/{instanceId}/forwardings?userId={userId}` | 从 `port_forwarding` 查询该实例的端口转发记录 |
 
 当前用户可通过 `PUT /api/v1/instances/{instanceId}/remark` 修改自己实例的备注，适用于所有实例状态。
-请求体示例为 `{"remark":"训练环境"}`。`remark` 必须是字符串，最多 255 个字符，传入空字符串可清空备注。
+请求体示例为 `{"remark":"训练环境"}`。`remark` 必须是字符串，最多 21845 个 UTF-16 代码单元，传入空字符串可清空备注。
 接口直接更新 `instance_view.remark`，成功返回 HTTP `204`。后续查询可从实例视图的 `remark` 字段读取备注。
 
 `phase` 使用 `InstancePhase` 的枚举名称，例如 `ACTIVE`、`FAILED`、`DELETE_FAILED`、`DELETED`，大小写须一致。
 省略 `phase` 时包含所有阶段，包括已删除的记录。列表按 `created_at DESC, instance_id ASC` 排序，
 一次返回符合条件的全部记录，无匹配项时 `result` 为 `[]`。
 
-响应沿用 `RespWrapper`，字段按 `instance_view` 列名转为 camelCase，包含名称、描述、用户、区域、
+响应沿用 `RespWrapper`，字段按 `instance_view` 列名转为 camelCase，包含名称、备注、用户、区域、
 资源规格、实例阶段、已投影的资源 ID、限速值、失败信息和 `workflowVersion`。
 从旧版用户或内部实例详情迁移时，读取 `workflowVersion` 取代 `version`，
 并改从顶层读取 `parentMaxMbps` 等网络字段。内部实例详情还提供 `osParentPortId`。实例详情提供逻辑 `shareId`，
@@ -990,11 +1002,11 @@ Actor 仅分发相关命令、回放事件，并委托处理器重置请求状�
 `failedAt` 仅在为空时写入异常时间；操作开始、执行中和再次失败均保留已有值，实例恢复 `ACTIVE` 时清空。
 Nova 恢复 `ACTIVE`、没有在途任务且原 SSH 映射连通后才完成；重建还会确认目标镜像。
 默认配置下，重启或重建的 60 次检查累计等待 11 分 15 秒，另计 Nova 请求和 SSH 探测耗时。调整实例 Actor 空闲回收时间不会改变检查次数和间隔。
-失败代码使用 `NOVA_REBOOT_...`、`NOVA_REBUILD_...` 前缀。Actor 拒绝、受理超时和受理未确认沿用管理操作错误码。
+重启和重建失败分别记录 `INSTANCE_REBOOT_FAILED` 和 `INSTANCE_REBUILD_FAILED`。两种操作达到轮询次数上限仍未就绪时均记录 `INSTANCE_OPERATION_FAILED`。Actor 拒绝、受理超时和受理未确认沿用管理操作错误码。
 
 Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受理的操作继续等待完成；
 受理响应丢失时，通过 Nova 的重启或重建状态、任务标记确认受理。
-无法确认是否受理时记录 `NOVA_REBOOT_UNCONFIRMED` 或 `NOVA_REBUILD_UNCONFIRMED`，供外部核实。
+无法确认是否受理时记录 `INSTANCE_REBOOT_UNCONFIRMED` 或 `INSTANCE_REBUILD_UNCONFIRMED`，供外部核实。
 重启和重建各自的操作 ID 用于回调、重试和恢复，Nova 实例仍按服务器 ID 定位。
 
 若旧库含有 `instance_view.server_operation`，待所有应用节点升级后可执行 `sql/migrations/remove-instance-server-operation.sql` 删除该列。
@@ -1397,7 +1409,7 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 网络准备统一使用 `PREPARING_NETWORK`、`NetworkPreparationStarted` 和 `NetworkPrepared`，
 不提供旧网络阶段、事件或快照的兼容转换。
 
-创建事件写入名称、描述、用户、集群、区域、资源规格、请求的逻辑 Share ID、VLAN 和
+创建事件写入名称、用户、集群、区域、资源规格、请求的逻辑 Share ID、VLAN 和
 `SCHEDULING` 状态，以及创建规格中的 `ssh_username`、`ssh_passwd`、`jupyter_token`，项目及父子网络/子网 ID 暂为空。
 `SchedulingStarted` 单独写入 `reservation_id`，值来自事件中的 `reservationId`，此时宿主机尚未选定，`hypervisor_id` 和 `hostname` 为空。
 `HypervisorReservationStarted` 和 `HypervisorSelected` 将事件中的 `hypervisorId`、`hostname` 一起写入，并更新为 `RESERVING_RESOURCES` 阶段，
@@ -1417,6 +1429,7 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 QoS 请求和失败事件只推进实例投影版本及更新时间，不改写这些资源字段。
 QoS 资源更新与其他实例投影统一使用 `workflow_version` 做幂等保护，防止旧事件或重复事件覆盖新状态。
 `instance_view` 按 `sql/read-model.sql` 的最终定义创建。
+已有库升级时，[合并增量脚本](../sql/migrations/migrate-rental-coupons-and-pricing.sql)中的 `ALTER TABLE instance_view` 会删除 `description`，并将 `remark` 改为 `TEXT`，保留已有备注。若只升级实例视图，应在旧版读写节点停用后仅执行这条语句。完整脚本还会[变更租赁表并删除旧体验券表](rentals.md#租赁数据初始化)。
 `instance_view` 不再保存 `qos_update` JSON，已登记目标的业务阶段、截止时间和历史由独立 QoS 表及查询接口提供；重置执行成功且事件被投影时写入重置后的速率。
 初始端口 QoS 字段在 `NetworkPrepared` 被投影后即可查询，不等待实例进入 `ACTIVE` 或下一轮过期扫描。
 业务记录先登记目标，实例视图在成功资源事件被投影后才更新；发送或执行失败不会撤销业务登记，因此两者也可能持续不一致。
@@ -1439,7 +1452,7 @@ QoS 删列迁移保留已有速率、独立 QoS 表、事件日志和投影偏�
 新库使用 [sql/read-model.sql](../sql/read-model.sql) 创建 `instance_view.vram`，类型为 `INT NOT NULL DEFAULT 0`。实例创建事件携带总显存快照，投影直接保存该值。
 缺少 SSH/Jupyter 连接字段时先执行 `sql/migrations/add-instance-connection-fields.sql`；脚本只加列，历史记录的账号凭据和 IP 为 `null`、端口为 `0`。
 已有实例需重建实例读模型并从创建事件开始重放，才能补齐这些字段；仅重置投影进度会被已有 `workflow_version` 拦截。
-已有库通过[实例备注迁移脚本](../sql/migrations/add-instance-remark.sql)添加 `remark` 列。备注由接口直接写入，重建读模型前应备份 `instance_id` 和 `remark`，待重放完成后按实例 ID 恢复备注。
+已有库若缺少 `remark` 列，先执行[新增实例备注脚本](../sql/migrations/add-instance-remark.sql)。备注由接口直接写入，重建读模型前应备份 `instance_id` 和 `remark`，待重放完成后按实例 ID 恢复备注。
 旧 `nova_operation_id` 列可在部署不再读写该字段的代码后，通过 `sql/migrations/remove-instance-nova-operation-id.sql` 删除；新库、实例状态和查询接口均不再包含该字段。
 `InstanceDeletionStarted` 将实例投影置为 `DELETING_NOVA`；各资源清理完成事件分别推进到上表中的下一删除阶段。
 `NovaDeletionAccepted` 保存服务器 ID 并保持 `DELETING_NOVA`，只有 `InstanceDeleted` 才将投影置为 `DELETED`。

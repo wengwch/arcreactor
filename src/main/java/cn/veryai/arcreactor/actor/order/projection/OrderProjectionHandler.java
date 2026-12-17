@@ -2,16 +2,18 @@ package cn.veryai.arcreactor.actor.order.projection;
 
 import cn.veryai.arcreactor.actor.order.OrderActor;
 import cn.veryai.arcreactor.actor.order.event.OrderCreated;
-import cn.veryai.arcreactor.actor.order.event.OrderDeducted;
-import cn.veryai.arcreactor.actor.order.event.OrderDeductionRequested;
 import cn.veryai.arcreactor.actor.order.event.OrderEvent;
 import cn.veryai.arcreactor.actor.order.event.OrderInsufficientFunds;
 import cn.veryai.arcreactor.actor.order.event.OrderLocked;
 import cn.veryai.arcreactor.actor.order.event.OrderOperationFailed;
 import cn.veryai.arcreactor.actor.order.event.OrderRejected;
+import cn.veryai.arcreactor.actor.order.event.OrderSettled;
+import cn.veryai.arcreactor.actor.order.event.OrderSettlementRequested;
 import cn.veryai.arcreactor.actor.order.projection.mybatis.OrderProjectionMapper;
 import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
+import cn.veryai.arcreactor.i18n.ErrorCode;
 import java.time.Instant;
+import java.util.Set;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
 import org.apache.pekko.projection.jdbc.javadsl.JdbcHandler;
 
@@ -32,15 +34,14 @@ public final class OrderProjectionHandler extends JdbcHandler<EventEnvelope<Orde
         }
         Instant updatedAt = Instant.ofEpochMilli(envelope.timestamp());
         int written = switch (envelope.event()) {
-            case OrderCreated created -> mapper.insertCreated(orderId, created.userId(), created.leaseId(),
-                    created.amount(), created.trialVoucher() == null ? null : created.trialVoucher().voucherId(),
-                    created.trialVoucher() == null ? null : created.trialVoucher().gpuType(),
-                    created.trialVoucher() == null ? null : created.trialVoucher().hours(), version, updatedAt);
-            case OrderLocked ignored -> mapper.updateLocked(orderId, version, updatedAt);
-            case OrderDeductionRequested requested ->
-                    mapper.updateDeductionRequested(orderId, requested.amount(), version, updatedAt);
-            case OrderDeducted ignored -> mapper.updateDeducted(orderId, version, updatedAt);
-            case OrderInsufficientFunds ignored -> mapper.updateInsufficientFunds(orderId, version, updatedAt);
+            case OrderCreated created -> mapper.insertCreated(orderId, created.pricingContext().userId(),
+                    created.leaseId(), version, updatedAt);
+            case OrderLocked locked -> mapper.updateLocked(orderId, locked.result().terms().amount(),
+                    Set.copyOf(locked.result().couponIds()), version, updatedAt);
+            case OrderSettlementRequested ignored -> mapper.updateSettlementRequested(orderId, version, updatedAt);
+            case OrderSettled settled -> mapper.updateSettled(orderId, settled.deductAmount(), version, updatedAt);
+            case OrderInsufficientFunds ignored ->
+                    mapper.updateInsufficientFunds(orderId, ErrorCode.INSUFFICIENT_FUNDS.name(), version, updatedAt);
             case OrderRejected rejected -> mapper.updateRejected(orderId, rejected.error(), version, updatedAt);
             case OrderOperationFailed failed -> mapper.updateError(orderId, failed.error(), version, updatedAt);
         };

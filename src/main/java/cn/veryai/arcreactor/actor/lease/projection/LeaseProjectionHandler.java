@@ -12,7 +12,6 @@ import cn.veryai.arcreactor.actor.lease.event.LeaseTerminationStarted;
 import cn.veryai.arcreactor.actor.lease.event.PeriodEnded;
 import cn.veryai.arcreactor.actor.lease.event.PeriodStarted;
 import cn.veryai.arcreactor.actor.lease.event.PurchaseLocked;
-import cn.veryai.arcreactor.actor.lease.event.PurchasePriced;
 import cn.veryai.arcreactor.actor.lease.event.PurchaseRequested;
 import cn.veryai.arcreactor.actor.lease.event.RenewalPlanChanged;
 import cn.veryai.arcreactor.actor.lease.event.RenewalStarted;
@@ -20,6 +19,7 @@ import cn.veryai.arcreactor.actor.lease.event.SettlementCompleted;
 import cn.veryai.arcreactor.actor.lease.event.SettlementRequested;
 import cn.veryai.arcreactor.actor.lease.projection.mybatis.LeaseProjectionMapper;
 import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
+import cn.veryai.arcreactor.i18n.ErrorCode;
 import java.time.Instant;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
 import org.apache.pekko.projection.jdbc.javadsl.JdbcHandler;
@@ -42,10 +42,7 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
         }
         int written = switch (envelope.event()) {
             case LeaseCreated created -> mapper.insertCreated(leaseId, created.userId(), created.plan(),
-                    created.autoRenew(), created.trialVoucher() == null ? null : created.trialVoucher().voucherId(),
-                    created.trialVoucher() == null ? null : created.trialVoucher().gpuType(),
-                    created.trialVoucher() == null ? null : created.trialVoucher().hours(), version,
-                    created.createdAt(), updatedAt);
+                    created.autoRenew(), version, created.createdAt(), updatedAt);
             case RenewalPlanChanged changed -> mapper.updateRenewalPlan(leaseId, changed.plan(),
                     changed.planRevision(), version, updatedAt);
             case AutoRenewConfigured configured ->
@@ -53,16 +50,16 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
             case RenewalStarted ignored -> mapper.updateRenewalStarted(leaseId, version, updatedAt);
             case PurchaseRequested requested -> mapper.updatePurchaseRequested(leaseId,
                     requested.purchase(), version, updatedAt);
-            case PurchasePriced priced -> mapper.updatePurchasePriced(leaseId, priced.amount(), version, updatedAt);
             case PurchaseLocked locked ->
-                    mapper.updatePurchaseLocked(leaseId, locked.totalAmount(), version, updatedAt);
+                    mapper.updatePurchaseLocked(leaseId, locked.totalAmount(), locked.terms(), version, updatedAt);
             case SettlementRequested requested -> {
-                var settlement = requested.settlement();
-                if (requested.actualEndsAt() != null) {
-                    lockPeriodOrder(mapper, leaseId, settlement.orderId());
-                    mapper.updateOrderActualEnd(leaseId, settlement.orderId(), requested.actualEndsAt());
+                String orderId = requested.settlement().orderId();
+                Instant actualEndsAt = requested.settlement().context().actualEndsAt();
+                if (actualEndsAt != null) {
+                    lockPeriodOrder(mapper, leaseId, orderId);
+                    mapper.updateOrderActualEnd(leaseId, orderId, actualEndsAt);
                 }
-                yield mapper.updateSettlementRequested(leaseId, settlement, version, updatedAt);
+                yield mapper.updateSettlementRequested(leaseId, orderId, version, updatedAt);
             }
             case SettlementCompleted completed ->
                     mapper.updateSettlementCompleted(leaseId, completed.totalAmount(), version, updatedAt);
@@ -73,7 +70,8 @@ public final class LeaseProjectionHandler extends JdbcHandler<EventEnvelope<Leas
                 mapper.updateOrderPeriod(leaseId, period);
                 yield mapper.updatePeriodStarted(leaseId, period, version, updatedAt);
             }
-            case LeaseSuspended ignored -> mapper.updateSuspended(leaseId, version, updatedAt);
+            case LeaseSuspended ignored ->
+                    mapper.updateSuspended(leaseId, ErrorCode.INSTANCE_FAILED.name(), version, updatedAt);
             case LeaseTerminationStarted started ->
                     mapper.updateTerminationStarted(leaseId, started.terminatedAt(), version, updatedAt);
             case LeaseTerminationPrepared prepared -> mapper.updateTerminationPrepared(leaseId,

@@ -1,7 +1,7 @@
 package cn.veryai.arcreactor.web.api;
 
-import cn.veryai.arcreactor.entity.TrialVoucherEntity;
-import cn.veryai.arcreactor.service.TrialVoucherService;
+import cn.veryai.arcreactor.vo.TrialVoucherView;
+import cn.veryai.arcreactor.service.CouponService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -17,14 +17,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/trial-vouchers")
 @RequiredArgsConstructor
-    public class TrialVoucherController {
-    private final TrialVoucherService service;
+public class TrialVoucherController {
+    private final CouponService service;
 
     @Operation(
         summary = "查询体验券列表",
-        description = "查询当前用户的体验券。available=true 查询可用且未过期的券，false 查询不可用的券，省略则查询全部状态。gpuType 按 GPU 类型 ID 筛选，同时包含通用券。")
+        description = "查询当前用户的体验券。available=true 仅返回当前可用的券，false 返回包括未生效在内的不可用券，省略则返回全部状态。gpuType 按 GPU 类型 ID 筛选，同时包含通用券。")
     @GetMapping
-    public List<TrialVoucherEntity> list(
+    public List<TrialVoucherView> list(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @RequestParam(name = "available", required = false) Boolean available,
             @RequestParam(name = "gpuType", required = false) String gpuType) {
@@ -35,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
         summary = "查询体验券详情",
         description = "查询当前用户指定体验券的配置、有效期和使用状态。")
     @GetMapping("/{id}")
-    public TrialVoucherEntity get(
+    public TrialVoucherView get(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @PathVariable("id") String id) {
         return service.get(userId, id);

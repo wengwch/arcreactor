@@ -92,13 +92,8 @@ public class OpenStackClient {
       String osImageId,
       String osFlavorId,
       String hostname,
-      Map<String, String> metadata,
       String osNetworkPortId,
       String userData) implements Serializable {
-    public CreateServerRequest {
-      metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
-    }
-
     @Override
     public String toString() {
       return "CreateServerRequest[instanceId=" + instanceId + ", userData=<redacted>]";
@@ -1490,16 +1485,15 @@ public class OpenStackClient {
           if (existing.status() == ServerLookupResult.Status.FOUND) return existing.server();
 
           requireServerText(request.hostname(), "hostname");
-          Map<String, String> metadata = new HashMap<>(request.metadata());
-          metadata.put("veryai_instance_id", request.instanceId());
-          metadata.put("veryai_request_id", request.requestId());
           var builder =
               Builders.server()
                   .name(name)
                   .image(request.osImageId())
                   .flavor(request.osFlavorId())
                   .hypervisorHostName(request.hostname())
-                  .addMetadata(metadata);
+                  .addMetadata(Map.of(
+                      "veryai_instance_id", request.instanceId(),
+                      "veryai_request_id", request.requestId()));
           if (request.osNetworkPortId() != null && !request.osNetworkPortId().isBlank()) {
             builder.addNetworkPort(request.osNetworkPortId());
           }

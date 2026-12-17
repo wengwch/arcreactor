@@ -1,20 +1,21 @@
 # local 环境的 /api 请求用 X-TEST-USERID 指定当前用户，/iapi 请求可匿名调用。
 # 其他环境的 /api 请求使用用户的 Bearer token，/iapi 请求使用 Authorization: Bearer {{iapiAccessToken}}。
-# 新建库执行 sql/rentals.sql 和 sql/trial-vouchers.sql。
+# 新建库执行 sql/hypervisors.sql、sql/rentals.sql 和 sql/coupons.sql。
 # 每个请求单独执行；创建租约会操作真实实例资源。
 @baseUrl = http://localhost:9001
 @userId = test-user-003
 @gpuType = demo-gpu-t4
-@voucherId = replace-with-created-voucher-id
+@couponId = replace-with-created-coupon-id
 @regionId = Test-SH-01
 @flavorId = replace-with-enabled-gpu-flavor-id
 @imageCategoryId = replace-with-enabled-image-category-id
 @hypervisorType = replace-with-matching-hypervisor-type-id
 @leaseId = replace-with-result-lease-leaseId
-@orderId = replace-with-trialOrderId-or-current-orderId
+@orderId = replace-with-lockedOrderId-or-orderId
 
-### 内部服务为指定用户发放体验券。expiresAt 必须在未来，hours 为券面的完整 GPU 小时额度
-# expiresAt 统一传 ISO 8601 UTC 字符串（带 Z，小数秒可有可无），前端可用 Date.toISOString() 生成。
+### 内部服务为指定用户发放立即生效的体验券。hours 为券面的完整 GPU 小时额度
+# validFrom 省略或为 null 时默认创建时间。expiresAt 必须晚于当前时间和 validFrom。
+# 两个时间均传 ISO 8601 UTC 字符串（带 Z，小数秒可有可无），前端可用 Date.toISOString() 生成。
 # gpuType 可填写一个或多个已配置的 GPU 类型 ID。省略此字段、传 null 或 [] 均适用于所有 GPU 类型。
 POST {{baseUrl}}/iapi/v1/trial-vouchers
 Content-Type: application/json
@@ -23,10 +24,24 @@ Accept: application/json
 {
   "userId": "{{userId}}",
   "name": "T4 GPU 体验券",
-  "description": "额度为 4 个 GPU 小时，单次使用，剩余时间不返还",
+  "description": "额度为 4 个 GPU 小时，未起租或提前结束且使用不足 5 分钟整券返还，正常到期或使用满 5 分钟整券核销",
   "gpuType": ["{{gpuType}}"],
   "hours": 4,
   "expiresAt": "2027-12-31T15:59:59.000Z"
+}
+
+### 内部服务发放指定时间生效的体验券
+# 生效前状态为 NOT_STARTED。到达 validFrom 后可用，到达 expiresAt 时失效。
+POST {{baseUrl}}/iapi/v1/trial-vouchers
+Content-Type: application/json
+Accept: application/json
+
+{
+  "userId": "{{userId}}",
+  "name": "限时 GPU 体验券",
+  "hours": 4,
+  "validFrom": "2027-01-01T00:00:00Z",
+  "expiresAt": "2027-02-01T00:00:00Z"
 }
 
 ### 用户查询自己的体验券
@@ -36,19 +51,19 @@ X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 查询指定 GPU 类型可用的体验券
-# available=true 要求 AVAILABLE 且未过期；gpuType 同时匹配指定类型的券和通用券。
+# available=true 仅返回当前可用的券。gpuType 同时匹配指定类型的券和通用券。
 # 两个参数均可单独使用；gpuType 传单个 GPU 类型 ID。
 GET {{baseUrl}}/api/v1/trial-vouchers?available=true&gpuType={{gpuType}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 查询不可用的体验券，包括过期、锁定、已使用和禁用的券
+### 查询不可用的体验券，包括未生效、过期、锁定、已使用和禁用的券
 GET {{baseUrl}}/api/v1/trial-vouchers?available=false
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 用户查询自己的券，可见 AVAILABLE / LOCKED / USED / DISABLED / EXPIRED 状态
-GET {{baseUrl}}/api/v1/trial-vouchers/{{voucherId}}
+### 用户查询自己的券，可见 NOT_STARTED / AVAILABLE / LOCKED / USED / DISABLED / EXPIRED 状态
+GET {{baseUrl}}/api/v1/trial-vouchers/{{couponId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
@@ -57,8 +72,12 @@ GET {{baseUrl}}/iapi/v1/trial-vouchers?userId={{userId}}
 Accept: application/json
 
 ### 内部服务查询所有体验券
-# userId、status 均可省略；status=EXPIRED 按当前时间计算。
+# userId、status 均可省略。NOT_STARTED 和 EXPIRED 按本次查询的时间计算。
 GET {{baseUrl}}/iapi/v1/trial-vouchers
+Accept: application/json
+
+### 内部服务查询尚未生效的体验券
+GET {{baseUrl}}/iapi/v1/trial-vouchers?userId={{userId}}&status=NOT_STARTED
 Accept: application/json
 
 ### 内部服务按状态筛选体验券
@@ -66,15 +85,16 @@ GET {{baseUrl}}/iapi/v1/trial-vouchers?status=AVAILABLE
 Accept: application/json
 
 ### 内部服务查询指定用户的券详情
-GET {{baseUrl}}/iapi/v1/trial-vouchers/{{voucherId}}?userId={{userId}}
+GET {{baseUrl}}/iapi/v1/trial-vouchers/{{couponId}}?userId={{userId}}
 Accept: application/json
 
 ### 首期使用体验券完整的 4 个 GPU 小时额度，随后按正常 DAY × 1 钱包自动续租
-# 选券只传 trialVoucherId，不提供 hours；服务端校验后读取券面额度，支付快照和首次锁券的 lockedHours 保存该额度。
-# 重试和核销沿用原支付快照，按订单及 GPU 类型匹配。
+# 选券传单个 couponId，目前只支持一张体验券。券详情的 hours 为券面 GPU 小时额度，支付快照的 result.terms.effectivePlan 保存换算后的首期租期。
+# 返券和核销沿用原支付快照，重试按原结算上下文处理。
 # 同一 requestId 重试返回原租约；不同订单不能使用已锁定或已核销的券。
 # 顶层 unit 必填（HOUR/DAY/WEEK/MONTH），普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
-# 若规格为 2 张 GPU，券面 4 个 GPU 小时可在首期运行 2 小时，核销时消耗整张券。
+# 首期按 ceil(hours × 60 / GPU 数量) 分钟计算。4 个 GPU 小时用于 2 张 GPU 可运行 120 分钟。
+# 1 个 GPU 小时用于 16 张 GPU 时，首期为 4 分钟。到期后整券核销，提前 1 秒退租则返券。
 # 首期券订单金额为 0.00，不取价或调用钱包；后续订单按正常方案取价、冻结和扣款。
 # autoRenew=true 时首期结束后自动钱包续租；改为 false 则首期到期后自动删除实例。
 POST {{baseUrl}}/api/v1/leases
@@ -92,21 +112,27 @@ Accept: application/json
     "regionId": "{{regionId}}"
   },
   "unit": "DAY",
-  "trialVoucherId": "{{voucherId}}",
+  "couponId": "{{couponId}}",
   "autoRenew": true
 }
 
-### 查询租约；trialVoucherId 返回初始选券 ID，trialOrderId 永久绑定首期券订单
-# 若规格为 2 张 GPU，首期可运行 2 小时。租约响应返回 "renewalUnit":"DAY"，不返回嵌套 renewalPlan 对象。
-# 公开/内部列表、详情及创建/变更结果的 lease 返回 "trialVoucherId":"{{voucherId}}"，未选券为 null，不返回 trialVoucher 对象。
-# 后续钱包订单响应的 trialVoucherId=null，不能仅凭租约顶层仍有 trialVoucherId 判断支付方式；内部订单支付快照保持不变。
+### 查询租约
+# 若规格为 2 张 GPU，首期可运行 120 分钟。租约响应返回 "renewalUnit":"DAY"。
+# 租约响应不包含券 ID。通过下方的订单列表查询实际用券情况。
 GET {{baseUrl}}/api/v1/leases/{{leaseId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 查询订单；REJECTED 时通过 error 查看原因
-# 将租约的 trialOrderId 填入 orderId，查询首期券订单。
-# 订单详情及租约订单列表返回 "trialVoucherId":"{{voucherId}}"，钱包订单为 null，不返回 trialVoucher 对象。
+### 查询租约订单列表
+# 锁券成功后，找到 couponIds 包含该券 ID 的订单。锁券失败时查看 REJECTED 订单的 error。
+# 体验券起租后通过 periodStartsAt 和 periodEndsAt 查看约定租期。
+GET {{baseUrl}}/api/v1/leases/{{leaseId}}/orders
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 查询订单详情
+# 将券详情的 lockedOrderId 或上述订单列表中的 orderId 填入 orderId。
+# 订单的 couponIds 保留成功锁券的历史记录，返券后仍包含该券 ID。当前状态看券详情。
 GET {{baseUrl}}/api/v1/orders/{{orderId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
@@ -139,16 +165,23 @@ POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/renew?userId={{userId}}
 Accept: application/json
 
 ### 内部服务恢复暂停租约，先修复实例至 ACTIVE 并等待原订单结算完成
-# 首期券故障时仍整券核销；resume 按正常方案钱包购买，即使 periodSeq=0 也不重复使用券。
+# 首期尚未起租，或故障导致首期提前结束且实际使用不足 5 分钟时返券。resume 按正常方案钱包购买，即使已返券也不会自动再用。
 # autoRenew=true 也不会自动恢复 SUSPENDED；resume 沿用普通租约约束。
 POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/resume?userId={{userId}}
 Accept: application/json
 
-### 内部服务提前退租，待锁券和实例交付完成后执行，整券核销、不返还剩余时长
-# 此说明适用于首期券订单；后续钱包租期按实际消费结算。
+### 内部服务提前退租，待锁券和实例交付完成后执行
+# 未起租或提前结束且使用不足 5 分钟时整券返还。正常到期或使用满 5 分钟时整券核销。后续钱包租期按实际消费结算。
 POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/terminate?userId={{userId}}
 Accept: application/json
 
-### 内部服务禁用指定用户尚未使用且仍有效的券
-POST {{baseUrl}}/iapi/v1/trial-vouchers/{{voucherId}}/disable?userId={{userId}}
+### 原订单 SETTLED 后查看体验券状态
+# 若已返还且未再次使用，lockedOrderId 和 lockedAt 为空，仍在有效期内为 AVAILABLE，过期为 EXPIRED。
+# 若已核销，状态为 USED，lockedOrderId 仍指向原订单。
+GET {{baseUrl}}/api/v1/trial-vouchers/{{couponId}}
+X-TEST-USERID: {{userId}}
+Accept: application/json
+
+### 内部服务禁用指定用户尚未生效或当前可用的券
+POST {{baseUrl}}/iapi/v1/trial-vouchers/{{couponId}}/disable?userId={{userId}}
 Accept: application/json

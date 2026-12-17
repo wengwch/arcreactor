@@ -1,7 +1,6 @@
 package cn.veryai.arcreactor.actor.instance.model;
 
 import java.io.Serializable;
-import java.util.Map;
 import java.util.Objects;
 import org.apache.commons.lang3.StringUtils;
 
@@ -19,7 +18,6 @@ public record InstanceSpec(
         long memoryGb,
         long diskGb,
         int gpuCount,
-        Map<String, String> metadata,
         ShareRequirement share,
         ForwardingRequirement forwarding,
         NetworkRequirement network,
@@ -38,7 +36,6 @@ public record InstanceSpec(
         if (vcpus <= 0 || memoryGb <= 0 || diskGb < 0 || gpuCount < 0) {
             throw new IllegalArgumentException("invalid instance resources");
         }
-        metadata = Map.copyOf(Objects.requireNonNullElse(metadata, Map.of()));
         Objects.requireNonNull(share, "share");
         Objects.requireNonNull(network, "network");
         Objects.requireNonNull(cloudInit, "cloudInit");

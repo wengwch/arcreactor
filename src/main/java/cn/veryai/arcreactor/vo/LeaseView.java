@@ -27,17 +27,13 @@ public class LeaseView {
     private Instant terminatedAt;
     private boolean settled;
     private String error;
-    private String trialVoucherId;
-    private String trialOrderId;
     private Instant createdAt;
 
     public static LeaseView from(LeaseState state) {
-        Unit renewalUnit = state.renewalPlan() == null ? null : state.renewalPlan().unit();
-        String trialVoucherId = state.trialVoucher() == null ? null : state.trialVoucher().voucherId();
+        var renewalUnit = state.renewalPlan() == null ? null : state.renewalPlan().unit();
         return new LeaseView(state.leaseId(), state.userId(), state.phase(), state.periodSeq(),
                 state.totalAmount(), state.lastPeriodEndsAt(), renewalUnit, state.autoRenew(),
-                state.terminatedAt(), state.settled(), state.error(),
-                trialVoucherId, state.trialOrderId(), state.createdAt());
+                state.terminatedAt(), state.settled(), state.error(), state.createdAt());
     }
 
     public static LeaseView from(LeaseViewEntity view) {
@@ -46,9 +42,8 @@ public class LeaseView {
                 && view.getPendingOrderId() == null
                 && view.getSettlementOrderId() == null;
         return new LeaseView(view.getLeaseId(), view.getUserId(), view.getPhase(), view.getPeriodSeq(),
-                view.getTotalAmount(), view.getLastPeriodEndsAt(), view.getRenewalPlanUnit(), view.isAutoRenew(),
-                view.getTerminatedAt(), settled, view.getError(), view.getTrialVoucherId(),
-                view.getTrialOrderId(), view.getCreatedAt());
+                view.getTotalAmount(), view.getLastPeriodEndsAt(), view.getRenewalPlanUnit(),
+                view.isAutoRenew(), view.getTerminatedAt(), settled, view.getError(), view.getCreatedAt());
     }
 
     @Data

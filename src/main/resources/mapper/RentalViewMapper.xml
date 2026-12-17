@@ -6,10 +6,6 @@
         <result property="userId" column="user_id" jdbcType="VARCHAR"/>
         <result property="createdAt" column="created_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
                 typeHandler="org.apache.ibatis.type.InstantTypeHandler"/>
-        <result property="trialVoucherId" column="trial_voucher_id" jdbcType="VARCHAR"/>
-        <result property="gpuType" column="gpu_type" jdbcType="VARCHAR"/>
-        <result property="trialHours" column="trial_hours" jdbcType="INTEGER"/>
-        <result property="trialOrderId" column="trial_order_id" jdbcType="VARCHAR"/>
         <!-- Resolve enum handlers by javaType; an explicit EnumTypeHandler can reuse another enum's handler. -->
         <result property="phase" column="phase" jdbcType="VARCHAR"
                 javaType="cn.veryai.arcreactor.actor.lease.model.LeaseState$Phase"/>
@@ -19,7 +15,6 @@
         <result property="currentPlanUnit" column="current_plan_unit" jdbcType="VARCHAR"
                 javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"/>
         <result property="currentPlanQuantity" column="current_plan_quantity" jdbcType="INTEGER"/>
-        <result property="currentAmount" column="current_amount" jdbcType="DECIMAL"/>
         <result property="currentStartsAt" column="current_starts_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
                 typeHandler="org.apache.ibatis.type.InstantTypeHandler"/>
         <result property="currentEndsAt" column="current_ends_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
@@ -36,12 +31,9 @@
                 javaType="cn.veryai.arcreactor.actor.lease.model.RentalPlan$Unit"/>
         <result property="pendingPlanQuantity" column="pending_plan_quantity" jdbcType="INTEGER"/>
         <result property="pendingPlanRevision" column="pending_plan_revision" jdbcType="BIGINT"/>
-        <result property="pendingAmount" column="pending_amount" jdbcType="DECIMAL"/>
         <result property="pendingStartsAt" column="pending_starts_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
                 typeHandler="org.apache.ibatis.type.InstantTypeHandler"/>
         <result property="settlementOrderId" column="settlement_order_id" jdbcType="VARCHAR"/>
-        <result property="settlementAmount" column="settlement_amount" jdbcType="DECIMAL"/>
-        <result property="settlementDeductAmount" column="settlement_deduct_amount" jdbcType="DECIMAL"/>
         <result property="terminatedAt" column="terminated_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
                 typeHandler="org.apache.ibatis.type.InstantTypeHandler"/>
         <result property="nextActionAt" column="next_action_at" javaType="java.time.Instant" jdbcType="TIMESTAMP"
@@ -49,14 +41,19 @@
         <result property="error" column="error" jdbcType="LONGVARCHAR"/>
     </resultMap>
 
+    <resultMap id="orderView" type="cn.veryai.arcreactor.entity.OrderViewEntity" autoMapping="true">
+        <result property="couponIds" column="coupon_ids" jdbcType="LONGVARCHAR"
+                typeHandler="cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler"/>
+    </resultMap>
+
     <sql id="leaseColumns">
         lease_id, user_id, created_at, phase, period_seq, total_amount,
-        current_order_id, current_plan_unit, current_plan_quantity, current_amount,
+        current_order_id, current_plan_unit, current_plan_quantity,
         current_starts_at, current_ends_at, last_period_ends_at,
         renewal_plan_unit, renewal_plan_quantity, plan_revision, auto_renew,
-        pending_order_id, pending_plan_unit, pending_plan_quantity, pending_plan_revision, pending_amount, pending_starts_at,
-        settlement_order_id, settlement_amount, settlement_deduct_amount,
-        terminated_at, next_action_at, error, trial_voucher_id, gpu_type, trial_hours, trial_order_id
+        pending_order_id, pending_plan_unit, pending_plan_quantity, pending_plan_revision, pending_starts_at,
+        settlement_order_id,
+        terminated_at, next_action_at, error
     </sql>
 
     <select id="findDueLeases" resultType="string">
@@ -102,18 +99,18 @@
     </select>
 
     <sql id="orderColumns">
-        order_id, user_id, lease_id, amount, phase, deduct_amount, error, trial_voucher_id,
-        gpu_type, trial_hours, period_starts_at, period_ends_at, period_actual_ends_at, created_at
+        order_id, user_id, lease_id, amount, phase, deduct_amount, error, coupon_ids,
+        period_starts_at, period_ends_at, period_actual_ends_at, created_at
     </sql>
 
-    <select id="findOrderByUserAndId" resultType="cn.veryai.arcreactor.entity.OrderViewEntity">
+    <select id="findOrderByUserAndId" resultMap="orderView">
         SELECT <include refid="orderColumns"/>
         FROM order_view
         WHERE order_id = #{orderId}
           AND user_id = #{userId}
     </select>
 
-    <select id="findOrdersByUserAndLeaseId" resultType="cn.veryai.arcreactor.entity.OrderViewEntity">
+    <select id="findOrdersByUserAndLeaseId" resultMap="orderView">
         SELECT <include refid="orderColumns"/>
         FROM order_view
         WHERE lease_id = #{leaseId}

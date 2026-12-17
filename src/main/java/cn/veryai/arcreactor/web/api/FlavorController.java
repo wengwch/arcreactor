@@ -2,12 +2,11 @@ package cn.veryai.arcreactor.web.api;
 
 import cn.veryai.arcreactor.entity.FlavorEntity;
 import cn.veryai.arcreactor.entity.HypervisorHostEntity;
-import cn.veryai.arcreactor.entity.HypervisorTypeEntity;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.service.FlavorService;
 import cn.veryai.arcreactor.service.HypervisorHostService;
-import cn.veryai.arcreactor.service.HypervisorTypeService;
+import cn.veryai.arcreactor.service.RentalPriceService;
 import cn.veryai.arcreactor.vo.FlavorPriceView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -28,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class FlavorController {
   private final FlavorService service;
   private final HypervisorHostService hostService;
-  private final HypervisorTypeService hypervisorTypeService;
+  private final RentalPriceService rentalPriceService;
 
   @Operation(
       summary = "查询实例规格列表",
@@ -50,14 +49,13 @@ public class FlavorController {
 
   @Operation(
       summary = "查询已启用的实例规格价格",
-      description = "用规格的 GPU 数量乘以宿主机类型的单卡价格，返回小时、日、周和月的原价及折扣价。")
+      description = "按小时、日、周和月返回整台实例的原价、默认折扣价、当前最低价及其来源。纯 CPU 规格按单实例计费。")
   @GetMapping("/{flavorId}/price")
   public FlavorPriceView getPrice(@PathVariable("flavorId") String flavorId) {
     FlavorEntity flavor = service.get(flavorId);
     if (!flavor.isEnabled()) {
       throw new BaseException(ErrorCode.FLAVOR_NOT_FOUND);
     }
-    HypervisorTypeEntity type = hypervisorTypeService.get(flavor.getHypervisorType());
-    return FlavorPriceView.from(type, flavor.getGpus());
+    return rentalPriceService.getPrices(flavor.getHypervisorType(), flavor.getGpus());
   }
 }

@@ -79,6 +79,7 @@ import cn.veryai.arcreactor.actor.instance.model.InstanceSpec;
 import cn.veryai.arcreactor.actor.instance.model.InstanceWorkflowState;
 import cn.veryai.arcreactor.actor.instance.reply.InstanceReply;
 import cn.veryai.arcreactor.exceptions.BaseException;
+import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.openstack.OpenStackOperationException;
 import cn.veryai.arcreactor.util.SSHValidator;
@@ -93,6 +94,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Supplier;
+import org.apache.commons.lang3.EnumUtils;
 import org.apache.pekko.actor.typed.Behavior;
 import org.apache.pekko.actor.typed.javadsl.ActorContext;
 import org.apache.pekko.actor.typed.javadsl.Behaviors;
@@ -291,8 +293,9 @@ public final class InstanceWorkflowActor
             UUID.randomUUID().toString(), state.spec().forwarding().floatingIpIds()));
       }
       if (forwarding.phase() == Phase.FAILED) {
-        return failCreation(Objects.requireNonNullElse(forwarding.failureCode(), "FORWARDING_PREPARATION_FAILED"),
-            forwarding.failure());
+        ErrorCode code = forwarding.failureCode() == null ? ErrorCode.FORWARDING_PREPARATION_FAILED
+            : EnumUtils.getEnum(ErrorCode.class, forwarding.failureCode(), ErrorCode.INSTANCE_OPERATION_FAILED);
+        return failCreation(code, forwarding.failure());
       }
       if (forwarding.phase() != Phase.READY) return Effect().none();
     }
@@ -334,10 +337,16 @@ public final class InstanceWorkflowActor
       if (error == null) return new DependencyPreparationCompleted(
           state.pollingGeneration(), token, dependencies, null, null);
       Throwable cause = rootCause(error);
-      String code = cause instanceof BaseException business
-          ? Integer.toString(business.getCode()) : "DEPENDENCY_PREPARATION_FAILED";
+      ErrorCode code = ErrorCode.INSTANCE_PREPARATION_FAILED;
+      String detail = cause.getClass().getSimpleName();
+      if (cause instanceof BaseException business) {
+        detail += " (" + business.getCode() + ")";
+        if (business.getCode() == ErrorCode.INSTANCE_CREATION_CONFIG_INVALID.getCode()) {
+          code = ErrorCode.INSTANCE_OPERATION_FAILED;
+        }
+      }
       return new DependencyPreparationCompleted(state.pollingGeneration(), token, null, code,
-          "Dependency preparation failed: " + code + " (" + cause.getClass().getSimpleName() + ")");
+          "Dependency preparation failed: " + detail);
     });
   }
 
@@ -347,7 +356,7 @@ public final class InstanceWorkflowActor
         || dependencyRequestToken == null || !dependencyRequestToken.equals(command.requestToken())) return Effect().none();
     dependencyRequestToken = null;
     if (command.failure() != null || command.dependencies() == null) {
-      return failCreation(command.failureCode() == null ? "DEPENDENCY_PREPARATION_FAILED" : command.failureCode(),
+      return failCreation(Objects.requireNonNullElse(command.failureCode(), ErrorCode.INSTANCE_PREPARATION_FAILED),
           command.failure() == null ? "Missing instance dependency preparation result" : command.failure());
     }
     return Effect().persist(List.of(
@@ -382,8 +391,8 @@ public final class InstanceWorkflowActor
         || !Objects.equals(securityGroupRequestToken, command.requestToken())) return Effect().none();
     securityGroupRequestToken = null;
     if (command.failure() != null || !hasText(command.osSecurityGroupId())) {
-      return failCreation("SECURITY_GROUP_PREPARATION_FAILED",
-          command.failure() == null ? "Missing instance security group ID" : command.failure());
+      return failCreation(ErrorCode.INSTANCE_PREPARATION_FAILED, command.failure() == null
+          ? "Missing instance security group ID" : "Security group preparation failed: " + command.failure());
     }
     return Effect().persist(List.of(new SecurityGroupPrepared(instanceId, command.osSecurityGroupId()),
             new NetworkPreparationStarted(instanceId)))
@@ -409,7 +418,7 @@ public final class InstanceWorkflowActor
         || !networkPreparationRequestToken.equals(command.requestToken())) return Effect().none();
     networkPreparationRequestToken = null;
     if (command.failure() != null || command.resources() == null) {
-      return failCreation("NETWORK_PREPARATION_FAILED",
+      return failCreation(ErrorCode.NETWORK_PREPARATION_FAILED,
           command.failure() == null ? "Missing instance network preparation result" : command.failure());
     }
     return Effect().persist(List.of(new NetworkPrepared(instanceId, command.resources()),
@@ -426,12 +435,12 @@ public final class InstanceWorkflowActor
         || schedulingRequestToken == null || !schedulingRequestToken.equals(command.requestToken())) return Effect().none();
     schedulingRequestToken = null;
     if (command.failure() != null || command.result() == null) {
-      return failCreation("SCHEDULING_FAILED",
-          command.failure() == null ? "Missing scheduling result" : command.failure());
+      return failCreation(ErrorCode.INSTANCE_RESOURCE_UNAVAILABLE,
+          command.failure() == null ? "Missing scheduling result" : "Scheduling failed: " + command.failure());
     }
     HypervisorPlacement.ScheduleResult result = command.result();
     if (result.candidates().isEmpty()) {
-      return failCreation("NO_VALID_HOST", result.detail());
+      return failCreation(ErrorCode.INSTANCE_RESOURCE_UNAVAILABLE, "No valid host: " + result.detail());
     }
     return Effect().persist(reservationStarted(result.candidates()))
         .thenRun(this::requestResourceReservation);
@@ -475,7 +484,8 @@ public final class InstanceWorkflowActor
           });
       case UNAVAILABLE -> {
         if (state.remainingHypervisors().isEmpty()) {
-          yield failCreation("NO_VALID_HOST", command.result().detail());
+          yield failCreation(ErrorCode.INSTANCE_RESOURCE_UNAVAILABLE,
+              "No remaining host for reservation: " + command.result().detail());
         }
         yield Effect().persist(reservationStarted(state.remainingHypervisors()))
             .thenRun(next -> {
@@ -483,12 +493,13 @@ public final class InstanceWorkflowActor
               requestResourceReservation(next);
             });
       }
-      case REJECTED -> failCreation("RESERVATION_REJECTED", command.result().detail());
+      case REJECTED -> failCreation(ErrorCode.INSTANCE_RESOURCE_UNAVAILABLE,
+          "Resource reservation rejected: " + command.result().detail());
       case UNKNOWN -> {
         context.getLog().warn("Resource reservation outcome unknown: instanceId={} hypervisorId={} reservationId={} reason={}",
             instanceId, state.hypervisorId(), state.reservationId(), command.result().detail());
         if (command.retryCount() >= settings.maxResourceReservationRetries()) {
-          yield failCreation("RESERVATION_RETRY_EXHAUSTED",
+          yield failCreation(ErrorCode.INSTANCE_RESOURCE_UNAVAILABLE,
               "Resource reservation outcome remains unknown after " + settings.maxResourceReservationRetries()
                   + " retries: " + command.result().detail());
         }
@@ -533,10 +544,10 @@ public final class InstanceWorkflowActor
     if (state.phase() != InstancePhase.PROVISIONING || state.pollingGeneration() != command.generation()
         || novaCreationRequestToken == null || !novaCreationRequestToken.equals(command.requestToken())) return Effect().none();
     novaCreationRequestToken = null;
-    if (command.rejected()) return failCreation("NOVA_CREATE_REJECTED", command.failure());
+    if (command.rejected()) return failCreation(ErrorCode.INSTANCE_CREATE_REJECTED, command.failure());
     if (command.failure() != null || command.server() == null) {
-      return failCreation("NOVA_CREATE_FAILED",
-          command.failure() == null ? "Nova returned no server" : command.failure());
+      return failCreation(ErrorCode.INSTANCE_CREATE_FAILED,
+          command.failure() == null ? "Nova returned no server" : "Nova creation failed: " + command.failure());
     }
     OpenStackClient.NovaServer server = command.server();
     return Effect().persist(new NovaServerCreated(instanceId, server.osServerId(),
@@ -575,24 +586,25 @@ public final class InstanceWorkflowActor
     List<InstanceWorkflowEvent> events = new ArrayList<>();
     Instant now = clock.instant();
     if (server == null) {
-      if (command.rejected()) return failCreation("NOVA_QUERY_FAILED", command.failure());
+      if (command.rejected()) return failCreation(ErrorCode.INSTANCE_STATUS_QUERY_FAILED, command.failure());
       if (command.failure() == null) {
         return state.osNovaServerId() == null
-            ? failCreation("NOVA_CREATION_UNCONFIRMED",
+            ? failCreation(ErrorCode.INSTANCE_CREATE_UNCONFIRMED,
                 "Nova creation outcome is unconfirmed; verify OpenStack manually before deleting retained resources. "
                     + "The server creation request will not be resubmitted")
-            : failCreation("NOVA_SERVER_MISSING", "The recorded Nova server no longer exists");
+            : failCreation(ErrorCode.INSTANCE_NOT_FOUND, "The recorded Nova server no longer exists");
       }
     } else {
       if (!server.osServerId().equals(state.osNovaServerId()) || server.status() != state.novaStatus()) {
         events.add(new NovaServerCreated(instanceId, server.osServerId(), server.status(), now));
       }
       if (server.status() == OpenStackClient.NovaServer.Status.ERROR) {
-        events.add(new InstanceProvisioningFailed(instanceId, "NOVA_ERROR", server.fault(), now));
+        events.add(new InstanceProvisioningFailed(instanceId, ErrorCode.INSTANCE_CREATE_FAILED.name(),
+            Objects.requireNonNullElse(server.fault(), "Nova server entered ERROR"), now));
         return Effect().persist(events).thenRun(next -> creationFailed());
       }
       if (command.failure() != null) {
-        events.add(new InstanceProvisioningFailed(instanceId, "SSH_CHECK_FAILED", command.failure(), now));
+        events.add(new InstanceProvisioningFailed(instanceId, ErrorCode.SSH_CHECK_FAILED.name(), command.failure(), now));
         return Effect().persist(events).thenRun(next -> creationFailed());
       }
       if (server.status() == OpenStackClient.NovaServer.Status.ACTIVE && command.sshConnected()) {
@@ -601,7 +613,7 @@ public final class InstanceWorkflowActor
       }
     }
     if (command.attempt() >= settings.maxProvisioningPollAttempts()) {
-      events.add(new InstanceProvisioningFailed(instanceId, "PROVISIONING_POLL_EXHAUSTED",
+      events.add(new InstanceProvisioningFailed(instanceId, ErrorCode.INSTANCE_CREATE_TIMEOUT.name(),
           "Instance provisioning did not become ready after " + settings.maxProvisioningPollAttempts()
               + " polling attempts" + (command.failure() == null ? "" : ": " + command.failure()), now));
       return Effect().persist(events).thenRun(next -> creationFailed());
@@ -625,10 +637,11 @@ public final class InstanceWorkflowActor
             new ReservationConfirmedForInstance(instanceId, state.hypervisorId(), state.reservationId(), now),
             new InstanceActivated(instanceId, state.osNovaServerId(), state.hypervisorId(), now)));
       }
-      case REJECTED -> failCreation("RESERVATION_CONFIRM_REJECTED", command.result().detail());
+      case REJECTED -> failCreation(ErrorCode.INSTANCE_RESOURCE_UNAVAILABLE,
+          "Reservation confirmation rejected: " + command.result().detail());
       case UNKNOWN -> {
         if (command.retryCount() >= settings.maxConfirmationRetries()) {
-          yield failCreation("RESERVATION_CONFIRM_RETRY_EXHAUSTED",
+          yield failCreation(ErrorCode.INSTANCE_RESOURCE_UNAVAILABLE,
               "Reservation confirmation outcome remains unknown after " + settings.maxConfirmationRetries()
                   + " retries: " + command.result().detail());
         }
@@ -764,7 +777,7 @@ public final class InstanceWorkflowActor
         .sorted(java.util.Comparator.comparing(InstanceForwardingState::claimId))
         .forEach(forwarding -> events.add(new ForwardingDeletionFailed(instanceId,
             forwarding.transition(Phase.DELETE_FAILED, message))));
-    events.add(new InstanceDeletionFailed(instanceId, "DELETION_POLL_EXHAUSTED", message, clock.instant()));
+    events.add(new InstanceDeletionFailed(instanceId, ErrorCode.INSTANCE_DELETE_TIMEOUT.name(), message, clock.instant()));
     return Effect().persist(events).thenRun(next -> {
       timers.cancelAll();
       deletionRequestToken = null;
@@ -774,8 +787,8 @@ public final class InstanceWorkflowActor
   }
 
   private Effect<InstanceWorkflowEvent, InstanceWorkflowState> failCreation(
-      String code, String message) {
-    return Effect().persist(new InstanceProvisioningFailed(instanceId, code, message, clock.instant()))
+      ErrorCode code, String message) {
+    return Effect().persist(new InstanceProvisioningFailed(instanceId, code.name(), message, clock.instant()))
         .thenRun(next -> creationFailed());
   }
 

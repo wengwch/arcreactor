@@ -1,9 +1,11 @@
 package cn.veryai.arcreactor.config;
 
+import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
 import cn.veryai.arcreactor.service.EnvironmentProfileService;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
@@ -21,6 +23,8 @@ public class OpenApiConfig {
   OpenAPI arcreactorOpenApi() {
     // Spring Security supplies the current user for user-facing operations.
     SpringDocUtils.getConfig().addAnnotationsToIgnore(CurrentSecurityContext.class);
+    SpringDocUtils.getConfig().replaceWithSchema(RentalPlan.Unit.class,
+        new StringSchema()._enum(RentalPlan.Unit.PURCHASABLE.stream().map(Enum::name).toList()));
     return new OpenAPI()
         .info(new Info()
             .title("Arcreactor API")

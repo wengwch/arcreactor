@@ -15,7 +15,6 @@ public class InstanceView {
     private String instanceId;
     private String requestId;
     private String name;
-    private String description;
     private String remark;
     private String userId;
     private String regionId;

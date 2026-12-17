@@ -2,8 +2,8 @@ package cn.veryai.arcreactor.actor.lease.projection.mybatis;
 
 import cn.veryai.arcreactor.actor.lease.model.LeasePeriod;
 import cn.veryai.arcreactor.actor.lease.model.LeasePurchase;
-import cn.veryai.arcreactor.actor.lease.model.LeaseSettlement;
 import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
+import cn.veryai.arcreactor.actor.order.model.OrderTerms;
 import java.math.BigDecimal;
 import java.time.Instant;
 import org.apache.ibatis.annotations.Mapper;
@@ -19,9 +19,6 @@ public interface LeaseProjectionMapper {
             @Param("userId") String userId,
             @Param("plan") RentalPlan plan,
             @Param("autoRenew") boolean autoRenew,
-            @Param("trialVoucherId") String trialVoucherId,
-            @Param("gpuType") String gpuType,
-            @Param("trialHours") Integer trialHours,
             @Param("version") long version,
             @Param("createdAt") Instant createdAt,
             @Param("updatedAt") Instant updatedAt);
@@ -50,21 +47,16 @@ public interface LeaseProjectionMapper {
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 
-    int updatePurchasePriced(
-            @Param("leaseId") String leaseId,
-            @Param("amount") BigDecimal amount,
-            @Param("version") long version,
-            @Param("updatedAt") Instant updatedAt);
-
     int updatePurchaseLocked(
             @Param("leaseId") String leaseId,
             @Param("totalAmount") BigDecimal totalAmount,
+            @Param("terms") OrderTerms terms,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 
     int updateSettlementRequested(
             @Param("leaseId") String leaseId,
-            @Param("settlement") LeaseSettlement settlement,
+            @Param("orderId") String orderId,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 
@@ -101,6 +93,7 @@ public interface LeaseProjectionMapper {
 
     int updateSuspended(
             @Param("leaseId") String leaseId,
+            @Param("error") String error,
             @Param("version") long version,
             @Param("updatedAt") Instant updatedAt);
 

@@ -1,14 +1,23 @@
 package cn.veryai.arcreactor.actor.lease.model;
 
+import cn.veryai.arcreactor.actor.order.model.OrderTerms;
+import cn.veryai.arcreactor.actor.order.model.PricingContext;
 import java.io.Serializable;
-import java.math.BigDecimal;
-import java.time.Instant;
+import java.util.Objects;
 
-/** Wallet amount is zero until priced; voucher purchases stay zero. Null startsAt waits for instance delivery. */
-public record LeasePurchase(String orderId, long periodSeq, RentalPlan plan,
-    BigDecimal amount, long planRevision, Instant startsAt) implements Serializable {
+/** The request is immutable. Only PurchaseLocked supplies the confirmed terms. */
+public record LeasePurchase(String orderId, long periodSeq, long planRevision,
+    PricingContext pricingContext, OrderTerms confirmedTerms) implements Serializable {
 
-  public LeasePurchase priced(BigDecimal quotedAmount) {
-    return new LeasePurchase(orderId, periodSeq, plan, quotedAmount, planRevision, startsAt);
+  public LeasePurchase {
+    Objects.requireNonNull(pricingContext);
+  }
+
+  public LeasePurchase(String orderId, long periodSeq, long planRevision, PricingContext request) {
+    this(orderId, periodSeq, planRevision, request, null);
+  }
+
+  public LeasePurchase locked(OrderTerms terms) {
+    return new LeasePurchase(orderId, periodSeq, planRevision, pricingContext, Objects.requireNonNull(terms));
   }
 }

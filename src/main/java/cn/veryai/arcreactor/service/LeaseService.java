@@ -12,14 +12,11 @@ import cn.veryai.arcreactor.actor.lease.command.TerminateLease;
 import cn.veryai.arcreactor.actor.lease.model.LeaseState;
 import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
 import cn.veryai.arcreactor.actor.lease.reply.LeaseReply;
-import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
-import cn.veryai.arcreactor.actor.instance.model.InstanceSpec;
+import cn.veryai.arcreactor.actor.order.model.CouponPreference;
 import cn.veryai.arcreactor.entity.InstanceViewEntity;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.repo.RentalViewRepo;
-import cn.veryai.arcreactor.repo.HypervisorTypeRepo;
-import cn.veryai.arcreactor.repo.FlavorRepo;
 import cn.veryai.arcreactor.repo.InstanceViewRepo;
 import cn.veryai.arcreactor.vo.InstanceView;
 import cn.veryai.arcreactor.vo.LeaseView;
@@ -51,16 +48,21 @@ public class LeaseService {
     private final InstanceService instanceService;
     private final RentalViewRepo rentalViewRepo;
     private final InstanceViewRepo instanceViewRepo;
-    private final TrialVoucherService trialVoucherService;
-    private final HypervisorTypeRepo hypervisorTypeRepo;
-    private final FlavorRepo flavorRepo;
+    private final CouponService couponService;
+
+    private static RentalPlan createPurchasePlan(RentalPlan.Unit unit) {
+        if (!unit.isPurchasable()) {
+            throw new BaseException(ErrorCode.BAD_REQUEST);
+        }
+        return new RentalPlan(unit, 1);
+    }
 
     public CompletionStage<LeaseView.Created> create(CreateLeaseParam param) {
-        if (!param.isPaymentValid()) throw new BaseException(ErrorCode.BAD_REQUEST);
         String userId = param.getUserId();
         if (userId == null || userId.isBlank() || userId.length() > 255) {
             throw new BaseException(ErrorCode.BAD_REQUEST);
         }
+        var plan = createPurchasePlan(param.getUnit());
         String leaseId = UUID.nameUUIDFromBytes((userId.length() + ":" + userId + param.getRequestId())
                 .getBytes(StandardCharsets.UTF_8)).toString();
         return getState(leaseId).thenCompose(existing -> {
@@ -72,11 +74,13 @@ public class LeaseService {
                 return CompletableFuture.completedFuture(existing);
             }
             var spec = instanceService.prepareSpec(userId, param.getInstance());
-            TrialVoucherPayment trialVoucher;
+            CouponPreference preference;
             try {
-                trialVoucher = trialVoucherPayment(param, spec);
+                String couponId = param.getCouponId();
+                preference = couponId == null ? CouponPreference.NONE
+                        : CouponPreference.specified(couponService.validateForLease(spec, List.of(couponId)));
             } catch (BaseException error) {
-                // A concurrent retry may have created the same lease and locked its voucher after our NEW read.
+                // A concurrent retry may have created the same lease and locked its coupons after our NEW read.
                 return getState(leaseId).thenApply(concurrent -> {
                     if (concurrent.phase() != LeaseState.Phase.NEW
                             && userId.equals(concurrent.userId()) && param.getRequestId().equals(concurrent.requestId())) {
@@ -86,8 +90,7 @@ public class LeaseService {
                 });
             }
             return AskPattern.<LeaseCommand, LeaseReply>ask(pekkoRuntime.leaseActor(leaseId), replyTo ->
-                            new CreateLease(param.getRequestId(), spec, new RentalPlan(param.getUnit(), 1),
-                                    param.isAutoRenew(), trialVoucher, replyTo),
+                            new CreateLease(param.getRequestId(), spec, plan, param.isAutoRenew(), preference, replyTo),
                             pekkoRuntime.getConfig().getAskTimeout(), pekkoRuntime.getActorSystem().scheduler())
                     .thenApply(result -> {
                         if (!result.accepted()) throw new BaseException(ErrorCode.CONFLICT);
@@ -100,21 +103,11 @@ public class LeaseService {
         }, pekkoRuntime.getBlockingExecutor());
     }
 
-    private TrialVoucherPayment trialVoucherPayment(CreateLeaseParam param, InstanceSpec spec) {
-        if (param.getTrialVoucherId() == null) return null;
-        var type = hypervisorTypeRepo.findById(spec.hypervisorType());
-        var flavor = flavorRepo.findById(param.getInstance().getFlavorId());
-        if (spec.gpuCount() <= 0 || type == null || type.getGpuTypeId() == null || type.getGpuTypeId().isBlank()
-                || flavor == null || !Objects.equals(type.getGpuTypeId(), flavor.getGpuTypeId())) {
-            throw new BaseException(ErrorCode.TRIAL_VOUCHER_GPU_TYPE_MISMATCH);
-        }
-        int hours = trialVoucherService.validateForLease(spec.userId(), param.getTrialVoucherId(), type.getGpuTypeId());
-        return new TrialVoucherPayment(param.getTrialVoucherId(), type.getGpuTypeId(), hours);
-    }
-
     public LeaseView get(String userId, String leaseId) {
         var lease = rentalViewRepo.findLeaseByUserAndId(userId, leaseId);
         if (lease == null) throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
+        pekkoRuntime.leaseActor(leaseId).tell(
+                new GetLeaseState(pekkoRuntime.getActorSystem().ignoreRef()));
         return LeaseView.from(lease);
     }
 
@@ -154,8 +147,8 @@ public class LeaseService {
     }
 
     public CompletionStage<LeaseView.Mutation> changeRenewalPlan(String userId, String leaseId, ChangeRenewalPlanParam param) {
-        return submitMutation(userId, leaseId, replyTo ->
-                new ChangeRenewalPlan(new RentalPlan(param.getUnit(), 1), replyTo));
+        var plan = createPurchasePlan(param.getUnit());
+        return submitMutation(userId, leaseId, replyTo -> new ChangeRenewalPlan(plan, replyTo));
     }
 
     public CompletionStage<LeaseView.Mutation> configureAutoRenew(String userId, String leaseId, ConfigureAutoRenewParam param) {

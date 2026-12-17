@@ -1,8 +1,11 @@
 package cn.veryai.arcreactor.actor.lease.model;
 
+import cn.veryai.arcreactor.actor.order.model.SettlementContext;
 import java.io.Serializable;
-import java.math.BigDecimal;
+import java.util.Objects;
 
-/** amount is the confirmed order price; deductAmount is fixed consumption, zero for a full refund. */
-public record LeaseSettlement(String orderId, BigDecimal amount, BigDecimal deductAmount)
-    implements Serializable {}
+public record LeaseSettlement(String orderId, SettlementContext context) implements Serializable {
+  public LeaseSettlement {
+    Objects.requireNonNull(context);
+  }
+}

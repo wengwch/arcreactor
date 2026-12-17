@@ -5,8 +5,7 @@
         <id column="instance_id" property="instanceId"/>
         <result column="request_id" property="requestId"/>
         <result column="name" property="name"/>
-        <result column="description" property="description"/>
-        <result column="remark" property="remark"/>
+        <result column="remark" property="remark" jdbcType="LONGVARCHAR"/>
         <result column="user_id" property="userId"/>
         <result column="cluster_id" property="clusterId"/>
         <result column="region_id" property="regionId"/>
@@ -77,7 +76,7 @@
     </resultMap>
 
     <sql id="columns">
-        instance_id, request_id, name, description, remark,
+        instance_id, request_id, name, remark,
         user_id, cluster_id, region_id, os_project_id,
         image_category_id, image_id, image_name,
         os_image_id, os_flavor_id, flavor_id, cpu_name, gpu_name, hypervisor_type, vcpus,
@@ -148,7 +147,7 @@
 
     <update id="updateRemark">
         UPDATE instance_view
-        SET remark = #{remark,jdbcType=VARCHAR}
+        SET remark = #{remark,jdbcType=LONGVARCHAR}
         WHERE user_id = #{userId} AND instance_id = #{instanceId}
     </update>
 </mapper>

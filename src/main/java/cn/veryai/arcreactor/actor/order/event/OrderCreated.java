@@ -1,7 +1,5 @@
 package cn.veryai.arcreactor.actor.order.event;
 
-import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
-import java.math.BigDecimal;
+import cn.veryai.arcreactor.actor.order.model.PricingContext;
 
-public record OrderCreated(String userId, String leaseId, BigDecimal amount,
-    TrialVoucherPayment trialVoucher) implements OrderEvent {}
+public record OrderCreated(String leaseId, PricingContext pricingContext) implements OrderEvent {}

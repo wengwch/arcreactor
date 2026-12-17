@@ -28,7 +28,6 @@
           instance_id,
           request_id,
           name,
-          description,
           user_id,
           cluster_id,
           region_id,
@@ -59,7 +58,6 @@
           #{instanceId},
           #{requestId},
           #{spec.name,jdbcType=VARCHAR},
-          #{spec.metadata.description,jdbcType=LONGVARCHAR},
           #{spec.userId,jdbcType=VARCHAR},
           #{spec.clusterId,jdbcType=VARCHAR},
           #{spec.region,jdbcType=VARCHAR},
@@ -89,7 +87,6 @@
         ON DUPLICATE KEY UPDATE
           request_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(request_id), request_id),
           name = IF(workflow_version &lt; VALUES(workflow_version), VALUES(name), name),
-          description = IF(workflow_version &lt; VALUES(workflow_version), VALUES(description), description),
           user_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(user_id), user_id),
           cluster_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(cluster_id), cluster_id),
           region_id = IF(workflow_version &lt; VALUES(workflow_version), VALUES(region_id), region_id),

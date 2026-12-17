@@ -16,6 +16,7 @@ import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
 import cn.veryai.arcreactor.actor.instance.model.InstanceServerOperation;
 import cn.veryai.arcreactor.actor.instance.model.InstanceWorkflowState;
 import cn.veryai.arcreactor.actor.instance.reply.InstanceMutationReply;
+import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.openstack.OpenStackOperationException;
 import java.time.Clock;
@@ -131,7 +132,7 @@ final class InstanceServerOperationWorkflow {
     requestToken = null;
     InstanceServerOperation operation = state.serverOperation();
     if (operation.phase() != InstanceServerOperation.Phase.SUBMITTING) return effects.none();
-    if (command.rejected()) return fail(state, "REJECTED", command.failure(), null);
+    if (command.rejected()) return fail(state, "Nova rejected the operation: " + command.failure(), null);
     if (command.failure() != null) {
       // A timeout is not permission to repeat a destructive action; reconcile using read-only checks.
       context.getLog().warn("Nova server operation acceptance uncertain: instanceId={} operationId={} reason={}",
@@ -184,19 +185,18 @@ final class InstanceServerOperationWorkflow {
         || !requestToken.equals(command.requestToken())) return effects.none();
     requestToken = null;
     if (command.failure() != null) {
-      if (command.rejected()) return fail(state, "CHECK_FAILED", command.failure(), null);
+      if (command.rejected()) return fail(state, "Nova operation check failed: " + command.failure(), null);
       return pollOrFail(state, command, false);
     }
     OpenStackClient.NovaServer server = command.server();
     if (server == null) {
-      return fail(state, "SERVER_MISSING", "The recorded Nova server no longer exists", null);
+      return fail(state, "The recorded Nova server no longer exists", null);
     }
     if (!state.osNovaServerId().equals(server.osServerId())) {
-      return fail(state, "RESULT_INVALID", "Nova returned a different server", null);
+      return fail(state, "Nova returned a different server", null);
     }
     if (server.status() == OpenStackClient.NovaServer.Status.ERROR && serverIdle(server)) {
-      return fail(state, "NOVA_ERROR",
-          server.fault() == null ? "Nova server entered ERROR" : server.fault(), server.status());
+      return fail(state, server.fault() == null ? "Nova server entered ERROR" : server.fault(), server.status());
     }
     InstanceServerOperation operation = state.serverOperation();
     if (operation.phase() == InstanceServerOperation.Phase.SUBMITTING) {
@@ -207,13 +207,17 @@ final class InstanceServerOperationWorkflow {
       if (observed(operation, server) || imageChanged) {
         return pollOrFail(state, command, true);
       }
-      return fail(state, "UNCONFIRMED",
+      ErrorCode code = switch (operation.type()) {
+        case REBOOT -> ErrorCode.INSTANCE_REBOOT_UNCONFIRMED;
+        case REBUILD -> ErrorCode.INSTANCE_REBUILD_UNCONFIRMED;
+      };
+      return fail(state, code,
           "Nova acceptance could not be confirmed; the server action was not resubmitted", server.status());
     }
     if (server.status() == OpenStackClient.NovaServer.Status.ACTIVE && serverIdle(server)
         && operation.type() == InstanceServerOperation.Type.REBUILD
         && !operation.osImageId().equals(server.osImageId())) {
-      return fail(state, "IMAGE_MISMATCH", "Nova server is not using the requested image", server.status());
+      return fail(state, "Nova server is not using the requested image", server.status());
     }
     if (ready(operation, server) && command.sshConnected()) {
       return effects.persist(new InstanceServerOperationCompleted(instanceId, operation.succeeded(), server.osImageId()))
@@ -226,7 +230,7 @@ final class InstanceServerOperationWorkflow {
       InstanceWorkflowState state, ServerOperationChecked command, boolean submissionConfirmed) {
     int limit = settings.maxProvisioningPollAttempts();
     if (command.attempt() >= limit) {
-      return fail(state, "POLL_EXHAUSTED",
+      return fail(state, ErrorCode.INSTANCE_OPERATION_FAILED,
           "Nova server operation did not become ready after " + limit + " polling attempts"
               + (command.failure() == null ? "" : ": " + command.failure()),
           command.server() == null ? null : command.server().status());
@@ -266,9 +270,18 @@ final class InstanceServerOperationWorkflow {
   }
 
   private Effect<InstanceWorkflowEvent, InstanceWorkflowState> fail(InstanceWorkflowState state,
-      String code, String detail, OpenStackClient.NovaServer.Status status) {
+      String detail, OpenStackClient.NovaServer.Status status) {
+    ErrorCode code = switch (state.serverOperation().type()) {
+      case REBOOT -> ErrorCode.INSTANCE_REBOOT_FAILED;
+      case REBUILD -> ErrorCode.INSTANCE_REBUILD_FAILED;
+    };
+    return fail(state, code, detail, status);
+  }
+
+  private Effect<InstanceWorkflowEvent, InstanceWorkflowState> fail(InstanceWorkflowState state,
+      ErrorCode code, String detail, OpenStackClient.NovaServer.Status status) {
     return effects.persist(new InstanceServerOperationFailed(instanceId, state.serverOperation().failed(detail),
-        status, "NOVA_" + state.serverOperation().type().name() + "_" + code, clock.instant()))
+        status, code.name(), clock.instant()))
         .thenRun(next -> timers.cancel(POLL_TIMER));
   }
 

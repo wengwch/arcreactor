@@ -67,7 +67,6 @@ final class InstanceLaunchPreparer {
         spec.osImageId(),
         spec.osFlavorId(),
         state.hostname(),
-        spec.metadata(),
         state.networkPreparation().resources().osParentPortId(),
         userData);
   }

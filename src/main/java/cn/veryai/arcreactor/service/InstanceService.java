@@ -20,8 +20,8 @@ import cn.veryai.arcreactor.actor.instance.model.InstanceSpec;
 import cn.veryai.arcreactor.actor.instance.model.InstanceWorkflowState;
 import cn.veryai.arcreactor.actor.instance.model.NetworkRequirement;
 import cn.veryai.arcreactor.actor.instance.model.ShareRequirement;
-import cn.veryai.arcreactor.actor.instance.reply.InstanceReply;
 import cn.veryai.arcreactor.actor.instance.reply.InstanceMutationReply;
+import cn.veryai.arcreactor.actor.instance.reply.InstanceReply;
 import cn.veryai.arcreactor.actor.user.model.NetworkSpec;
 import cn.veryai.arcreactor.actor.user.model.ShareKind;
 import cn.veryai.arcreactor.actor.user.model.ShareSpec;
@@ -53,15 +53,12 @@ import cn.veryai.arcreactor.vo.CreateInstanceResult;
 import cn.veryai.arcreactor.vo.InstanceMutationResult;
 import cn.veryai.arcreactor.web.params.CreateInstanceParam;
 import cn.veryai.arcreactor.web.params.CreateUserForwardingParam;
-import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
@@ -79,7 +76,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class InstanceService {
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final RegionRepo regionRepo;
     private final OpenstackClusterRepo clusterRepo;
@@ -134,10 +130,9 @@ public class InstanceService {
         ImageEntity image = selectImage(category.getId(), region.getId(), gpuDriverId);
 
         CreationDefaults defaults = creationDefaults(userId, region, category);
-        return new InstanceSpec(userId, region.getClusterId(), region.getId(), param.getName(),
+        return new InstanceSpec(userId, region.getClusterId(), region.getId(), StringUtils.defaultIfBlank(param.getName(), hypervisorType.getName()),
                 image.getOsImageId(), catalogImage(image, category), flavor.getOsFlavorId(), catalogFlavor(flavor, gpuType),
                 flavor.getVcpus(), flavor.getRam(), flavor.getDisk(), flavor.getGpus(),
-                StringUtils.isBlank(param.getDescription()) ? Map.of() : Map.of("description", param.getDescription()),
                 new ShareRequirement(userId, defaults.share()),
                 defaults.forwarding(), defaults.network(), defaults.cloudInit(), hypervisorType.getId(), param.getHostname());
     }
@@ -331,7 +326,7 @@ public class InstanceService {
         CpuTypeEntity cpu = StringUtils.isNotBlank(flavor.getCpuTypeId())
                 ? cpuTypeRepo.findById(flavor.getCpuTypeId()) : null;
         return new InstanceFlavor(flavor.getId(), cpu == null ? null : cpu.getName(),
-                gpuType == null ? null : gpuType.getName(), flavor.getVram());
+                gpuType == null ? null : gpuType.getName(), flavor.getVram(), flavor.getGpuTypeId());
     }
 
     private void validateResources(RegionEntity region, FlavorEntity flavor, HypervisorTypeEntity hypervisorType) {

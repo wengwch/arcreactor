@@ -29,9 +29,7 @@ import cn.veryai.arcreactor.actor.order.OrderActor;
 import cn.veryai.arcreactor.actor.order.OrderSettings;
 import cn.veryai.arcreactor.actor.order.command.OrderCommand;
 import cn.veryai.arcreactor.actor.order.projection.OrderProjection;
-import cn.veryai.arcreactor.service.FundWalletService;
-import cn.veryai.arcreactor.service.RentalPriceService;
-import cn.veryai.arcreactor.service.TrialVoucherService;
+import cn.veryai.arcreactor.service.OrderPaymentService;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.concurrent.Executor;
@@ -78,9 +76,7 @@ public final class PekkoRuntime {
       FloatingIpForwardings floatingIpForwardings,
       InstanceDependencyPreparer dependencyPreparer,
       HypervisorPlacement hypervisorPlacement,
-      FundWalletService fundWalletService,
-      RentalPriceService rentalPriceService,
-      TrialVoucherService trialVoucherService) {
+      OrderPaymentService orderPaymentService) {
     try {
       HypervisorSettings hypervisorSettings = new HypervisorSettings(
           config.getReservationOutcomeRetention(), config.getReservationOutcomeCleanupInterval());
@@ -119,11 +115,11 @@ public final class PekkoRuntime {
               .withSettings(shardingSettings.withPassivationStrategy(instancePassivation)));
       LeaseSettings leaseSettings = new LeaseSettings(config.getRentalRetryInterval());
       sharding.init(Entity.of(LeaseActor.TYPE_KEY,
-          context -> LeaseActor.create(context.getEntityId(), this, leaseSettings, rentalPriceService)));
+          context -> LeaseActor.create(context.getEntityId(), this, leaseSettings)));
       OrderSettings orderSettings = new OrderSettings(config.getRentalRetryInterval());
       sharding.init(Entity.of(OrderActor.TYPE_KEY,
-          context -> OrderActor.create(context.getEntityId(), fundWalletService,
-              trialVoucherService, getBlockingExecutor(), orderSettings)));
+          context -> OrderActor.create(context.getEntityId(), orderPaymentService,
+              getBlockingExecutor(), orderSettings)));
       if (config.isProjectionEnabled()) {
         int sliceRanges = config.getProjectionSliceRanges();
         HypervisorProjection.init(actorSystem, dataSource, sqlSessionFactory, sliceRanges);

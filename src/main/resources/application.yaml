@@ -79,6 +79,8 @@ mybatis:
     default-executor-type: reuse
 
 rental:
+  pricing:
+    zone-id: "${RENTAL_PRICING_ZONE_ID:Asia/Shanghai}"
   scan-interval: "${RENTAL_SCAN_INTERVAL:1m}"
 
 instance:

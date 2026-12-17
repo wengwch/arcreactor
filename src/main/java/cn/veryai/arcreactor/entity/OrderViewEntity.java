@@ -3,6 +3,7 @@ package cn.veryai.arcreactor.entity;
 import cn.veryai.arcreactor.actor.order.model.OrderState.Phase;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Set;
 import lombok.Data;
 
 /** Payment state and rental period projected into order_view. */
@@ -15,9 +16,7 @@ public class OrderViewEntity {
     private Phase phase;
     private BigDecimal deductAmount;
     private String error;
-    private String trialVoucherId;
-    private String gpuType;
-    private Integer trialHours;
+    private Set<String> couponIds;
     private Instant periodStartsAt;
     private Instant periodEndsAt;
     private Instant periodActualEndsAt;

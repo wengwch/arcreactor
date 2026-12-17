@@ -3,27 +3,21 @@ package cn.veryai.arcreactor.actor.order;
 import cn.veryai.arcreactor.actor.order.command.CreateOrder;
 import cn.veryai.arcreactor.actor.order.command.GetOrderState;
 import cn.veryai.arcreactor.actor.order.command.OrderCommand;
-import cn.veryai.arcreactor.actor.order.command.RetryWalletOperation;
+import cn.veryai.arcreactor.actor.order.command.PaymentOperationCompleted;
+import cn.veryai.arcreactor.actor.order.command.RetryOrderOperation;
 import cn.veryai.arcreactor.actor.order.command.SettleOrder;
-import cn.veryai.arcreactor.actor.order.command.WalletOperationCompleted;
 import cn.veryai.arcreactor.actor.order.event.OrderCreated;
-import cn.veryai.arcreactor.actor.order.event.OrderDeducted;
-import cn.veryai.arcreactor.actor.order.event.OrderDeductionRequested;
 import cn.veryai.arcreactor.actor.order.event.OrderEvent;
 import cn.veryai.arcreactor.actor.order.event.OrderInsufficientFunds;
 import cn.veryai.arcreactor.actor.order.event.OrderLocked;
 import cn.veryai.arcreactor.actor.order.event.OrderOperationFailed;
 import cn.veryai.arcreactor.actor.order.event.OrderRejected;
+import cn.veryai.arcreactor.actor.order.event.OrderSettled;
+import cn.veryai.arcreactor.actor.order.event.OrderSettlementRequested;
 import cn.veryai.arcreactor.actor.order.model.OrderState;
 import cn.veryai.arcreactor.actor.order.model.OrderState.Phase;
-import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
-import cn.veryai.arcreactor.service.FundWalletService;
-import cn.veryai.arcreactor.service.FundWalletService.FundSystemResponse;
-import cn.veryai.arcreactor.service.FundWalletService.FundWalletLockData;
-import cn.veryai.arcreactor.service.TrialVoucherService;
-import cn.veryai.arcreactor.service.TrialVoucherService.OperationResult;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import cn.veryai.arcreactor.actor.order.model.PaymentResult;
+import cn.veryai.arcreactor.service.OrderPaymentService;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -52,28 +46,25 @@ public final class OrderActor extends EventSourcedBehavior<OrderCommand, OrderEv
   private final String orderId;
   private final ActorContext<OrderCommand> context;
   private final TimerScheduler<OrderCommand> timers;
-  private final FundWalletService walletService;
-  private final TrialVoucherService trialVoucherService;
+  private final OrderPaymentService payments;
   private final Executor blockingExecutor;
   private final OrderSettings settings;
   // Only the current request may complete an operation, including after recovery.
   private String operationToken;
 
-  public static Behavior<OrderCommand> create(String orderId, FundWalletService walletService,
-      TrialVoucherService trialVoucherService, Executor blockingExecutor, OrderSettings settings) {
+  public static Behavior<OrderCommand> create(String orderId, OrderPaymentService payments,
+      Executor blockingExecutor, OrderSettings settings) {
     return Behaviors.setup(context -> Behaviors.withTimers(
-        timers -> new OrderActor(orderId, context, timers, walletService, trialVoucherService, blockingExecutor, settings)));
+        timers -> new OrderActor(orderId, context, timers, payments, blockingExecutor, settings)));
   }
 
   private OrderActor(String orderId, ActorContext<OrderCommand> context, TimerScheduler<OrderCommand> timers,
-      FundWalletService walletService, TrialVoucherService trialVoucherService,
-      Executor blockingExecutor, OrderSettings settings) {
+      OrderPaymentService payments, Executor blockingExecutor, OrderSettings settings) {
     super(PersistenceId.of(ENTITY_TYPE, orderId));
     this.orderId = orderId;
     this.context = context;
     this.timers = timers;
-    this.walletService = walletService;
-    this.trialVoucherService = trialVoucherService;
+    this.payments = payments;
     this.blockingExecutor = blockingExecutor;
     this.settings = settings;
   }
@@ -89,29 +80,21 @@ public final class OrderActor extends EventSourcedBehavior<OrderCommand, OrderEv
         .onCommand(CreateOrder.class, this::onCreate)
         .onCommand(SettleOrder.class, this::onSettle)
         .onCommand(GetOrderState.class, this::onGetState)
-        .onCommand(RetryWalletOperation.class, this::onRetryWalletOperation)
-        .onCommand(WalletOperationCompleted.class, this::onWalletCompleted)
+        .onCommand(RetryOrderOperation.class, this::onRetryOrderOperation)
+        .onCommand(PaymentOperationCompleted.class, this::onPaymentCompleted)
         .build();
   }
 
   private Effect<OrderEvent, OrderState> onCreate(OrderState state, CreateOrder command) {
-    if (!hasText(command.userId()) || !hasText(command.leaseId())
-        || command.amount() == null) {
-      return reject(state, command.replyTo(), "User, lease and amount are required");
-    }
-    if (command.trialVoucher() != null ? command.amount().signum() != 0 : command.amount().signum() <= 0) {
-      return reject(state, command.replyTo(), "Wallet orders require a positive amount; voucher orders require zero");
-    }
-    BigDecimal orderAmount = command.amount().setScale(2, RoundingMode.HALF_UP);
-    if (command.trialVoucher() == null && orderAmount.signum() <= 0) {
-      return reject(state, command.replyTo(), "Order amount must be at least one cent");
+    if (command.leaseId() == null || command.leaseId().isBlank() || command.pricingContext() == null) {
+      return reject(state, command.replyTo(), "Lease and pricing context are required");
     }
     if (state.initialized()) {
-      // Repeated creation preserves the original price and cannot change the payment source or voucher binding.
-      return matches(state, command.userId(), command.leaseId(), command.trialVoucher())
-          ? Effect().reply(command.replyTo(), state) : reject(state, command.replyTo(), "Order binding differs");
+      boolean same = command.leaseId().equals(state.leaseId()) && command.pricingContext().equals(state.pricingContext());
+      return same ? Effect().reply(command.replyTo(), state) : reject(state, command.replyTo(), "Order binding differs");
     }
-    return Effect().persist(new OrderCreated(command.userId(), command.leaseId(), orderAmount, command.trialVoucher()))
+    OrderCreated created = new OrderCreated(command.leaseId(), command.pricingContext());
+    return Effect().persist(created)
         .thenRun(updated -> {
           command.replyTo().tell(updated);
           executePaymentOperation(updated);
@@ -119,58 +102,34 @@ public final class OrderActor extends EventSourcedBehavior<OrderCommand, OrderEv
   }
 
   private Effect<OrderEvent, OrderState> onSettle(OrderState state, SettleOrder command) {
-    if (!hasText(command.userId()) || !hasText(command.leaseId())
-        || command.amount() == null || command.deductAmount() == null
-        || command.deductAmount().signum() < 0) {
-      return reject(state, command.replyTo(), "Invalid order settlement");
-    }
-    if (command.trialVoucher() != null
-        ? command.amount().signum() != 0 || command.deductAmount().signum() != 0
-        : command.amount().signum() <= 0) {
-      return reject(state, command.replyTo(), "Invalid order settlement");
-    }
-    BigDecimal orderAmount = command.amount().setScale(2, RoundingMode.HALF_UP);
-    BigDecimal deductAmount = command.deductAmount().setScale(2, RoundingMode.HALF_UP);
-    if ((command.trialVoucher() == null && orderAmount.signum() == 0) || deductAmount.compareTo(orderAmount) > 0) {
-      return reject(state, command.replyTo(), "Invalid order settlement");
-    }
-    if (!state.initialized()) {
-      return reject(state, command.replyTo(), "Order has not been created");
-    }
-    if (!matches(state, command.userId(), command.leaseId(), command.trialVoucher())
-        || state.amount().compareTo(orderAmount) != 0) {
+    if (!state.initialized()) return reject(state, command.replyTo(), "Order has not been created");
+    if (!Objects.equals(state.userId(), command.userId()) || !Objects.equals(state.leaseId(), command.leaseId())) {
       return reject(state, command.replyTo(), "Order binding differs");
     }
-    if (state.phase() == Phase.LOCKING) {
+    if (state.phase() == Phase.LOCKING || state.amount() == null) {
       return reject(state, command.replyTo(), "Order is not locked");
     }
-    if (state.deductAmount() != null && state.deductAmount().compareTo(deductAmount) != 0) {
-      return reject(state, command.replyTo(), "Settlement amount differs from the original request");
+    var settlement = command.settlementContext();
+    if (state.settlementContext() != null) {
+      return state.settlementContext().equals(settlement) ? Effect().reply(command.replyTo(), state)
+          : reject(state, command.replyTo(), "Settlement context differs from the original request");
     }
-    if (state.deductAmount() != null || state.phase() == Phase.INSUFFICIENT_FUNDS || state.phase() == Phase.REJECTED) {
-      return Effect().reply(command.replyTo(), state);
+    if (state.phase() != Phase.LOCKED || settlement == null
+        || !settlement.matches(state.pricingContext(), state.lockResult().terms())) {
+      return reject(state, command.replyTo(), "Invalid order settlement");
     }
-    return Effect().persist(new OrderDeductionRequested(deductAmount))
+    return Effect().persist(new OrderSettlementRequested(settlement))
         .thenRun(updated -> {
           command.replyTo().tell(updated);
           executePaymentOperation(updated);
         });
   }
 
-  private static boolean matches(OrderState state, String userId, String leaseId, TrialVoucherPayment trialVoucher) {
-    return Objects.equals(state.userId(), userId) && Objects.equals(state.leaseId(), leaseId)
-        && TrialVoucherPayment.sameBinding(state.trialVoucher(), trialVoucher);
-  }
-
-  private static boolean hasText(String value) {
-    return value != null && !value.isBlank();
-  }
-
   private Effect<OrderEvent, OrderState> onGetState(OrderState state, GetOrderState command) {
     return Effect().reply(command.replyTo(), state);
   }
 
-  private Effect<OrderEvent, OrderState> onRetryWalletOperation(OrderState state, RetryWalletOperation command) {
+  private Effect<OrderEvent, OrderState> onRetryOrderOperation(OrderState state, RetryOrderOperation command) {
     return Effect().none().thenRun(this::executePaymentOperation);
   }
 
@@ -178,56 +137,49 @@ public final class OrderActor extends EventSourcedBehavior<OrderCommand, OrderEv
     if (operationToken != null) {
       return;
     }
-    timers.cancel(RetryWalletOperation.class);
+    timers.cancel(RetryOrderOperation.class);
     if (!state.hasPendingWork()) {
       return;
     }
     String token = UUID.randomUUID().toString();
     operationToken = token;
-    CompletionStage<OperationResult> operation;
+    CompletionStage<PaymentResult> operation;
     try {
-      operation = CompletableFuture.supplyAsync(() -> {
-        if (state.trialVoucher() != null) {
-          return state.phase() == Phase.LOCKING
-              ? trialVoucherService.lock(state.userId(), orderId, state.trialVoucher())
-              : trialVoucherService.settle(state.userId(), orderId, state.trialVoucher());
-        }
-        // HTTP timeouts end the synchronous call before a retry can start.
-        FundSystemResponse<FundWalletLockData> response = state.phase() == Phase.LOCKING
-            ? walletService.lock(state.userId(), state.amount(), orderId, "GPU_RENTAL", null)
-            : walletService.deduct(state.userId(), orderId, state.deductAmount(), null);
-        return response == null ? null : new OperationResult(response.isSuccess(), null);
-      }, blockingExecutor);
+      operation = CompletableFuture.supplyAsync(() -> state.phase() == Phase.LOCKING
+          ? payments.lock(orderId, state.leaseId(), state.pricingContext())
+          : payments.settle(orderId, state.settlementContext()), blockingExecutor);
     } catch (RuntimeException error) {
       operation = CompletableFuture.failedFuture(error);
     }
     context.pipeToSelf(operation, (response, error) -> {
       if (error != null) {
-        return new WalletOperationCompleted(token, null, error.toString());
+        return new PaymentOperationCompleted(token, null, error.toString());
       }
       if (response == null) {
-        return new WalletOperationCompleted(token, null, "Payment operation returned no result");
+        return new PaymentOperationCompleted(token, null, "Payment operation returned no result");
       }
-      return new WalletOperationCompleted(token, response.success(), response.error());
+      return new PaymentOperationCompleted(token, response, null);
     });
   }
 
-  private Effect<OrderEvent, OrderState> onWalletCompleted(OrderState state, WalletOperationCompleted command) {
+  private Effect<OrderEvent, OrderState> onPaymentCompleted(OrderState state, PaymentOperationCompleted command) {
     if (operationToken == null || !operationToken.equals(command.token())) {
       return Effect().none();
     }
     operationToken = null;
-    if (command.success() == null) {
+    if (command.result() == null) {
       return (Objects.equals(state.error(), command.error()) ? Effect().none()
           : Effect().persist(new OrderOperationFailed(command.error())))
           .thenRun(() -> timers.startSingleTimer(
-              RetryWalletOperation.class, new RetryWalletOperation(), settings.retryInterval()));
+              RetryOrderOperation.class, new RetryOrderOperation(), settings.retryInterval()));
     }
-    if (!command.success()) {
-      return state.trialVoucher() == null ? Effect().persist(new OrderInsufficientFunds())
-          : Effect().persist(new OrderRejected(Objects.requireNonNullElse(command.error(), "TRIAL_VOUCHER_REJECTED")));
-    }
-    return Effect().persist(state.phase() == Phase.LOCKING ? new OrderLocked() : new OrderDeducted());
+    OrderEvent event = switch (command.result()) {
+      case PaymentResult.Locked locked -> new OrderLocked(locked.result());
+      case PaymentResult.Settled settled -> new OrderSettled(settled.deductAmount());
+      case PaymentResult.InsufficientFunds ignored -> new OrderInsufficientFunds();
+      case PaymentResult.Rejected rejected -> new OrderRejected(rejected.code());
+    };
+    return Effect().persist(event);
   }
 
   private Effect<OrderEvent, OrderState> reject(OrderState state, ActorRef<OrderState> replyTo, String reason) {
@@ -237,11 +189,10 @@ public final class OrderActor extends EventSourcedBehavior<OrderCommand, OrderEv
   @Override
   public EventHandler<OrderState, OrderEvent> eventHandler() {
     return newEventHandlerBuilder().forAnyState()
-        .onEvent(OrderCreated.class,
-            (state, event) -> state.created(event.userId(), event.leaseId(), event.amount(), event.trialVoucher()))
-        .onEvent(OrderLocked.class, (state, event) -> state.locked())
-        .onEvent(OrderDeductionRequested.class, (state, event) -> state.deductionRequested(event.amount()))
-        .onEvent(OrderDeducted.class, (state, event) -> state.deducted())
+        .onEvent(OrderCreated.class, (state, event) -> state.created(event))
+        .onEvent(OrderLocked.class, (state, event) -> state.locked(event.result()))
+        .onEvent(OrderSettlementRequested.class, (state, event) -> state.settlementRequested(event.settlementContext()))
+        .onEvent(OrderSettled.class, (state, event) -> state.settled(event.deductAmount()))
         .onEvent(OrderInsufficientFunds.class, (state, event) -> state.insufficientFunds())
         .onEvent(OrderRejected.class, (state, event) -> state.rejected(event.error()))
         .onEvent(OrderOperationFailed.class, (state, event) -> state.withError(event.error()))

@@ -7,7 +7,7 @@
 # sql/init-data.sql 中的 demo 镜像和规格默认禁用、属于 demo-region，不能直接用于本请求。
 # 区域及其集群须配置有效，且区域已启用；需有同区域、同类型、资源充足的 ACTIVE 宿主机。
 # hostname 可选，填宿主机记录中的 hostname 可固定调度目标；null 或空白表示自动调度。
-# 指定 hostname 仍需满足区域、类型、状态及资源要求，目标不可用时返回 NO_VALID_HOST 创建失败状态。
+# 指定 hostname 仍需满足区域、类型、状态及资源要求，目标不可用时实例创建失败，failureCode 为 INSTANCE_RESOURCE_UNAVAILABLE。
 # Test-SH-01 应已登记 LOCAL 网络，以及唯一的 SHARED 网络和对应 OpenStack 网络/子网。
 # 还需按 http/floating-ip-api.http 登记当前区域的浮动 IP；没有候选地址返回业务 code=11718。
 # 先创建 sql/read-model.sql 中的 instance_view 和 port_forwarding 投影表。
@@ -37,6 +37,8 @@ X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 查询所选规格的小时、日、周和月价格
+# prices.HOUR / DAY / WEEK / MONTH 中的 appliedPrice 为 pricingAt 时整台实例的最低价，null 表示不可购买。
+# source 为 ORIGINAL、DISCOUNT 或 TIME_SLOT。时段规则管理示例见 rental-price-rules.http。
 GET {{baseUrl}}/api/v1/flavors/{{flavorId}}/price
 X-TEST-USERID: {{userId}}
 Accept: application/json
@@ -77,7 +79,6 @@ Cookie: SESSION=MWQ0ZDIyODMtMDM2Ny00YzBjLTk4Y2QtMTFkOTFmMzQzNmYw
 
 {
   "name": "{{instanceName}}",
-  "description": "Test-SH-01 创建实例接口测试",
   "flavorId": "{{flavorId}}",
   "imageCategoryId": "{{imageCategoryId}}",
   "hypervisorType": "{{hypervisorType}}",
@@ -102,7 +103,7 @@ GET {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}?userId={{userId}}
 Accept: application/json
 
 ### 5b. 修改当前用户的实例备注
-# remark 必填，最多 255 个字符，传空字符串可清空。成功返回 HTTP 204。
+# remark 必填，最多 21845 个 UTF-16 代码单元，传空字符串可清空。成功返回 HTTP 204。
 PUT {{baseUrl}}/api/v1/instances/{{instanceId}}/remark
 X-TEST-USERID: {{userId}}
 Content-Type: application/json

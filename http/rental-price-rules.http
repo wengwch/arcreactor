@@ -1,0 +1,88 @@
+# 执行 sql/hypervisors.sql 建表。以下写入会影响新订单价格，请逐项在开发环境使用。
+# local 环境的 /iapi 请求可匿名调用，/api 使用 X-TEST-USERID。其他环境分别使用服务和用户的 Bearer token。
+@baseUrl = http://localhost:9001
+@userId = test-user-003
+@hypervisorTypeId = demo-hv-t4
+@flavorId = replace-with-enabled-flavor-id
+@ruleId = replace-with-rule-id
+
+### 全部机型每晚 22 点至次日 8 点，小时租七折、日租八五折
+# 折扣率为原价的实付比例。省略或传 null 的周期默认值为 1。
+# enabled 省略或传 null 时默认启用。设为 false 可先保存规则，稍后再启用。
+# 跨午夜仍返回单个规则对象。startMinute 为 1320，endMinute 为 480，整个时段共用一个 id。
+POST {{baseUrl}}/iapi/v1/rental-price-rules
+Content-Type: application/json
+
+{
+  "name": "全局夜间优惠",
+  "hypervisorTypeId": null,
+  "enabled": true,
+  "startMinute": 1320,
+  "endMinute": 480,
+  "hourlyDiscountRate": 0.7,
+  "dailyDiscountRate": 0.85
+}
+
+### 指定机型 0 点至 10 点同时设置四个周期的折扣
+# 0 点至 8 点与全局规则重叠时，小时取全局七折、日租取机型八折。各周期仍与机型默认价比价。
+POST {{baseUrl}}/iapi/v1/rental-price-rules
+Content-Type: application/json
+
+{
+  "name": "机型早间优惠",
+  "hypervisorTypeId": "{{hypervisorTypeId}}",
+  "startMinute": 0,
+  "endMinute": 600,
+  "hourlyDiscountRate": 0.75,
+  "dailyDiscountRate": 0.8,
+  "weeklyDiscountRate": 0.9,
+  "monthlyDiscountRate": 0.95
+}
+
+### 先保存停用的日租九折规则，示例为北京时间 2027 年元旦全天
+# 生效和失效时间均可设在过去。指定 validUntil 时须晚于 validFrom。
+POST {{baseUrl}}/iapi/v1/rental-price-rules
+Content-Type: application/json
+
+{
+  "name": "机型元旦日租九折",
+  "hypervisorTypeId": "{{hypervisorTypeId}}",
+  "enabled": false,
+  "startMinute": 0,
+  "endMinute": 1440,
+  "dailyDiscountRate": 0.9,
+  "validFrom": "2026-12-31T16:00:00Z",
+  "validUntil": "2027-01-01T16:00:00Z"
+}
+
+### 机型适用的全局及专属规则，包括未生效和已过期的规则
+GET {{baseUrl}}/iapi/v1/rental-price-rules?hypervisorTypeId={{hypervisorTypeId}}
+
+### 按开关筛选已停用的规则
+GET {{baseUrl}}/iapi/v1/rental-price-rules?hypervisorTypeId={{hypervisorTypeId}}&enabled=false
+
+### 单条规则
+GET {{baseUrl}}/iapi/v1/rental-price-rules/{{ruleId}}
+
+### 用早间规则的 ID 修改价格，保留原 ID 和创建时间
+# 省略 validFrom 沿用原生效时间。此规则仅对小时租打六折，日、周、月的折扣率均重置为 1。
+# 启停也使用 PUT，请保留完整配置，只将 enabled 改为 false 或 true。
+PUT {{baseUrl}}/iapi/v1/rental-price-rules/{{ruleId}}
+Content-Type: application/json
+
+{
+  "name": "机型早间小时六折",
+  "hypervisorTypeId": "{{hypervisorTypeId}}",
+  "enabled": true,
+  "startMinute": 0,
+  "endMinute": 600,
+  "hourlyDiscountRate": 0.6,
+  "dailyDiscountRate": null
+}
+
+### 查询整台实例当前各周期价格
+GET {{baseUrl}}/api/v1/flavors/{{flavorId}}/price
+X-TEST-USERID: {{userId}}
+
+### 永久删除指定规则，成功返回 204，规则不存在时返回业务码 12301
+DELETE {{baseUrl}}/iapi/v1/rental-price-rules/{{ruleId}}

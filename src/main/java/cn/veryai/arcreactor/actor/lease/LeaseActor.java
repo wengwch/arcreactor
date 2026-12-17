@@ -17,7 +17,6 @@ import cn.veryai.arcreactor.actor.lease.command.InstanceQueryCompleted;
 import cn.veryai.arcreactor.actor.lease.command.LeaseCommand;
 import cn.veryai.arcreactor.actor.lease.command.OrderOperationCompleted;
 import cn.veryai.arcreactor.actor.lease.command.PollLeaseProgress;
-import cn.veryai.arcreactor.actor.lease.command.PriceQuoteCompleted;
 import cn.veryai.arcreactor.actor.lease.command.ReconcileLease;
 import cn.veryai.arcreactor.actor.lease.command.RenewLease;
 import cn.veryai.arcreactor.actor.lease.command.ResumeInstanceChecked;
@@ -34,7 +33,6 @@ import cn.veryai.arcreactor.actor.lease.event.LeaseTerminationStarted;
 import cn.veryai.arcreactor.actor.lease.event.PeriodEnded;
 import cn.veryai.arcreactor.actor.lease.event.PeriodStarted;
 import cn.veryai.arcreactor.actor.lease.event.PurchaseLocked;
-import cn.veryai.arcreactor.actor.lease.event.PurchasePriced;
 import cn.veryai.arcreactor.actor.lease.event.PurchaseRequested;
 import cn.veryai.arcreactor.actor.lease.event.RenewalPlanChanged;
 import cn.veryai.arcreactor.actor.lease.event.RenewalStarted;
@@ -45,26 +43,25 @@ import cn.veryai.arcreactor.actor.lease.model.LeasePurchase;
 import cn.veryai.arcreactor.actor.lease.model.LeaseSettlement;
 import cn.veryai.arcreactor.actor.lease.model.LeaseState;
 import cn.veryai.arcreactor.actor.lease.model.LeaseState.Phase;
-import cn.veryai.arcreactor.actor.lease.model.RentalPlan;
 import cn.veryai.arcreactor.actor.lease.reply.LeaseReply;
 import cn.veryai.arcreactor.actor.order.command.CreateOrder;
 import cn.veryai.arcreactor.actor.order.command.GetOrderState;
 import cn.veryai.arcreactor.actor.order.command.OrderCommand;
 import cn.veryai.arcreactor.actor.order.command.SettleOrder;
+import cn.veryai.arcreactor.actor.order.model.CouponPreference;
 import cn.veryai.arcreactor.actor.order.model.OrderState;
-import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
-import cn.veryai.arcreactor.service.RentalPriceService;
+import cn.veryai.arcreactor.actor.order.model.PricingContext;
+import cn.veryai.arcreactor.actor.order.model.PurchaseScene;
+import cn.veryai.arcreactor.actor.order.model.SettlementContext;
+import cn.veryai.arcreactor.i18n.ErrorCode;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.apache.pekko.actor.typed.ActorRef;
 import org.apache.pekko.actor.typed.Behavior;
@@ -93,25 +90,22 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
   private final TimerScheduler<LeaseCommand> timers;
   private final PekkoRuntime runtime;
   private final LeaseSettings settings;
-  private final RentalPriceService priceService;
   // Each round makes sequential requests. A fresh ID also excludes callbacks from before recovery or termination.
   private String pollId;
 
-  public static Behavior<LeaseCommand> create(String leaseId, PekkoRuntime runtime, LeaseSettings settings,
-      RentalPriceService priceService) {
+  public static Behavior<LeaseCommand> create(String leaseId, PekkoRuntime runtime, LeaseSettings settings) {
     return Behaviors.setup(context -> Behaviors.withTimers(
-        timers -> new LeaseActor(leaseId, context, timers, runtime, settings, priceService)));
+        timers -> new LeaseActor(leaseId, context, timers, runtime, settings)));
   }
 
   private LeaseActor(String leaseId, ActorContext<LeaseCommand> context,
-      TimerScheduler<LeaseCommand> timers, PekkoRuntime runtime, LeaseSettings settings, RentalPriceService priceService) {
+      TimerScheduler<LeaseCommand> timers, PekkoRuntime runtime, LeaseSettings settings) {
     super(PersistenceId.of(ENTITY_TYPE, leaseId));
     this.leaseId = leaseId;
     this.context = context;
     this.timers = timers;
     this.runtime = runtime;
     this.settings = settings;
-    this.priceService = priceService;
   }
 
   @Override
@@ -135,7 +129,6 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
         .onCommand(OrderOperationCompleted.class, this::onOrderCompleted)
         .onCommand(InstanceQueryCompleted.class, this::onInstanceQueryCompleted)
         .onCommand(InstanceOperationCompleted.class, this::onInstanceOperationCompleted)
-        .onCommand(PriceQuoteCompleted.class, this::onPriceQuoteCompleted)
         .build();
   }
 
@@ -144,20 +137,14 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     if (state.phase() != Phase.NEW) {
       boolean sameRequest = Objects.equals(state.userId(), userId)
           && Objects.equals(state.requestId(), command.requestId());
-      return reply(state, command.replyTo(), sameRequest ? null : "REQUEST_CONFLICT");
+      return reply(state, command.replyTo(), sameRequest ? null : ErrorCode.REQUEST_CONFLICT.name());
     }
-    var trialVoucher = command.trialVoucher();
-    RentalPlan firstPlan = command.plan();
-    if (trialVoucher != null) {
-      int gpuCount = command.spec().gpuCount();
-      if (gpuCount <= 0 || trialVoucher.hours() <= 0) {
-        return reply(state, command.replyTo(), "TRIAL_VOUCHER_INVALID_REQUEST");
-      }
-      firstPlan = new RentalPlan(RentalPlan.Unit.HOUR, Math.ceilDiv(trialVoucher.hours(), gpuCount));
-    }
-    LeaseCreated created = new LeaseCreated(userId, command.requestId(),
-        command.spec(), command.plan(), command.autoRenew(), trialVoucher, Instant.now().truncatedTo(ChronoUnit.MICROS));
-    return Effect().persist(List.of(created, purchaseRequested(firstPlan, 1, 1, null)))
+    Instant createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    LeaseCreated created = new LeaseCreated(userId, command.requestId(), command.spec(), command.plan(),
+        command.autoRenew(), createdAt);
+    var request = PricingContext.from(command.spec(), command.plan(), PurchaseScene.INITIAL,
+        createdAt, null, command.couponPreference());
+    return Effect().persist(List.of(created, purchaseRequested(request, 1, 1)))
         .thenRun(updated -> {
           command.replyTo().tell(LeaseReply.accepted(updated));
           pollLeaseProgress(updated);
@@ -170,7 +157,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
 
   private Effect<LeaseEvent, LeaseState> onChangePlan(LeaseState state, ChangeRenewalPlan command) {
     if (state.phase() == Phase.NEW || state.terminating()) {
-      return reply(state, command.replyTo(), "LEASE_NOT_RENEWABLE");
+      return reply(state, command.replyTo(), ErrorCode.LEASE_NOT_RENEWABLE.name());
     }
     if (command.plan().equals(state.renewalPlan())) {
       return reply(state, command.replyTo(), null);
@@ -181,7 +168,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
 
   private Effect<LeaseEvent, LeaseState> onConfigureAutoRenew(LeaseState state, ConfigureAutoRenew command) {
     if (state.phase() == Phase.NEW || state.terminating()) {
-      return reply(state, command.replyTo(), "LEASE_NOT_RENEWABLE");
+      return reply(state, command.replyTo(), ErrorCode.LEASE_NOT_RENEWABLE.name());
     }
     if (state.autoRenew() == command.enabled()) {
       return reply(state, command.replyTo(), null);
@@ -192,18 +179,18 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
 
   private Effect<LeaseEvent, LeaseState> onRenew(LeaseState state, RenewLease command) {
     if (state.terminating() || state.phase() == Phase.NEW) {
-      return reply(state, command.replyTo(), "LEASE_NOT_RENEWABLE");
+      return reply(state, command.replyTo(), ErrorCode.LEASE_NOT_RENEWABLE.name());
     }
     if (state.phase() == Phase.SUSPENDED) {
-      return reply(state, command.replyTo(), "LEASE_SUSPENDED");
+      return reply(state, command.replyTo(), ErrorCode.LEASE_SUSPENDED.name());
     }
     if (state.hasPendingRenewal()) {
       return reply(state, command.replyTo(), null);
     }
     if (state.currentPeriod() != null && Instant.now().isBefore(state.currentPeriod().endsAt())) {
-      return reply(state, command.replyTo(), "CURRENT_PERIOD_NOT_ENDED");
+      return reply(state, command.replyTo(), ErrorCode.CURRENT_PERIOD_NOT_ENDED.name());
     }
-    return Effect().persist(new RenewalStarted())
+    return Effect().persist(new RenewalStarted(PurchaseScene.MANUAL_RENEWAL))
         .thenRun(updated -> {
           command.replyTo().tell(LeaseReply.accepted(updated));
           pollLeaseProgress(updated);
@@ -212,13 +199,13 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
 
   private Effect<LeaseEvent, LeaseState> onResume(LeaseState state, ResumeLease command) {
     if (state.phase() != Phase.SUSPENDED) {
-      return reply(state, command.replyTo(), "LEASE_NOT_SUSPENDED");
+      return reply(state, command.replyTo(), ErrorCode.LEASE_NOT_SUSPENDED.name());
     }
     if (state.pendingSettlement() != null) {
-      return reply(state, command.replyTo(), "ORDER_PENDING");
+      return reply(state, command.replyTo(), ErrorCode.ORDER_PENDING.name());
     }
     if (pollId != null) {
-      return reply(state, command.replyTo(), "LEASE_BUSY");
+      return reply(state, command.replyTo(), ErrorCode.LEASE_BUSY.name());
     }
     return Effect().none().thenRun(updated -> {
       timers.cancel(PollLeaseProgress.class);
@@ -233,19 +220,19 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
 
   private Effect<LeaseEvent, LeaseState> onResumeInstanceChecked(LeaseState state, ResumeInstanceChecked command) {
     if (pollId == null || !pollId.equals(command.pollId())) {
-      return reply(state, command.replyTo(), "RESUME_SUPERSEDED");
+      return reply(state, command.replyTo(), ErrorCode.RESUME_SUPERSEDED.name());
     }
     pollId = null;
     if (state.phase() != Phase.SUSPENDED) {
-      return reply(state, command.replyTo(), "LEASE_NOT_SUSPENDED");
+      return reply(state, command.replyTo(), ErrorCode.LEASE_NOT_SUSPENDED.name());
     }
     if (command.error() != null) {
       return reply(state, command.replyTo(), command.error());
     }
     if (command.instance().phase() != InstancePhase.ACTIVE) {
-      return reply(state, command.replyTo(), "INSTANCE_NOT_ACTIVE");
+      return reply(state, command.replyTo(), ErrorCode.INSTANCE_NOT_ACTIVE.name());
     }
-    return Effect().persist(purchaseRequested(state.renewalPlan(), state.periodSeq() + 1, state.planRevision(), null))
+    return Effect().persist(nextPurchase(state, PurchaseScene.RESUME, null))
         .thenRun(updated -> {
           command.replyTo().tell(LeaseReply.accepted(updated));
           pollLeaseProgress(updated);
@@ -254,13 +241,13 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
 
   private Effect<LeaseEvent, LeaseState> onTerminate(LeaseState state, TerminateLease command) {
     if (state.phase() == Phase.NEW) {
-      return reply(state, command.replyTo(), "LEASE_NOT_FOUND");
+      return reply(state, command.replyTo(), ErrorCode.LEASE_NOT_FOUND.name());
     }
     if (state.terminating()) {
       return reply(state, command.replyTo(), null);
     }
     if (state.hasPendingWork()) {
-      return reply(state, command.replyTo(), "ORDER_PENDING");
+      return reply(state, command.replyTo(), ErrorCode.ORDER_PENDING.name());
     }
     return Effect().persist(new LeaseTerminationStarted(Instant.now())).thenRun(updated -> {
       command.replyTo().tell(LeaseReply.accepted(updated));
@@ -269,11 +256,15 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     });
   }
 
-  private PurchaseRequested purchaseRequested(RentalPlan plan, long periodSeq, long planRevision, Instant startsAt) {
-    // Snapshot the plan and revision once; later renewalPlan changes leave this purchase unchanged.
+  private PurchaseRequested nextPurchase(LeaseState state, PurchaseScene scene, Instant startsAt) {
+    var request = PricingContext.from(state.instanceSpec(), state.renewalPlan(), scene,
+        Instant.now().truncatedTo(ChronoUnit.MICROS), startsAt, CouponPreference.NONE);
+    return purchaseRequested(request, state.periodSeq() + 1, state.planRevision());
+  }
+
+  private PurchaseRequested purchaseRequested(PricingContext request, long periodSeq, long planRevision) {
     String orderId = UUID.randomUUID().toString().replace("-", "");
-    return new PurchaseRequested(new LeasePurchase(orderId, periodSeq, plan,
-        BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), planRevision, startsAt));
+    return new PurchaseRequested(new LeasePurchase(orderId, periodSeq, planRevision, request));
   }
 
   private List<LeaseEvent> terminationEvents(LeaseState state, Instant terminatedAt, Instant failedAt, String reason) {
@@ -310,13 +301,12 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
       } else if (cutoff.isAfter(currentPeriod.endsAt())) {
         actualEndsAt = currentPeriod.endsAt();
       }
-      return new SettlementRequested(new LeaseSettlement(currentPeriod.orderId(), currentPeriod.amount(),
-          currentPeriod.deductAt(actualEndsAt)), actualEndsAt);
+      var usage = SettlementContext.started(currentPeriod.startsAt(), currentPeriod.endsAt(), actualEndsAt);
+      return new SettlementRequested(new LeaseSettlement(currentPeriod.orderId(), usage));
     }
     if (state.phase() == Phase.PROVISIONING) {
-      LeasePurchase purchase = state.pendingRenewal();
-      return new SettlementRequested(new LeaseSettlement(purchase.orderId(), purchase.amount(),
-          BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)), null);
+      return new SettlementRequested(
+          new LeaseSettlement(state.pendingRenewal().orderId(), SettlementContext.notStarted()));
     }
     return null;
   }
@@ -332,7 +322,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
       return startExpiryTermination(state);
     }
     if (state.autoRenew() && state.periodDue(now)) {
-      return Effect().persist(new RenewalStarted()).thenRun(this::pollLeaseProgress);
+      return Effect().persist(new RenewalStarted(PurchaseScene.AUTO_RENEWAL)).thenRun(this::pollLeaseProgress);
     }
     return Effect().none();
   }
@@ -368,8 +358,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     LeasePurchase pendingRenewal = state.pendingRenewal();
     if (pendingSettlement != null) {
       askOrder(pendingSettlement.orderId(), replyTo -> new SettleOrder(state.userId(), leaseId,
-          pendingSettlement.amount(), pendingSettlement.deductAmount(),
-          state.trialVoucherFor(pendingSettlement.orderId()), replyTo));
+          pendingSettlement.context(), replyTo));
     } else if (pendingRenewal != null && state.phase() == Phase.WAITING_LOCK) {
       askOrder(pendingRenewal.orderId(), GetOrderState::new);
     } else {
@@ -417,7 +406,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
           logWorkflowFailure(state, "purchase", order.error());
           return Effect().none().thenRun(this::pollInstanceProgress);
         }
-        return Effect().none().thenRun(updated -> createOrder(updated, updated.pendingRenewal()));
+        return Effect().none().thenRun(updated -> createOrder(updated.pendingRenewal()));
       }
       return observeRenewalOrder(state, pendingRenewal, order).thenRun(this::pollInstanceProgress);
     }
@@ -430,12 +419,16 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
       logWorkflowFailure(state, "settlement", "ORDER_NOT_FOUND");
       return Effect().none();
     }
-    if (!matches(state, order, pendingSettlement.amount())) {
+    if (!matchesOwner(state, order) || order.amount() == null) {
       logWorkflowFailure(state, "settlement", "ORDER_BINDING_CONFLICT");
       return Effect().none();
     }
+    if (!pendingSettlement.context().equals(order.settlementContext())) {
+      logWorkflowFailure(state, "settlement", "ORDER_SETTLEMENT_CONFLICT");
+      return Effect().none();
+    }
     if (order.phase() == OrderState.Phase.INSUFFICIENT_FUNDS || order.phase() == OrderState.Phase.REJECTED) {
-      String reason = order.phase() == OrderState.Phase.REJECTED ? order.error() : "INSUFFICIENT_FUNDS";
+      String reason = order.phase() == OrderState.Phase.REJECTED ? order.error() : ErrorCode.INSUFFICIENT_FUNDS.name();
       List<LeaseEvent> events = new ArrayList<>();
       events.add(new SettlementCompleted(order.orderId(), state.totalAmount()));
       if (!state.terminating()) {
@@ -445,13 +438,8 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
       }
       return Effect().persist(events);
     }
-    if (order.deductAmount() != null && order.deductAmount().compareTo(pendingSettlement.deductAmount()) != 0) {
-      logWorkflowFailure(state, "settlement", "ORDER_SETTLEMENT_CONFLICT");
-      return Effect().none();
-    }
     if (order.phase() == OrderState.Phase.SETTLED) {
-      BigDecimal totalAmount =
-          state.totalAmount().subtract(pendingSettlement.amount().subtract(pendingSettlement.deductAmount()));
+      BigDecimal totalAmount = state.totalAmount().subtract(order.amount()).add(order.deductAmount());
       return Effect().persist(new SettlementCompleted(order.orderId(), totalAmount));
     }
     return Effect().none();
@@ -459,29 +447,33 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
 
   private EffectBuilder<LeaseEvent, LeaseState> observeRenewalOrder(LeaseState state, LeasePurchase pendingRenewal,
       OrderState order) {
-    if (!matches(state, order, pendingRenewal.amount())) {
+    if (!matchesPurchase(state, order, pendingRenewal)) {
       logWorkflowFailure(state, "purchase", "ORDER_BINDING_CONFLICT");
       return Effect().none();
     }
     if (order.phase() == OrderState.Phase.INSUFFICIENT_FUNDS || order.phase() == OrderState.Phase.REJECTED) {
-      String reason = order.phase() == OrderState.Phase.REJECTED ? order.error() : "INSUFFICIENT_FUNDS";
+      String reason = order.phase() == OrderState.Phase.REJECTED ? order.error() : ErrorCode.INSUFFICIENT_FUNDS.name();
       return Effect().persist(terminationEvents(state, Instant.now(), null, reason));
     }
-    if (order.deductAmount() != null) {
+    if (order.settlementContext() != null) {
       logWorkflowFailure(state, "purchase", "ORDER_ALREADY_SETTLING");
       return Effect().none();
     }
     if (order.phase() == OrderState.Phase.LOCKED) {
-      BigDecimal totalAmount = state.totalAmount().add(pendingRenewal.amount());
-      return Effect().persist(new PurchaseLocked(order.orderId(), totalAmount));
+      var terms = order.lockResult().terms();
+      BigDecimal totalAmount = state.totalAmount().add(terms.amount());
+      return Effect().persist(new PurchaseLocked(order.orderId(), terms, totalAmount));
     }
     return Effect().none();
   }
 
-  private boolean matches(LeaseState state, OrderState order, BigDecimal amount) {
-    return leaseId.equals(order.leaseId()) && Objects.equals(state.userId(), order.userId())
-        && amount.compareTo(order.amount()) == 0
-        && TrialVoucherPayment.sameBinding(state.trialVoucherFor(order.orderId()), order.trialVoucher());
+  private boolean matchesOwner(LeaseState state, OrderState order) {
+    return leaseId.equals(order.leaseId()) && Objects.equals(state.userId(), order.userId());
+  }
+
+  private boolean matchesPurchase(LeaseState state, OrderState order, LeasePurchase purchase) {
+    return matchesOwner(state, order) && purchase.orderId().equals(order.orderId())
+        && purchase.pricingContext().equals(order.pricingContext());
   }
 
   private void logWorkflowFailure(LeaseState state, String operation, String error) {
@@ -489,33 +481,8 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
         leaseId, state.phase(), operation, error);
   }
 
-  private void createOrder(LeaseState state, LeasePurchase purchase) {
-    var trialVoucher = state.trialVoucherFor(purchase.orderId());
-    if (trialVoucher != null || purchase.amount().signum() > 0) {
-      askOrder(purchase.orderId(), replyTo -> new CreateOrder(state.userId(), leaseId, purchase.amount(),
-          trialVoucher, replyTo));
-      return;
-    }
-    String currentPollId = pollId;
-    var spec = state.instanceSpec();
-    // Return the quote to the mailbox before deciding whether to create the order.
-    CompletionStage<BigDecimal> quote = CompletableFuture.supplyAsync(
-        () -> priceService.quote(spec.hypervisorType(), spec.gpuCount(), purchase.plan()),
-        runtime.getBlockingExecutor()).orTimeout(runtime.getConfig().getAskTimeout().toMillis(), TimeUnit.MILLISECONDS);
-    context.pipeToSelf(quote, (amount, error) ->
-        new PriceQuoteCompleted(currentPollId, amount, describe(error)));
-  }
-
-  private Effect<LeaseEvent, LeaseState> onPriceQuoteCompleted(LeaseState state, PriceQuoteCompleted command) {
-    if (pollId == null || !pollId.equals(command.pollId())) {
-      return Effect().none();
-    }
-    if (command.error() != null) {
-      logWorkflowFailure(state, "price-quote", command.error());
-      return Effect().none().thenRun(this::pollInstanceProgress);
-    }
-    return Effect().persist(new PurchasePriced(state.pendingRenewal().orderId(), command.amount()))
-        .thenRun(updated -> createOrder(updated, updated.pendingRenewal()));
+  private void createOrder(LeasePurchase purchase) {
+    askOrder(purchase.orderId(), replyTo -> new CreateOrder(leaseId, purchase.pricingContext(), replyTo));
   }
 
   private void askOrder(String orderId, Function<ActorRef<OrderState>, OrderCommand> commandFactory) {
@@ -594,7 +561,7 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
     }
     if (instance.phase() == InstancePhase.DELETED || instance.phase().isDeleting()
         || instance.phase() == InstancePhase.DELETE_FAILED) {
-      return Effect().persist(terminationEvents(state, now, instance.failedAt(), "INSTANCE_UNAVAILABLE"))
+      return Effect().persist(terminationEvents(state, now, instance.failedAt(), ErrorCode.INSTANCE_UNAVAILABLE.name()))
           .thenRun(this::scheduleNextPoll);
     }
     if (instance.phase() == InstancePhase.NEW && state.periodSeq() == 0) {
@@ -612,20 +579,19 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
         return Effect().none().thenRun(this::scheduleNextPoll);
       }
       return Effect().persist(List.of(
-          new SettlementRequested(new LeaseSettlement(
-              currentPeriod.orderId(), currentPeriod.amount(), currentPeriod.amount()), currentPeriod.endsAt()),
+          settlementAt(state, currentPeriod.endsAt(), null),
           new PeriodEnded(currentPeriod.endsAt())))
           .thenRun(this::scheduleNextPoll);
     }
     if (state.phase() == Phase.RENEWING) {
-      return Effect().persist(purchaseRequested(state.renewalPlan(), state.periodSeq() + 1, state.planRevision(),
-          Objects.requireNonNull(state.lastPeriodEndsAt())))
+      return Effect().persist(nextPurchase(state, state.renewalScene(), Objects.requireNonNull(state.lastPeriodEndsAt())))
           .thenRun(this::scheduleNextPoll);
     }
     LeasePurchase purchase = state.pendingRenewal();
-    Instant start = purchase.startsAt() == null ? now : purchase.startsAt();
-    LeasePeriod period = new LeasePeriod(purchase.periodSeq(), purchase.orderId(), purchase.plan(),
-        purchase.amount(), start, start.plus(purchase.plan().duration()));
+    Instant start = Objects.requireNonNullElse(purchase.pricingContext().startsAt(), now);
+    var plan = purchase.confirmedTerms().effectivePlan();
+    LeasePeriod period = new LeasePeriod(purchase.periodSeq(), purchase.orderId(), plan, start,
+        start.plus(plan.duration()));
     return Effect().persist(new PeriodStarted(period))
         .thenRun(this::scheduleNextPoll);
   }
@@ -646,13 +612,12 @@ public final class LeaseActor extends EventSourcedBehavior<LeaseCommand, LeaseEv
   public EventHandler<LeaseState, LeaseEvent> eventHandler() {
     return newEventHandlerBuilder().forAnyState()
         .onEvent(LeaseCreated.class, (state, event) -> state.created(event.userId(), event.requestId(),
-            event.instanceSpec(), event.plan(), event.autoRenew(), event.trialVoucher(), event.createdAt()))
+            event.instanceSpec(), event.plan(), event.autoRenew(), event.createdAt()))
         .onEvent(RenewalPlanChanged.class, (state, event) -> state.renewalPlanChanged(event.plan(), event.planRevision()))
         .onEvent(AutoRenewConfigured.class, (state, event) -> state.autoRenewConfigured(event.enabled()))
-        .onEvent(RenewalStarted.class, (state, event) -> state.renewalStarted())
+        .onEvent(RenewalStarted.class, (state, event) -> state.renewalStarted(event.scene()))
         .onEvent(PurchaseRequested.class, (state, event) -> state.purchaseRequested(event.purchase()))
-        .onEvent(PurchasePriced.class, (state, event) -> state.purchasePriced(event.amount()))
-        .onEvent(PurchaseLocked.class, (state, event) -> state.purchaseLocked(event.totalAmount()))
+        .onEvent(PurchaseLocked.class, (state, event) -> state.purchaseLocked(event.terms(), event.totalAmount()))
         .onEvent(SettlementRequested.class, (state, event) -> state.settlementRequested(event.settlement()))
         .onEvent(SettlementCompleted.class, (state, event) -> state.settlementCompleted(event.totalAmount()))
         .onEvent(PeriodEnded.class, (state, event) -> state.periodEnded(event.endsAt()))

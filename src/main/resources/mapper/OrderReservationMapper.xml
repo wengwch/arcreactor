@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.mapper.OrderReservationMapper">
+    <!-- Serialize concurrent first attempts without overwriting the winning request. -->
+    <insert id="claim">
+        INSERT INTO order_reservation (order_id, user_id, lease_id, pricing_context)
+        VALUES (#{orderId}, #{userId}, #{leaseId}, #{request})
+        ON DUPLICATE KEY UPDATE order_id = order_id
+    </insert>
+    <select id="findByOrderIdForUpdate"
+            resultType="cn.veryai.arcreactor.entity.OrderReservationEntity" useCache="false">
+        SELECT order_id, user_id, lease_id, pricing_context, payment_snapshot, amount, locked_at,
+               deduct_amount, settled_at, lock_error, settle_error
+        FROM order_reservation WHERE order_id = #{orderId} FOR UPDATE
+    </select>
+    <update id="savePaymentSnapshot">
+        UPDATE order_reservation
+        SET payment_snapshot = #{snapshot}, amount = #{amount},
+            locked_at = IF(#{covered}, CURRENT_TIMESTAMP(6), NULL)
+        WHERE order_id = #{orderId} AND payment_snapshot IS NULL AND lock_error IS NULL
+    </update>
+    <update id="finishLock">
+        UPDATE order_reservation
+        <choose>
+            <when test="error == null">SET locked_at = CURRENT_TIMESTAMP(6)</when>
+            <otherwise>SET lock_error = #{error}</otherwise>
+        </choose>
+        WHERE order_id = #{orderId} AND locked_at IS NULL AND lock_error IS NULL
+    </update>
+    <update id="requestDeduction">
+        UPDATE order_reservation SET deduct_amount = #{amount}
+        WHERE order_id = #{orderId} AND locked_at IS NOT NULL AND deduct_amount IS NULL
+    </update>
+    <update id="finishSettlement">
+        UPDATE order_reservation
+        <choose>
+            <when test="error == null">SET settled_at = CURRENT_TIMESTAMP(6)</when>
+            <otherwise>SET settle_error = #{error}</otherwise>
+        </choose>
+        WHERE order_id = #{orderId} AND deduct_amount IS NOT NULL AND settled_at IS NULL AND settle_error IS NULL
+    </update>
+</mapper>

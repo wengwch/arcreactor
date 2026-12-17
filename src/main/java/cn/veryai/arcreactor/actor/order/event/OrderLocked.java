@@ -1,3 +1,5 @@
 package cn.veryai.arcreactor.actor.order.event;
 
-public record OrderLocked() implements OrderEvent {}
+import cn.veryai.arcreactor.actor.order.model.OrderLockResult;
+
+public record OrderLocked(OrderLockResult result) implements OrderEvent {}

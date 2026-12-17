@@ -1,7 +1,9 @@
 package cn.veryai.arcreactor.actor.lease.model;
 
 import cn.veryai.arcreactor.actor.instance.model.InstanceSpec;
-import cn.veryai.arcreactor.actor.order.model.TrialVoucherPayment;
+import cn.veryai.arcreactor.actor.order.model.OrderTerms;
+import cn.veryai.arcreactor.actor.order.model.PurchaseScene;
+import cn.veryai.arcreactor.i18n.ErrorCode;
 import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -25,11 +27,18 @@ public record LeaseState(
     boolean instanceCreationRequested,
     Instant terminatedAt,
     Instant nextActionAt,
-    String error, TrialVoucherPayment trialVoucher, String trialOrderId, Instant createdAt) implements Serializable {
+    String error,
+    Instant createdAt,
+    PurchaseScene renewalScene) implements Serializable {
 
   public enum Phase { NEW, WAITING_LOCK, PROVISIONING, ACTIVE, RENEWING, SUSPENDED, TERMINATING, TERMINATED }
 
   public LeaseState {
+    if (phase != Phase.RENEWING) {
+      renewalScene = null;
+    } else if (renewalScene != PurchaseScene.AUTO_RENEWAL && renewalScene != PurchaseScene.MANUAL_RENEWAL) {
+      throw new IllegalArgumentException("Renewal requires a trigger");
+    }
     if (pendingRenewal != null && pendingSettlement != null) {
       throw new IllegalArgumentException("Purchase and settlement cannot be pending together");
     }
@@ -45,114 +54,99 @@ public record LeaseState(
 
   public static LeaseState empty(String leaseId) {
     return new LeaseState(leaseId, null, null, null, Phase.NEW, 0, BigDecimal.ZERO.setScale(2), null, null, null, 0, false, null,
-        null, false, null, null, null, null, null, null);
+        null, false, null, null, null, null, null);
   }
 
   public LeaseState created(String nextUserId, String nextRequestId,
-      InstanceSpec nextInstanceSpec, RentalPlan plan, boolean nextAutoRenew, TrialVoucherPayment nextTrialVoucher,
-      Instant createdAt) {
+      InstanceSpec nextInstanceSpec, RentalPlan plan, boolean nextAutoRenew, Instant createdAt) {
     return new LeaseState(leaseId, nextUserId, nextRequestId, nextInstanceSpec,
         Phase.WAITING_LOCK, periodSeq, totalAmount, currentPeriod, lastPeriodEndsAt, plan, 1, nextAutoRenew, pendingRenewal,
-        pendingSettlement, instanceCreationRequested, terminatedAt, nextActionAt, error, nextTrialVoucher, trialOrderId, createdAt);
+        pendingSettlement, instanceCreationRequested, terminatedAt, nextActionAt, error, createdAt, null);
   }
 
   public LeaseState renewalPlanChanged(RentalPlan plan, long revision) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq, totalAmount,
         currentPeriod, lastPeriodEndsAt, plan, revision, autoRenew, pendingRenewal, pendingSettlement,
-        instanceCreationRequested, terminatedAt, nextActionAt, error, trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminatedAt, nextActionAt, error, createdAt, renewalScene);
   }
 
   public LeaseState autoRenewConfigured(boolean enabled) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq, totalAmount,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, enabled, pendingRenewal, pendingSettlement,
-        instanceCreationRequested, terminatedAt, nextActionAt, error, trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminatedAt, nextActionAt, error, createdAt, renewalScene);
   }
 
-  public LeaseState renewalStarted() {
+  public LeaseState renewalStarted(PurchaseScene scene) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.RENEWING, periodSeq, totalAmount,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal, pendingSettlement,
-        instanceCreationRequested, terminatedAt, nextActionAt, null, trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminatedAt, nextActionAt, null, createdAt, scene);
   }
 
   public LeaseState purchaseRequested(LeasePurchase purchase) {
-    // Bind once by order ID: a failed first delivery can leave periodSeq at zero even after the voucher is used.
-    String firstVoucherOrderId = trialVoucher != null && trialOrderId == null ? purchase.orderId() : trialOrderId;
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.WAITING_LOCK, periodSeq, totalAmount,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, purchase, pendingSettlement,
-        instanceCreationRequested, terminatedAt, nextActionAt, null, trialVoucher, firstVoucherOrderId, createdAt);
+        instanceCreationRequested, terminatedAt, nextActionAt, null, createdAt, null);
   }
 
-  public LeaseState purchasePriced(BigDecimal amount) {
-    return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq, totalAmount,
-        currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew,
-        pendingRenewal.priced(amount), pendingSettlement, instanceCreationRequested,
-        terminatedAt, nextActionAt, null, trialVoucher, trialOrderId, createdAt);
-  }
-
-  public LeaseState purchaseLocked(BigDecimal nextTotalAmount) {
+  public LeaseState purchaseLocked(OrderTerms terms, BigDecimal nextTotalAmount) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.PROVISIONING, periodSeq, nextTotalAmount,
-        currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal, pendingSettlement,
-        instanceCreationRequested, terminatedAt, nextActionAt, null, trialVoucher, trialOrderId, createdAt);
+        currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal.locked(terms), pendingSettlement,
+        instanceCreationRequested, terminatedAt, nextActionAt, null, createdAt, null);
   }
 
   public LeaseState settlementRequested(LeaseSettlement settlement) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq, totalAmount,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal, settlement,
-        instanceCreationRequested, terminatedAt, nextActionAt, error, trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminatedAt, nextActionAt, error, createdAt, renewalScene);
   }
 
   public LeaseState settlementCompleted(BigDecimal nextTotalAmount) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq, nextTotalAmount,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal, null,
-        instanceCreationRequested, terminatedAt, nextActionAt, error, trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminatedAt, nextActionAt, error, createdAt, renewalScene);
   }
 
   public LeaseState periodEnded(Instant endsAt) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.RENEWING, periodSeq, totalAmount,
         null, endsAt, renewalPlan, planRevision, autoRenew, pendingRenewal, pendingSettlement,
-        instanceCreationRequested, terminatedAt, nextActionAt, null, trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminatedAt, nextActionAt, null, createdAt, renewalScene);
   }
 
   public LeaseState periodStarted(LeasePeriod period) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.ACTIVE,
         period.periodSeq(), totalAmount, period, period.endsAt(), renewalPlan, planRevision, autoRenew, null,
-        pendingSettlement, instanceCreationRequested, terminatedAt, nextActionAt, null, trialVoucher, trialOrderId, createdAt);
+        pendingSettlement, instanceCreationRequested, terminatedAt, nextActionAt, null, createdAt, renewalScene);
   }
 
   public LeaseState suspended() {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.SUSPENDED, periodSeq, totalAmount,
         null, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, null, pendingSettlement,
-        instanceCreationRequested, terminatedAt, nextActionAt, "INSTANCE_FAILED", trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminatedAt, nextActionAt, ErrorCode.INSTANCE_FAILED.name(), createdAt, renewalScene);
   }
 
   public LeaseState terminationStarted(Instant terminationTime) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.TERMINATING, periodSeq, totalAmount,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, false, pendingRenewal, pendingSettlement,
-        instanceCreationRequested, terminationTime, nextActionAt, null, trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminationTime, nextActionAt, null, createdAt, renewalScene);
   }
 
   /** Clearing the current period prevents settlement from being generated again after recovery. */
   public LeaseState terminationPrepared(Instant terminationTime, String reason) {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.TERMINATING, periodSeq, totalAmount,
         null, lastPeriodEndsAt, renewalPlan, planRevision, false, null, pendingSettlement,
-        instanceCreationRequested, terminationTime, nextActionAt, reason, trialVoucher, trialOrderId, createdAt);
+        instanceCreationRequested, terminationTime, nextActionAt, reason, createdAt, renewalScene);
   }
 
   public LeaseState terminated() {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, Phase.TERMINATED, periodSeq, totalAmount,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal,
-        pendingSettlement, instanceCreationRequested, terminatedAt, nextActionAt, error, trialVoucher, trialOrderId, createdAt);
+        pendingSettlement, instanceCreationRequested, terminatedAt, nextActionAt, error, createdAt, renewalScene);
   }
 
   public LeaseState withInstanceCreationRequested() {
     return new LeaseState(leaseId, userId, requestId, instanceSpec, phase, periodSeq, totalAmount,
         currentPeriod, lastPeriodEndsAt, renewalPlan, planRevision, autoRenew, pendingRenewal,
-        pendingSettlement, true, terminatedAt, nextActionAt, error, trialVoucher, trialOrderId, createdAt);
-  }
-
-  /** Only the initial order uses the voucher; every subsequent purchase uses the wallet. */
-  public TrialVoucherPayment trialVoucherFor(String orderId) {
-    return trialOrderId != null && trialOrderId.equals(orderId) ? trialVoucher : null;
+        pendingSettlement, true, terminatedAt, nextActionAt, error, createdAt, renewalScene);
   }
 
   public boolean terminating() {

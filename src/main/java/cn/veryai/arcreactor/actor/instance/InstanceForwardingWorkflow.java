@@ -29,6 +29,7 @@ import cn.veryai.arcreactor.actor.instance.model.InstanceForwardingState.Phase;
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
 import cn.veryai.arcreactor.actor.instance.model.InstanceWorkflowState;
 import cn.veryai.arcreactor.actor.instance.reply.InstanceMutationReply;
+import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.openstack.OpenStackOperationException;
 import java.time.Duration;
@@ -187,7 +188,7 @@ final class InstanceForwardingWorkflow {
           yield effects.persist(new ForwardingCandidateSelected(instanceId, nextCandidate))
               .thenRun(next -> request(next, nextCandidate, 1, true));
         }
-        yield creationFailed(forwarding, "FORWARDING_PREPARATION_FAILED", failure(reply));
+        yield creationFailed(forwarding, ErrorCode.FORWARDING_PREPARATION_FAILED, failure(reply));
       }
     };
   }
@@ -298,13 +299,14 @@ final class InstanceForwardingWorkflow {
     catch (RuntimeException error) { request = CompletableFuture.failedFuture(error); }
     context.pipeToSelf(request, (reply, error) -> {
       Throwable cause = error == null ? null : rootCause(error);
-      String failureCode = null;
+      ErrorCode failureCode = null;
       if (cause instanceof ForwardingRequestFailed requestFailure) {
         cause = rootCause(requestFailure.getCause());
       } else if (cause instanceof InvalidForwardingResult) {
-        failureCode = "FORWARDING_RESULT_INVALID";
+        failureCode = ErrorCode.FORWARDING_RESULT_INVALID;
       } else if (definitiveFailure(cause)) {
-        failureCode = forwarding.phase() == Phase.CREATING ? "SECURITY_GROUP_RULE_FAILED" : "FORWARDING_DELETE_FAILED";
+        failureCode = forwarding.phase() == Phase.CREATING
+            ? ErrorCode.FORWARDING_PREPARATION_FAILED : ErrorCode.FORWARDING_DELETE_FAILED;
       }
       return new ForwardingStatusCompleted(forwarding.claimId(), forwarding.generation(), token, attempt, submission,
           reply, failureCode, cause == null ? null : cause.toString());
@@ -321,8 +323,8 @@ final class InstanceForwardingWorkflow {
   }
 
   private Effect<InstanceWorkflowEvent, InstanceWorkflowState> creationFailed(
-      InstanceForwardingState forwarding, String code, String detail) {
-    return completed(new ForwardingCreationFailed(instanceId, forwarding.failed(code, detail)));
+      InstanceForwardingState forwarding, ErrorCode code, String detail) {
+    return completed(new ForwardingCreationFailed(instanceId, forwarding.failed(code.name(), detail)));
   }
 
   private Effect<InstanceWorkflowEvent, InstanceWorkflowState> deletionFailed(

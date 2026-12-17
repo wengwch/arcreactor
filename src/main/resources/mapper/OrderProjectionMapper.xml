@@ -19,12 +19,9 @@
 
     <insert id="insertCreated">
         INSERT INTO order_view
-          (order_id, user_id, lease_id, amount, trial_voucher_id, gpu_type, trial_hours,
-           phase, deduct_amount, error, workflow_version, created_at, updated_at)
+          (order_id, user_id, lease_id, phase, coupon_ids, workflow_version, created_at, updated_at)
         VALUES
-          (#{orderId,jdbcType=VARCHAR}, #{userId,jdbcType=VARCHAR}, #{leaseId,jdbcType=VARCHAR},
-           #{amount,jdbcType=DECIMAL}, #{trialVoucherId,jdbcType=VARCHAR}, #{gpuType,jdbcType=VARCHAR},
-           #{trialHours,jdbcType=INTEGER}, 'LOCKING', NULL, NULL,
+          (#{orderId,jdbcType=VARCHAR}, #{userId,jdbcType=VARCHAR}, #{leaseId,jdbcType=VARCHAR}, 'LOCKING', '',
            #{version,jdbcType=BIGINT}, #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP},
            #{createdAt,javaType=java.time.Instant,jdbcType=TIMESTAMP})
     </insert>
@@ -32,23 +29,25 @@
     <update id="updateLocked">
         UPDATE order_view
         SET phase = 'LOCKED',
+            amount = #{amount,jdbcType=DECIMAL},
+            coupon_ids = #{couponIds,jdbcType=LONGVARCHAR,typeHandler=cn.veryai.arcreactor.mapper.typehandler.StringSetCsvTypeHandler},
             error = NULL,
             <include refid="projectionMetadata"/>
         <include refid="previousVersion"/>
     </update>
 
-    <update id="updateDeductionRequested">
+    <update id="updateSettlementRequested">
         UPDATE order_view
-        SET phase = 'DEDUCTING',
-            deduct_amount = #{deductAmount,jdbcType=DECIMAL},
+        SET phase = 'SETTLING',
             error = NULL,
             <include refid="projectionMetadata"/>
         <include refid="previousVersion"/>
     </update>
 
-    <update id="updateDeducted">
+    <update id="updateSettled">
         UPDATE order_view
         SET phase = 'SETTLED',
+            deduct_amount = #{deductAmount,jdbcType=DECIMAL},
             error = NULL,
             <include refid="projectionMetadata"/>
         <include refid="previousVersion"/>
@@ -57,7 +56,7 @@
     <update id="updateInsufficientFunds">
         UPDATE order_view
         SET phase = 'INSUFFICIENT_FUNDS',
-            error = 'INSUFFICIENT_FUNDS',
+            error = #{error},
             <include refid="projectionMetadata"/>
         <include refid="previousVersion"/>
     </update>

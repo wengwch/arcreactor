@@ -1,11 +1,11 @@
 # local 环境的 /api 请求使用 X-TEST-USERID，/iapi 请求可匿名调用。
 # 其他环境的 /api 请求使用用户的 Bearer token，/iapi 请求使用 Authorization: Bearer {{iapiAccessToken}}。
 # 每个内部租约请求都通过查询参数 userId 指定租约所有者。
-# 使用当前 sql/rentals.sql 建表；按 http/instances.http 准备实例资源配置。
+# 使用 sql/hypervisors.sql、sql/rentals.sql 和 sql/coupons.sql 建表，按 http/instances.http 准备实例资源配置。
 # 钱包冻结和结算调用 FundWalletService；首期可选体验券，示例见 trial-vouchers.http。
-# 券仅支付首期，后续按正常方案钱包续租或恢复；首期券订单本地锁券核销，不调用钱包。
+# 券仅支付首期，后续按正常方案钱包续租或恢复。首期券订单在本地锁券、返券或核销，不调用钱包。
 # 实例创建和删除复用现有工作流，操作真实 OpenStack 资源。
-# 续租先结算旧单再冻结新单，期间实例保持运行；明确余额不足则终止租约并删除实例，其他错误继续重试。
+# 续租先结算旧单再冻结新单，期间实例保持运行；余额不足或价格不可用则终止租约并删除实例，临时错误继续重试。
 # 未进入终止流程时，实例 FAILED 会停止计费、结算已用金额并保留实例，修复后显式调用 resume 才恢复购买。
 # 关闭自动续租后，当前或已受理购买形成的租期到期会自动结算并删除实例。
 # 各请求单独执行；同一用户和 requestId 重复创建返回原租约，新租用使用新的 requestId。
@@ -21,10 +21,12 @@
 @leaseId = 2d0de676-3e34-3b2e-a333-30ee50e6f556
 @orderId = replace-with-current-renewal-or-settlement-orderId
 
-### 创建租约；MONTH 固定 30 天，价格从 hypervisor_type 表查询
+### 创建租约，MONTH 固定 30 天，时段折扣见 rental-price-rules.http
 # 顶层 unit 必填（HOUR/DAY/WEEK/MONTH），普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
-# 可选 trialVoucherId 仅改变首期支付方式和时长；服务端校验后使用券面完整 GPU 小时额度，创建租约不提供 hours。
-# 创建订单时取对应周期折扣价，未设置则取原价；普通方案购买一个周期，价格四舍五入保留两位小数，订单创建后金额固定。
+# 指定体验券时也要选择正常续租周期。提交 "unit":"MINUTE" 返回 HTTP 200、业务码 400。缺少 unit 或传 null 返回 HTTP 400。
+# 可选 "couponId": "券ID" 指定首期优惠券。当前最多一张体验券，首期分钟数为 ceil(券面 GPU 小时数 × 60 / GPU 数量)。
+# 省略 couponId 或传 null 时使用钱包支付。旧字段 couponIds 会被忽略，仅传该字段也会使用钱包支付。
+# 普通订单取对应周期原价、默认折扣价和时段折扣价中的最低价。基础报价四舍五入保留两位小数，支付服务保存支付快照后金额固定。
 # 租约和订单的所有金额单位均为元。
 # HTTP 202 表示受理，result 包含 lease、username、password、jupyterToken。
 # 将 result.lease.leaseId 填入 leaseId，订单冻结和实例创建在后台继续。
@@ -38,7 +40,6 @@ Accept: application/json
   "requestId": "{{requestId}}",
   "instance": {
     "name": "rented-instance-001",
-    "description": "租赁接口示例",
     "flavorId": "{{flavorId}}",
     "imageCategoryId": "{{imageCategoryId}}",
     "hypervisorType": "{{hypervisorType}}",
@@ -55,15 +56,15 @@ Accept: application/json
 # phase=RENEWING 表示续租已受理。renewalUnit 返回后续正常续租周期（HOUR/DAY/WEEK/MONTH），例如 "renewalUnit":"DAY"。
 # 公开和内部租约响应、创建及变更结果中的 lease 均使用 renewalUnit，不返回嵌套 renewalPlan 对象。
 # 公开/内部列表、详情及创建/变更结果中的 lease 均返回 totalAmount，单位元、两位小数，初始为 0.00，例如 "totalAmount":12.34；直接响应来自 Actor，列表和详情来自投影。
-# 订单 LOCKED 时加上 amount，成功 SETTLED 时减去 amount-deductAmount，失败不变。例如锁定 100.00 后为 100.00，成功结算消费 40.00 后为 40.00；体验券零金额订单不改变总计。
+# 订单 LOCKED 时加上 amount，SETTLED 时按 totalAmount - order.amount + order.deductAmount 更新，失败时总计不变。
+# 例如锁定 100.00 后总计为 100.00，成功结算消费 40.00 后总计为 40.00。体验券零金额订单不改变总计。
 # LeaseActor 生成 PurchaseLocked / SettlementCompleted 时计算并保存事件发生后的 totalAmount；明确结算失败时仍生成完成事件，沿用原总计并清除待办，按原流程终止租约或继续收尾。
 # State 和投影直接采用 event.totalAmount，SQL 仅赋值，重放不重新计算；投影将金额与 workflow_version 在同一事务更新，按版本跳过重复或更旧事件，防止总计回退。
-# 公开/内部列表、详情及创建/变更结果的 lease 仅返回字符串 trialVoucherId，未选券为 null，不返回 trialVoucher 对象。
-# trialVoucherId 保留初始选券 ID，trialOrderId 永久标识券订单；后续钱包订单响应的 trialVoucherId=null。
+# 租约响应不包含券 ID。实际用券信息见订单详情或租约订单列表。
 # phase=WAITING_LOCK 表示等待订单冻结。phase=PROVISIONING 表示新单已冻结，等待实例可用。
 # phase=SUSPENDED 表示停止计费但保留实例，settled 仍为 false。
 # 使用中的租约由外部扫描定期检查实例状态，FAILED 不必等到租期结束才处理。
-# 报价返回 LeaseActor 校验后，通过 PurchasePriced 保存金额再创建订单；重试复用已保存报价，已退租时丢弃报价回调。
+# 普通订单先保存支付快照再冻结钱包。OrderLocked 记录完整支付结果，PurchaseLocked 保存成交条件和租约累计金额。
 GET {{baseUrl}}/api/v1/leases/{{leaseId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
@@ -99,7 +100,8 @@ Accept: application/json
 
 ### 修改后续续租方案，仅提交顶层 unit
 # unit 可选 HOUR/DAY/WEEK/MONTH；普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
-# 首期选券的租约也可修改正常方案，不改变首期券购买的小时数或券绑定。
+# 修改续租方案时提交 "unit":"MINUTE" 返回 HTTP 200、业务码 400，原续租方案保持不变。
+# 首期选券的租约也可修改正常方案，不改变体验券首期的分钟数或券绑定。
 # 续租和购买过程中均可修改；currentPeriod 和已有 pendingRenewal 快照不变。
 # 已受理但尚未生成 PurchaseRequested 快照的续租使用最新方案；已有快照的购买继续使用原方案。
 # 不同方案使内部 planRevision 递增，相同方案成功且版本不变；多个请求按 Actor 处理顺序覆盖。
@@ -128,7 +130,7 @@ Accept: application/json
 {"enabled": false}
 
 ### 内部服务在到期后手动续租，重复请求返回正在进行的续租状态
-# 首期券单先核销，随后按当前 renewalPlan 创建钱包订单，不再次使用券。
+# 首期体验券正常到期后先核销，随后按当前 renewalPlan 创建钱包订单，不再次使用券。
 # 关闭自动续租时，必须在到期终止开始前受理；TERMINATING 或 TERMINATED 返回 LEASE_NOT_RENEWABLE。
 # 当前期尚未结束且没有进行中的续租时，返回 HTTP 409、result.error=CURRENT_PERIOD_NOT_ENDED。
 # RENEWING（即使两个待办都为空）或购买待办期间重复请求返回 HTTP 202 和当前状态。
@@ -154,19 +156,21 @@ Accept: application/json
 ### 查询租约订单列表
 # result 为订单数组，每项与订单详情结构一致，按订单创建时间降序、订单 ID 升序排列。
 # 每项的 createdAt 为订单创建时间，使用 ISO 8601 UTC 格式。
-# 每项仅以字符串 trialVoucherId 返回该订单绑定的体验券 ID，钱包订单为 null，不返回 trialVoucher 对象。
+# 每项的 couponIds 返回该订单成功锁定的优惠券 ID 列表，未锁券时为 []。
 # 租约不存在或不属于当前用户时返回业务 code=404；租约存在但尚无订单投影时返回空列表。
 GET {{baseUrl}}/api/v1/leases/{{leaseId}}/orders
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
 ### 按已知 orderId 查询订单
-# 查询首期券订单时，将租约的 trialOrderId 填入 orderId。
+# 查询首期券订单时，使用券详情的 lockedOrderId 或租约订单列表中 couponIds 包含该券 ID 的订单 ID。
 # 查询读取 order_view。订单创建事件完成投影前，详情返回业务 code=404。
 # createdAt 为订单创建时间，后续冻结、结算和重试不修改该值。
-# LOCKING / DEDUCTING 表示冻结或扣款未确认；SETTLED 表示结算完成，INSUFFICIENT_FUNDS 表示余额不足。
-# 订单响应的 trialVoucherId 非空表示首期券支付，后续钱包订单为 null；租约响应的 trialVoucherId 仍保留初始选券 ID。
-# REJECTED 为券业务拒绝，error 保存具体原因。
+# LOCKING 表示锁定中，SETTLING 表示结算中，SETTLED 表示结算完成，INSUFFICIENT_FUNDS 表示余额不足。
+# deductAmount 在 SETTLED 时返回实际消费金额，零消费为 0.00，尚未成功结算时为空。
+# 新单锁定前 amount 为空。起租后通过 periodStartsAt 和 periodEndsAt 查看约定租期。
+# 订单响应的 couponIds 记录订单成功锁定过的券，返券后仍保留。纯钱包订单为 []。
+# REJECTED 包括无可用价格（RENTAL_PRICE_UNAVAILABLE）和券业务拒绝，error 保存具体原因。
 GET {{baseUrl}}/api/v1/orders/{{orderId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
@@ -176,10 +180,11 @@ Accept: application/json
 # 已受理退租的重复请求返回原状态，继续已有收尾。
 # SUSPENDED 在结算完成后可退租，直接删除保留的实例，不重复结算已清空的租期。
 # 手动退租的 terminatedAt 为首次受理时间，到期自动终止则为本期 endsAt；currentPeriod 非空时查询实例，按 failedAt 与 terminatedAt 的较小值计算消费，无 failedAt 则取 terminatedAt。
-# 生成结算时清空 currentPeriod，金额保存在 pendingSettlement.deductAmount，恢复和重试不重新计费。
+# 生成结算时清空 currentPeriod，pendingSettlement.context 保存原始使用时间，支付服务重试时复用已保存的消费金额。
 # TERMINATING 中仍有 currentPeriod 时 settled=false；当前租期和待办均为空时无需结算，直接清理实例。
 # 消费金额按已使用整分钟数占比计算，不足一分钟舍弃，最终金额四舍五入保留两位小数。
-# 正常使用中的当前租期通过 SettleOrder 按实际消费金额结算。
+# SettleOrder 提交使用时间。钱包订单未起租或已用不足 5 分钟时按零消费，剩余不足 5 分钟时按全额消费。
+# 体验券未起租或提前结束且使用不足 5 分钟时返还。正常到期或使用满 5 分钟时整券核销。
 # TERMINATED 表示资源清理完成；settled 表示租约正在终止或已终止，且当前租期和两个待办均为空，扣款是否成功需查看订单阶段和 error。
 POST {{baseUrl}}/iapi/v1/leases/{{leaseId}}/terminate?userId={{userId}}
 Accept: application/json

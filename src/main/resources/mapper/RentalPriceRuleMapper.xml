@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.veryai.arcreactor.mapper.RentalPriceRuleMapper">
+    <sql id="columns">
+        id, hypervisor_type_id, name, description, enabled, start_minute, end_minute,
+        hourly_discount_rate, daily_discount_rate, weekly_discount_rate, monthly_discount_rate,
+        valid_from, valid_until, created_at, updated_at
+    </sql>
+    <sql id="scope">
+        (hypervisor_type_id IS NULL OR hypervisor_type_id = #{hypervisorTypeId})
+    </sql>
+
+    <select id="findEffectiveRules" resultType="cn.veryai.arcreactor.entity.RentalPriceRuleEntity">
+        SELECT <include refid="columns"/> FROM rental_price_rule
+        WHERE <include refid="scope"/>
+          AND enabled = TRUE
+          AND valid_from &lt;= #{pricingAt}
+          AND (valid_until IS NULL OR valid_until &gt; #{pricingAt})
+    </select>
+
+    <select id="list" resultType="cn.veryai.arcreactor.entity.RentalPriceRuleEntity">
+        SELECT <include refid="columns"/> FROM rental_price_rule
+        <where>
+            <if test="hypervisorTypeId != null">AND <include refid="scope"/></if>
+            <if test="enabled != null">AND enabled = #{enabled}</if>
+        </where>
+        ORDER BY created_at DESC, id
+    </select>
+
+    <select id="findById" resultType="cn.veryai.arcreactor.entity.RentalPriceRuleEntity">
+        SELECT <include refid="columns"/> FROM rental_price_rule WHERE id = #{id}
+    </select>
+
+    <select id="findByIdForUpdate" resultType="cn.veryai.arcreactor.entity.RentalPriceRuleEntity" useCache="false">
+        SELECT <include refid="columns"/> FROM rental_price_rule WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <insert id="insert">
+        INSERT INTO rental_price_rule (<include refid="columns"/>)
+        VALUES (#{id}, #{hypervisorTypeId,jdbcType=VARCHAR}, #{name}, #{description,jdbcType=LONGVARCHAR},
+                #{enabled}, #{startMinute}, #{endMinute},
+                #{hourlyDiscountRate}, #{dailyDiscountRate}, #{weeklyDiscountRate}, #{monthlyDiscountRate},
+                #{validFrom}, #{validUntil,jdbcType=TIMESTAMP}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <update id="update">
+        UPDATE rental_price_rule
+        SET hypervisor_type_id = #{hypervisorTypeId,jdbcType=VARCHAR},
+            name = #{name}, description = #{description,jdbcType=LONGVARCHAR}, enabled = #{enabled},
+            start_minute = #{startMinute}, end_minute = #{endMinute},
+            hourly_discount_rate = #{hourlyDiscountRate}, daily_discount_rate = #{dailyDiscountRate},
+            weekly_discount_rate = #{weeklyDiscountRate}, monthly_discount_rate = #{monthlyDiscountRate},
+            valid_from = #{validFrom}, valid_until = #{validUntil,jdbcType=TIMESTAMP},
+            updated_at = #{updatedAt}
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM rental_price_rule WHERE id = #{id}
+    </delete>
+</mapper>
