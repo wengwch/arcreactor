@@ -35,7 +35,6 @@ import cn.veryai.arcreactor.actor.user.reply.UserCleanupReply;
 import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.openstack.OpenStackOperationException;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -74,45 +73,51 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
   private final TimerScheduler<UserCommand> timers;
   private final OpenStackClient client;
   private final UserShareSettings settings;
-  // Recovery starts with empty maps; repeated create commands share the current invocation.
-  private final Map<String, Long> projectCreationsInFlight = new HashMap<>();
-  private final Map<String, Long> networkCreationsInFlight = new HashMap<>();
+  // All internal messages carry the token captured when their work was started.
+  private String recoveryToken;
 
-  public record ShareCreateCompleted(String shareId, long generation, String osShareId)
-      implements UserCommand {}
+  private interface InternalCommand extends UserCommand {
+    String recoveryToken();
+  }
+
+  public record ShareCreateCompleted(String shareId, String recoveryToken, String osShareId)
+      implements InternalCommand {}
   /** Null export fields mean the share or export location is not ready yet. */
-  public record ShareExportChecked(String shareId, long generation, int attempt,
-      String osExportLocationId, String exportPath)
-      implements UserCommand {}
-  public record ShareAccessCreateCompleted(String shareId, long generation, String osGrantAccessId)
-      implements UserCommand {}
+  public record ShareExportChecked(String shareId, String recoveryToken,
+      int attempt, String osExportLocationId, String exportPath) implements InternalCommand {}
+  public record ShareAccessCreateCompleted(String shareId, String recoveryToken,
+      String osGrantAccessId) implements InternalCommand {}
   /** A null access key means the access rule is not ready yet. */
-  public record ShareAccessChecked(String shareId, long generation, int attempt, String accessKey) implements UserCommand {
+  public record ShareAccessChecked(String shareId, String recoveryToken,
+      int attempt, String accessKey) implements InternalCommand {
     @Override
     public String toString() {
-      return "ShareAccessChecked[shareId=" + shareId + ", generation=" + generation
-          + ", attempt=" + attempt + ", accessKey=<redacted>]";
+      return "ShareAccessChecked[shareId=" + shareId + ", attempt=" + attempt + ", accessKey=<redacted>]";
     }
   }
-  public record ShareFailed(String shareId, long generation, String failure) implements UserCommand {}
-  public record PollShare(String shareId, long generation, int attempt) implements UserCommand {}
-  public record ProjectReady(String clusterId, long generation, String osProjectId)
-      implements UserCommand {}
-  public record ProjectFailed(String clusterId, long generation, String failure)
-      implements UserCommand {}
-  public record NetworkReady(String regionId, long generation, NetworkResources resources)
-      implements UserCommand {}
-  public record NetworkFailed(String regionId, long generation, String failure)
-      implements UserCommand {}
-  public record CleanupDeletionSubmitted(long generation, UserCleanupState.Phase phase, String resourceId)
-      implements UserCommand {}
-  public record CheckCleanupDeletion(long generation, UserCleanupState.Phase phase, String resourceId)
-      implements UserCommand {}
-  public record CleanupDeletionChecked(long generation, UserCleanupState.Phase phase, String resourceId, boolean deleted)
-      implements UserCommand {}
-  public record CleanupStageCompleted(long generation, UserCleanupState.Phase phase) implements UserCommand {}
-  public record CleanupDeletionFailed(long generation, UserCleanupState.Phase phase, String resourceId, String failure)
-      implements UserCommand {}
+  public record ShareFailed(String shareId, String recoveryToken, String failure)
+      implements InternalCommand {}
+  public record PollShare(String shareId, String recoveryToken, int attempt)
+      implements InternalCommand {}
+  public record ProjectReady(String clusterId, String recoveryToken, String osProjectId)
+      implements InternalCommand {}
+  public record ProjectFailed(String clusterId, String recoveryToken, String failure)
+      implements InternalCommand {}
+  public record NetworkReady(String regionId, String recoveryToken, NetworkResources resources)
+      implements InternalCommand {}
+  public record NetworkFailed(String regionId, String recoveryToken, String failure)
+      implements InternalCommand {}
+  public record CleanupDeletionSubmitted(String recoveryToken, UserCleanupState.Phase phase,
+      String resourceId) implements InternalCommand {}
+  public record CheckCleanupDeletion(String recoveryToken, UserCleanupState.Phase phase,
+      String resourceId) implements InternalCommand {}
+  public enum CleanupCheck { RECOVERY, POLL }
+  public record CleanupDeletionChecked(String recoveryToken, UserCleanupState.Phase phase,
+      String resourceId, CleanupCheck check, boolean deleted) implements InternalCommand {}
+  public record CleanupStageCompleted(String recoveryToken, UserCleanupState.Phase phase)
+      implements InternalCommand {}
+  public record CleanupDeletionFailed(String recoveryToken, UserCleanupState.Phase phase,
+      String resourceId, String failure) implements InternalCommand {}
   private enum CleanupTimerKey { POLL }
 
   public static Behavior<UserCommand> create(String userId, OpenStackClient client,
@@ -141,6 +146,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
   @Override
   public CommandHandler<UserCommand, UserEvent, UserState> commandHandler() {
     return newCommandHandlerBuilder().forAnyState()
+        .onCommand(this::isStaleInternalCommand, ignored -> Effect().none())
         .onCommand(CleanUserResources.class, this::onCleanUserResources)
         .onCommand(GetUserCleanup.class, this::onGetUserCleanup)
         .onCommand(CleanupDeletionSubmitted.class, this::onCleanupDeletionSubmitted)
@@ -168,8 +174,13 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
         .build();
   }
 
+  private boolean isStaleInternalCommand(UserCommand command) {
+    return command instanceof InternalCommand internal
+        && (recoveryToken == null || !recoveryToken.equals(internal.recoveryToken()));
+  }
+
   private Effect<UserEvent, UserState> onCleanUserResources(UserState state, CleanUserResources command) {
-    if (state.hasUnfinishedResources() || !projectCreationsInFlight.isEmpty() || !networkCreationsInFlight.isEmpty()) {
+    if (state.hasUnfinishedResources()) {
       command.replyTo().tell(cleanupReply(state, UserCleanupReply.Status.REJECTED,
           "Project, share and network creation must finish before cleanup"));
       return Effect().none();
@@ -180,7 +191,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
       command.replyTo().tell(cleanupReply(state, UserCleanupReply.Status.ACCEPTED, null));
       return Effect().none();
     }
-    UserCleanupState started = UserCleanupState.started(state.nextCleanupGeneration());
+    UserCleanupState started = UserCleanupState.started();
     return Effect().persist(new UserCleanupStateChanged(started)).thenRun(next -> {
       timers.cancel(CleanupTimerKey.POLL);
       command.replyTo().tell(cleanupReply(next, UserCleanupReply.Status.ACCEPTED, null));
@@ -210,19 +221,18 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
     };
   }
 
-  private static boolean matchesCleanup(UserState state, long generation, UserCleanupState.Phase phase,
-      String resourceId) {
-    return state.cleanup() != null && state.cleanup().active()
-        && state.cleanup().generation() == generation && state.cleanup().phase() == phase
+  private static boolean matchesCleanup(UserState state, UserCleanupState.Phase phase, String resourceId) {
+    return state.cleanup() != null && state.cleanup().active() && state.cleanup().phase() == phase
         && Objects.equals(cleanupResourceId(state), resourceId);
   }
 
   private void continueCleanup(UserState state) {
     UserCleanupState cleanup = state.cleanup();
     if (cleanup == null || !cleanup.active()) return;
+    String token = recoveryToken;
     String resourceId = cleanupResourceId(state);
     if (resourceId == null) {
-      context.getSelf().tell(new CleanupStageCompleted(cleanup.generation(), cleanup.phase()));
+      context.getSelf().tell(new CleanupStageCompleted(token, cleanup.phase()));
       return;
     }
     CompletionStage<Void> operation;
@@ -235,78 +245,57 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
       };
     } catch (RuntimeException error) { operation = CompletableFuture.failedFuture(error); }
     context.pipeToSelf(operation, (ignored, error) -> error == null
-        ? new CleanupDeletionSubmitted(cleanup.generation(), cleanup.phase(), resourceId)
-        : cleanupFailure(cleanup, resourceId, error));
+        ? new CleanupDeletionSubmitted(token, cleanup.phase(), resourceId)
+        : cleanupFailure(cleanup, token, resourceId, error));
   }
 
   private Effect<UserEvent, UserState> onCleanupDeletionSubmitted(UserState state, CleanupDeletionSubmitted command) {
-    if (!matchesCleanup(state, command.generation(), command.phase(), command.resourceId())) return Effect().none();
+    if (!matchesCleanup(state, command.phase(), command.resourceId())) return Effect().none();
     scheduleCleanupCheck(state.cleanup(), command.resourceId());
     return Effect().none();
   }
 
   private Effect<UserEvent, UserState> onCheckCleanupDeletion(UserState state, CheckCleanupDeletion command) {
-    if (!matchesCleanup(state, command.generation(), command.phase(), command.resourceId())) return Effect().none();
+    if (!matchesCleanup(state, command.phase(), command.resourceId())) return Effect().none();
+    checkCleanupDeletion(state, command.resourceId(), CleanupCheck.POLL);
+    return Effect().none();
+  }
+
+  private void recoverCleanup(UserState state) {
+    String resourceId = cleanupResourceId(state);
+    if (resourceId == null) {
+      UserCleanupState cleanup = state.cleanup();
+      context.getSelf().tell(new CleanupStageCompleted(recoveryToken, cleanup.phase()));
+      return;
+    }
+    checkCleanupDeletion(state, resourceId, CleanupCheck.RECOVERY);
+  }
+
+  private void checkCleanupDeletion(UserState state, String resourceId, CleanupCheck check) {
     UserCleanupState cleanup = state.cleanup();
+    String token = recoveryToken;
     CompletionStage<Boolean> operation;
     try {
       operation = switch (cleanup.phase()) {
-        case NETWORKS -> client.isUserNetworkDeleted(state.networks().get(command.resourceId()));
-        case SHARES -> client.isUserShareDeleted(userId, state.shares().get(command.resourceId()));
-        case PROJECTS -> client.isUserProjectDeleted(userId, state.projects().get(command.resourceId()));
+        case NETWORKS -> client.isUserNetworkDeleted(state.networks().get(resourceId));
+        case SHARES -> client.isUserShareDeleted(userId, state.shares().get(resourceId));
+        case PROJECTS -> client.isUserProjectDeleted(userId, state.projects().get(resourceId));
         default -> throw new IllegalStateException("Cleanup is not active");
       };
     } catch (RuntimeException error) { operation = CompletableFuture.failedFuture(error); }
     context.pipeToSelf(operation, (deleted, error) -> {
-      if (error != null) return cleanupFailure(cleanup, command.resourceId(), error);
-      if (deleted == null) return cleanupFailure(cleanup, command.resourceId(),
+      if (error != null) return cleanupFailure(cleanup, token, resourceId, error);
+      if (deleted == null) return cleanupFailure(cleanup, token, resourceId,
           new IllegalStateException("Deletion query returned no result"));
-      return new CleanupDeletionChecked(cleanup.generation(), cleanup.phase(), command.resourceId(), deleted);
+      return new CleanupDeletionChecked(token, cleanup.phase(), resourceId, check, deleted);
     });
-    return Effect().none();
-  }
-
-  /** Recovery first checks remote state; it does not re-enter normal deletion submission. */
-  private void recoverCleanup(UserState state) {
-    UserCleanupState cleanup = state.cleanup();
-    String resourceId = cleanupResourceId(state);
-    if (resourceId == null) {
-      context.getSelf().tell(new CleanupStageCompleted(cleanup.generation(), cleanup.phase()));
-      return;
-    }
-    CompletionStage<Boolean> operation;
-    try {
-      operation = switch (cleanup.phase()) {
-        case NETWORKS -> {
-          UserNetworkState network = state.networks().get(resourceId);
-          yield client.isUserNetworkDeleted(network).thenCompose(deleted -> deleted
-              ? CompletableFuture.completedFuture(true)
-              : client.deleteUserNetwork(network).thenApply(ignored -> false));
-        }
-        case SHARES -> {
-          UserShareState share = state.shares().get(resourceId);
-          yield client.isUserShareDeleted(userId, share).thenCompose(deleted -> deleted
-              ? CompletableFuture.completedFuture(true)
-              : client.deleteUserShare(userId, share).thenApply(ignored -> false));
-        }
-        case PROJECTS -> {
-          UserProjectState project = state.projects().get(resourceId);
-          yield client.isUserProjectDeleted(userId, project).thenCompose(deleted -> deleted
-              ? CompletableFuture.completedFuture(true)
-              : client.deleteUserProject(userId, project).thenApply(ignored -> false));
-        }
-        default -> throw new IllegalStateException("Cleanup is not active");
-      };
-    } catch (RuntimeException error) { operation = CompletableFuture.failedFuture(error); }
-    context.pipeToSelf(operation, (deleted, error) -> error == null
-        ? new CleanupDeletionChecked(cleanup.generation(), cleanup.phase(), resourceId, Boolean.TRUE.equals(deleted))
-        : cleanupFailure(cleanup, resourceId, error));
   }
 
   private Effect<UserEvent, UserState> onCleanupDeletionChecked(UserState state, CleanupDeletionChecked command) {
-    if (!matchesCleanup(state, command.generation(), command.phase(), command.resourceId())) return Effect().none();
+    if (!matchesCleanup(state, command.phase(), command.resourceId())) return Effect().none();
     if (!command.deleted()) {
-      scheduleCleanupCheck(state.cleanup(), command.resourceId());
+      if (command.check() == CleanupCheck.RECOVERY) continueCleanup(state);
+      else scheduleCleanupCheck(state.cleanup(), command.resourceId());
       return Effect().none();
     }
     UserEvent event = switch (command.phase()) {
@@ -319,7 +308,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
   }
 
   private Effect<UserEvent, UserState> onCleanupStageCompleted(UserState state, CleanupStageCompleted command) {
-    if (!matchesCleanup(state, command.generation(), command.phase(), null)) return Effect().none();
+    if (!matchesCleanup(state, command.phase(), null)) return Effect().none();
     UserCleanupState.Phase nextPhase = switch (command.phase()) {
       case NETWORKS -> UserCleanupState.Phase.SHARES;
       case SHARES -> UserCleanupState.Phase.PROJECTS;
@@ -331,7 +320,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
   }
 
   private Effect<UserEvent, UserState> onCleanupDeletionFailed(UserState state, CleanupDeletionFailed command) {
-    if (!matchesCleanup(state, command.generation(), command.phase(), command.resourceId())) return Effect().none();
+    if (!matchesCleanup(state, command.phase(), command.resourceId())) return Effect().none();
     UserCleanupState failed = state.cleanup().failed(command.resourceId(), command.failure());
     return Effect().persist(new UserCleanupStateChanged(failed))
         .thenRun(next -> timers.cancel(CleanupTimerKey.POLL));
@@ -339,16 +328,18 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
 
   private void scheduleCleanupCheck(UserCleanupState cleanup, String resourceId) {
     timers.startSingleTimer(CleanupTimerKey.POLL,
-        new CheckCleanupDeletion(cleanup.generation(), cleanup.phase(), resourceId), settings.pollInterval());
+        new CheckCleanupDeletion(recoveryToken, cleanup.phase(), resourceId),
+        settings.pollInterval());
   }
 
-  private static CleanupDeletionFailed cleanupFailure(UserCleanupState cleanup, String resourceId, Throwable error) {
+  private static CleanupDeletionFailed cleanupFailure(UserCleanupState cleanup, String token,
+      String resourceId, Throwable error) {
     Throwable cause = rootCause(error);
     ResponseException response = responseCause(cause);
     String detail = cause instanceof OpenStackOperationException && cause.getCause() == null
         ? cause.getMessage() : "Cleanup failed: " + cause.getClass().getSimpleName()
             + (response == null ? "" : " (HTTP " + response.getStatus() + ")");
-    return new CleanupDeletionFailed(cleanup.generation(), cleanup.phase(), resourceId, detail);
+    return new CleanupDeletionFailed(token, cleanup.phase(), resourceId, detail);
   }
 
   private Effect<UserEvent, UserState> onCreateNetwork(UserState state, CreateNetwork command) {
@@ -366,9 +357,6 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
       }
       if (existing.phase() != UserNetworkState.Phase.FAILED) {
         command.replyTo().tell(NetworkReply.from(userId, existing));
-        if (existing.phase() == UserNetworkState.Phase.CREATING) {
-          return Effect().none().thenRun(next -> executeNetwork(existing));
-        }
         return Effect().none();
       }
     }
@@ -384,7 +372,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
       return Effect().none();
     }
     UserNetworkState requested = existing == null
-        ? UserNetworkState.requested(command.clusterId(), command.spec(), project.osProjectId(), state.creationGeneration())
+        ? UserNetworkState.requested(command.clusterId(), command.spec(), project.osProjectId())
         : existing.retry();
     return Effect().persist(new NetworkStateChanged(requested)).thenRun(() -> {
       command.replyTo().tell(NetworkReply.from(userId, requested));
@@ -401,23 +389,21 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
   }
 
   private Effect<UserEvent, UserState> onNetworkReady(UserState state, NetworkReady command) {
-    networkCreationsInFlight.remove(command.regionId(), command.generation());
     if (state.cleanupBlocksCreation()) return Effect().none();
     UserNetworkState network = state.networks().get(command.regionId());
-    if (network == null || network.terminal() || network.generation() != command.generation()) return Effect().none();
+    if (network == null || network.phase() != UserNetworkState.Phase.CREATING) return Effect().none();
     return Effect().persist(new NetworkStateChanged(network.ready(command.resources())));
   }
 
   private Effect<UserEvent, UserState> onNetworkFailed(UserState state, NetworkFailed command) {
-    networkCreationsInFlight.remove(command.regionId(), command.generation());
     if (state.cleanupBlocksCreation()) return Effect().none();
     UserNetworkState network = state.networks().get(command.regionId());
-    if (network == null || network.terminal() || network.generation() != command.generation()) return Effect().none();
+    if (network == null || network.phase() != UserNetworkState.Phase.CREATING) return Effect().none();
     return Effect().persist(new NetworkStateChanged(network.failed(command.failure())));
   }
 
   private void executeNetwork(UserNetworkState network) {
-    if (networkCreationsInFlight.putIfAbsent(network.regionId(), network.generation()) != null) return;
+    String token = recoveryToken;
     CompletionStage<NetworkResources> operation;
     try {
       String name = network.spec().name();
@@ -426,15 +412,15 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
     context.pipeToSelf(operation, (result, error) -> {
       if (error == null) {
         return result != null
-            ? new NetworkReady(network.regionId(), network.generation(), result)
-            : new NetworkFailed(network.regionId(), network.generation(), "Network creation returned no resources");
+            ? new NetworkReady(network.regionId(), token, result)
+            : new NetworkFailed(network.regionId(), token, "Network creation returned no resources");
       }
       Throwable cause = rootCause(error);
       ResponseException response = responseCause(cause);
       String detail = cause instanceof OpenStackOperationException && cause.getCause() == null
           ? cause.getMessage() : "Network operation failed: " + cause.getClass().getSimpleName()
               + (response == null ? "" : " (HTTP " + response.getStatus() + ")");
-      return new NetworkFailed(network.regionId(), network.generation(), detail);
+      return new NetworkFailed(network.regionId(), token, detail);
     });
   }
 
@@ -453,14 +439,11 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
       }
       if (existing.phase() != UserProjectState.Phase.FAILED) {
         command.replyTo().tell(ProjectReply.from(userId, existing));
-        if (existing.phase() == UserProjectState.Phase.CREATING) {
-          return Effect().none().thenRun(next -> executeProject(existing));
-        }
         return Effect().none();
       }
     }
     UserProjectState requested = existing == null
-        ? UserProjectState.requested(command.clusterId(), command.name(), state.creationGeneration())
+        ? UserProjectState.requested(command.clusterId(), command.name())
         : existing.retry();
     return Effect().persist(new ProjectStateChanged(requested)).thenRun(() -> {
       command.replyTo().tell(ProjectReply.from(userId, requested));
@@ -477,23 +460,21 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
   }
 
   private Effect<UserEvent, UserState> onProjectReady(UserState state, ProjectReady command) {
-    projectCreationsInFlight.remove(command.clusterId(), command.generation());
     if (state.cleanupBlocksCreation()) return Effect().none();
     UserProjectState project = state.projects().get(command.clusterId());
-    if (project == null || project.terminal() || project.generation() != command.generation()) return Effect().none();
+    if (project == null || project.phase() != UserProjectState.Phase.CREATING) return Effect().none();
     return Effect().persist(new ProjectStateChanged(project.ready(command.osProjectId())));
   }
 
   private Effect<UserEvent, UserState> onProjectFailed(UserState state, ProjectFailed command) {
-    projectCreationsInFlight.remove(command.clusterId(), command.generation());
     if (state.cleanupBlocksCreation()) return Effect().none();
     UserProjectState project = state.projects().get(command.clusterId());
-    if (project == null || project.terminal() || project.generation() != command.generation()) return Effect().none();
+    if (project == null || project.phase() != UserProjectState.Phase.CREATING) return Effect().none();
     return Effect().persist(new ProjectStateChanged(project.failed(command.failure())));
   }
 
   private void executeProject(UserProjectState project) {
-    if (projectCreationsInFlight.putIfAbsent(project.clusterId(), project.generation()) != null) return;
+    String token = recoveryToken;
     CompletionStage<String> operation;
     try {
       operation = client.createProjectWithAdminRole(
@@ -503,15 +484,15 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
     context.pipeToSelf(operation, (result, error) -> {
       if (error == null) {
         return hasText(result)
-            ? new ProjectReady(project.clusterId(), project.generation(), result)
-            : new ProjectFailed(project.clusterId(), project.generation(), "Project creation returned no project ID");
+            ? new ProjectReady(project.clusterId(), token, result)
+            : new ProjectFailed(project.clusterId(), token, "Project creation returned no project ID");
       }
       Throwable cause = rootCause(error);
       ResponseException response = responseCause(cause);
       String detail = cause instanceof OpenStackOperationException && cause.getCause() == null
           ? cause.getMessage() : "Project operation failed: " + cause.getClass().getSimpleName()
               + (response == null ? "" : " (HTTP " + response.getStatus() + ")");
-      return new ProjectFailed(project.clusterId(), project.generation(), detail);
+      return new ProjectFailed(project.clusterId(), token, detail);
     });
   }
 
@@ -521,33 +502,21 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
           "User cleanup must complete before creating resources"));
       return Effect().none();
     }
-    UserShareState existing;
-    if (command.shareId() == null) {
-      ShareSpec spec = command.spec();
-      existing = state.sharesInRegion(spec.regionId(), spec.kind()).findFirst().orElse(null);
-    } else {
-      existing = state.shares().get(command.shareId());
-      if (existing == null) {
+    ShareSpec spec = command.spec();
+    UserShareState existing = state.sharesInRegion(spec.regionId(), spec.kind()).findFirst().orElse(null);
+    if (existing != null) {
+      if (!existing.spec().equals(spec)) {
         command.replyTo().tell(new ShareReply(ShareReply.Status.REJECTED, null,
-            "The share to resume does not exist"));
+            "The existing share has a different specification"));
+        return Effect().none();
+      }
+      if (existing.phase() != Phase.FAILED) {
+        command.replyTo().tell(ShareReply.from(existing));
         return Effect().none();
       }
     }
-    if (existing != null && !existing.spec().equals(command.spec())) {
-      command.replyTo().tell(new ShareReply(ShareReply.Status.REJECTED, null,
-          "The existing share has a different specification"));
-      return Effect().none();
-    }
-    if (existing != null && (command.shareId() != null || existing.phase() != Phase.FAILED)) {
-      command.replyTo().tell(ShareReply.from(existing));
-      // Only recovery resumes a creation already in progress.
-      if (command.shareId() != null && existing.phase() == Phase.CREATING) {
-        return Effect().none().thenRun(next -> advanceShare(existing));
-      }
-      return Effect().none();
-    }
     UserShareState requested = existing == null
-        ? UserShareState.requested(UUID.randomUUID().toString(), command.spec())
+        ? UserShareState.requested(UUID.randomUUID().toString(), spec)
         : existing.retry();
     return Effect().persist(new ShareStateChanged(requested)).thenRun(() -> {
       command.replyTo().tell(ShareReply.from(requested));
@@ -573,14 +542,13 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
 
   private Effect<UserEvent, UserState> onShareCreated(UserState state, ShareCreateCompleted command) {
     UserShareState share = state.shares().get(command.shareId());
-    if (!matchesShare(state, share, command.generation()) || share.hasShare()) return Effect().none();
+    if (!matchesShare(state, share) || share.hasShare()) return Effect().none();
     return persistShareProgress(share.created(command.osShareId()));
   }
 
   private Effect<UserEvent, UserState> onShareExportChecked(UserState state, ShareExportChecked command) {
     UserShareState share = state.shares().get(command.shareId());
-    if (!matchesShare(state, share, command.generation())
-        || !share.hasShare() || share.hasExportLocation()) return Effect().none();
+    if (!matchesShare(state, share) || !share.hasShare() || share.hasExportLocation()) return Effect().none();
     if (!hasText(command.osExportLocationId()) || !hasText(command.exportPath())) {
       scheduleSharePoll(share, command.attempt() + 1);
       return Effect().none();
@@ -590,8 +558,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
 
   private Effect<UserEvent, UserState> onShareAccessCreated(UserState state, ShareAccessCreateCompleted command) {
     UserShareState share = state.shares().get(command.shareId());
-    if (!matchesShare(state, share, command.generation())
-        || !share.hasExportLocation() || share.hasAccessRule()) return Effect().none();
+    if (!matchesShare(state, share) || !share.hasExportLocation() || share.hasAccessRule()) return Effect().none();
     return persistShareProgress(share.accessCreated(command.osGrantAccessId()));
   }
 
@@ -601,7 +568,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
 
   private Effect<UserEvent, UserState> onShareAccessChecked(UserState state, ShareAccessChecked command) {
     UserShareState share = state.shares().get(command.shareId());
-    if (!matchesShare(state, share, command.generation()) || !share.hasAccessRule()) return Effect().none();
+    if (!matchesShare(state, share) || !share.hasAccessRule()) return Effect().none();
     if (!hasText(command.accessKey())) {
       scheduleSharePoll(share, command.attempt() + 1);
       return Effect().none();
@@ -612,17 +579,17 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
 
   private Effect<UserEvent, UserState> onShareFailed(UserState state, ShareFailed command) {
     UserShareState share = state.shares().get(command.shareId());
-    if (!matchesShare(state, share, command.generation())) return Effect().none();
+    if (!matchesShare(state, share)) return Effect().none();
     return Effect().persist(new ShareStateChanged(share.failed(command.failure())))
         .thenRun(next -> stopSharePolling(command.shareId()));
   }
 
   private Effect<UserEvent, UserState> onPollShare(UserState state, PollShare command) {
     UserShareState share = state.shares().get(command.shareId());
-    if (!matchesShare(state, share, command.generation()) || !shareNeedsPolling(share)) return Effect().none();
+    if (!matchesShare(state, share) || !shareNeedsPolling(share)) return Effect().none();
     if (command.attempt() > MAX_SHARE_POLL_ATTEMPTS) {
       String step = share.hasExportLocation() ? "access rule" : "export location";
-      return onShareFailed(state, new ShareFailed(share.shareId(), share.generation(),
+      return onShareFailed(state, new ShareFailed(share.shareId(), command.recoveryToken(),
           "Share " + step + " was not ready after " + MAX_SHARE_POLL_ATTEMPTS + " polling attempts"));
     }
     if (!share.hasExportLocation()) checkShareExport(share, command.attempt());
@@ -631,6 +598,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
   }
 
   private void executeShareCreate(UserShareState share) {
+    String token = recoveryToken;
     ShareSpec spec = share.spec();
     CompletionStage<String> operation;
     try {
@@ -642,14 +610,15 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
           .thenApply(created -> created == null ? null : created.getId());
     } catch (RuntimeException error) { operation = CompletableFuture.failedFuture(error); }
     context.pipeToSelf(operation, (osShareId, error) -> {
-      if (error != null) return shareFailure(share, error);
+      if (error != null) return shareFailure(share, token, error);
       return hasText(osShareId)
-          ? new ShareCreateCompleted(share.shareId(), share.generation(), osShareId)
-          : new ShareFailed(share.shareId(), share.generation(), "Manila returned no share ID");
+          ? new ShareCreateCompleted(share.shareId(), token, osShareId)
+          : new ShareFailed(share.shareId(), token, "Manila returned no share ID");
     });
   }
 
   private void checkShareExport(UserShareState share, int attempt) {
+    String token = recoveryToken;
     ShareSpec spec = share.spec();
     CompletionStage<ShareExportLocation> operation;
     try {
@@ -675,17 +644,18 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
       if (error != null) {
         ResponseException response = responseCause(error);
         if (response != null && response.getStatus() == 404) {
-          return new ShareExportChecked(share.shareId(), share.generation(), attempt, null, null);
+          return new ShareExportChecked(share.shareId(), token, attempt, null, null);
         }
-        return shareFailure(share, error);
+        return shareFailure(share, token, error);
       }
       return location == null
-          ? new ShareExportChecked(share.shareId(), share.generation(), attempt, null, null)
-          : new ShareExportChecked(share.shareId(), share.generation(), attempt, location.getId(), location.getPath());
+          ? new ShareExportChecked(share.shareId(), token, attempt, null, null)
+          : new ShareExportChecked(share.shareId(), token, attempt, location.getId(), location.getPath());
     });
   }
 
   private void executeShareAccessCreate(UserShareState share) {
+    String token = recoveryToken;
     ShareSpec spec = share.spec();
     CompletionStage<String> operation;
     try {
@@ -695,19 +665,21 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
           .thenApply(access -> access == null ? null : access.getId());
     } catch (RuntimeException error) { operation = CompletableFuture.failedFuture(error); }
     context.pipeToSelf(operation, (osGrantAccessId, error) -> {
-      if (error != null) return shareFailure(share, error);
+      if (error != null) return shareFailure(share, token, error);
       return hasText(osGrantAccessId)
-          ? new ShareAccessCreateCompleted(share.shareId(), share.generation(), osGrantAccessId)
-          : new ShareFailed(share.shareId(), share.generation(), "Manila returned no access ID");
+          ? new ShareAccessCreateCompleted(share.shareId(), token, osGrantAccessId)
+          : new ShareFailed(share.shareId(), token, "Manila returned no access ID");
     });
   }
 
   private void checkShareAccess(UserShareState share, int attempt) {
-    CompletionStage<UserCommand> operation;
+    String token = recoveryToken;
+    ShareAccessChecked pending = new ShareAccessChecked(share.shareId(), token, attempt, null);
+    CompletionStage<ShareAccessChecked> operation;
     try {
       operation = client.getShareAccess(share.regionId(), share.spec().osProjectId(), share.osGrantAccessId())
           .thenApply(access -> {
-            if (access == null) return new ShareAccessChecked(share.shareId(), share.generation(), attempt, null);
+            if (access == null) return pending;
             if (!share.osGrantAccessId().equals(access.getId())) {
               throw new InvalidShareState("Manila returned a different access rule");
             }
@@ -716,32 +688,30 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
               throw new InvalidShareState("Share access entered " + access.getState());
             }
             return access.getState() == Access.State.ACTIVE && hasText(access.getAccessKey())
-                ? new ShareAccessChecked(share.shareId(), share.generation(), attempt, access.getAccessKey())
-                : new ShareAccessChecked(share.shareId(), share.generation(), attempt, null);
+                ? new ShareAccessChecked(share.shareId(), token, attempt, access.getAccessKey())
+                : pending;
           });
     } catch (RuntimeException error) { operation = CompletableFuture.failedFuture(error); }
     context.pipeToSelf(operation, (result, error) -> {
       if (error == null) return result;
       ResponseException response = responseCause(error);
-      if (response != null && response.getStatus() == 404) {
-        return new ShareAccessChecked(share.shareId(), share.generation(), attempt, null);
-      }
-      return shareFailure(share, error);
+      if (response != null && response.getStatus() == 404) return pending;
+      return shareFailure(share, token, error);
     });
   }
 
-  private static ShareFailed shareFailure(UserShareState share, Throwable error) {
+  private static ShareFailed shareFailure(UserShareState share, String token, Throwable error) {
     Throwable cause = rootCause(error);
     ResponseException response = responseCause(cause);
     // SDK responses may contain Ceph credentials; return only controlled error details.
     String detail = cause instanceof InvalidShareState ? cause.getMessage()
         : "Share operation failed at " + share.phase() + ": " + cause.getClass().getSimpleName()
             + (response == null ? "" : " (HTTP " + response.getStatus() + ")");
-    return new ShareFailed(share.shareId(), share.generation(), detail);
+    return new ShareFailed(share.shareId(), token, detail);
   }
 
-  private static boolean matchesShare(UserState state, UserShareState share, long generation) {
-    return !state.cleanupBlocksCreation() && share != null && share.phase() == Phase.CREATING && share.generation() == generation;
+  private static boolean matchesShare(UserState state, UserShareState share) {
+    return !state.cleanupBlocksCreation() && share != null && share.phase() == Phase.CREATING;
   }
 
   private static boolean shareNeedsPolling(UserShareState share) {
@@ -750,7 +720,7 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
 
   private void scheduleSharePoll(UserShareState share, int attempt) {
     timers.startSingleTimer(share.shareId(),
-        new PollShare(share.shareId(), share.generation(), attempt), settings.pollInterval());
+        new PollShare(share.shareId(), recoveryToken, attempt), settings.pollInterval());
   }
 
   private void stopSharePolling(String shareId) {
@@ -780,21 +750,29 @@ public final class UserActor extends EventSourcedBehavior<UserCommand, UserEvent
 
   @Override
   public SignalHandler<UserState> signalHandler() {
-    return newSignalHandlerBuilder().onSignal(RecoveryCompleted.class, (state, signal) -> {
-      if (state.cleanupBlocksCreation()) {
-        if (state.cleanup().active()) recoverCleanup(state);
-        return;
-      }
-      state.shares().values().stream().filter(share -> share.phase() == Phase.CREATING)
-          .forEach(share -> context.getSelf().tell(new CreateShare(
-              share.shareId(), share.spec(), context.getSystem().ignoreRef())));
-      state.projects().values().stream().filter(project -> project.phase() == UserProjectState.Phase.CREATING)
-          .forEach(project -> context.getSelf().tell(new CreateProject(
-              project.clusterId(), project.name(), context.getSystem().ignoreRef())));
-      state.networks().values().stream().filter(network -> network.phase() == UserNetworkState.Phase.CREATING)
-          .forEach(network -> context.getSelf().tell(new CreateNetwork(
-              network.clusterId(), network.spec(), context.getSystem().ignoreRef())));
-    }).build();
+    return newSignalHandlerBuilder()
+        .onSignal(RecoveryCompleted.class, (state, signal) -> recoverState(state))
+        .build();
+  }
+
+  private void recoverState(UserState state) {
+    timers.cancelAll();
+    recoveryToken = UUID.randomUUID().toString();
+
+    if (state.cleanupBlocksCreation()) {
+      if (state.cleanup().active()) recoverCleanup(state);
+      return;
+    }
+
+    state.projects().values().stream()
+        .filter(project -> project.phase() == UserProjectState.Phase.CREATING)
+        .forEach(this::executeProject);
+    state.networks().values().stream()
+        .filter(network -> network.phase() == UserNetworkState.Phase.CREATING)
+        .forEach(this::executeNetwork);
+    state.shares().values().stream()
+        .filter(share -> share.phase() == Phase.CREATING)
+        .forEach(this::advanceShare);
   }
 
   @Override

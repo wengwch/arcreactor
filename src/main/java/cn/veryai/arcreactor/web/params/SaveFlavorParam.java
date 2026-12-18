@@ -44,7 +44,4 @@ public class SaveFlavorParam {
     private String regionId;
     @NotNull
     private boolean enabled = true;
-    @NotBlank
-    @Size(max = 255)
-    private String osFlavorId;
 }

@@ -17,8 +17,8 @@
 @hypervisorType = demo-hv-t4
 @instanceName = test-instance-003
 @instanceId = 68aff3e5-cf9a-4042-a9f8-40ad0ec98155
-@requestId = rental-example-002
-@leaseId = 01fd3084-15d9-39fc-a446-94c9422e88e1
+@requestId = rental-example-003
+@leaseId = 4045bece-8e75-3cff-b294-bea6fa1260b7
 @orderId = replace-with-current-renewal-or-settlement-orderId
 
 ### 创建租约，MONTH 固定 30 天，时段折扣见 rental-price-rules.http

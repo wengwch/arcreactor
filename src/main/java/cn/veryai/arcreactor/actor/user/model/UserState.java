@@ -82,17 +82,4 @@ public record UserState(Map<String, UserShareState> shares,
         || shares.values().stream().anyMatch(share -> !share.terminal())
         || networks.values().stream().anyMatch(network -> !network.terminal());
   }
-
-  public long nextCleanupGeneration() {
-    long latest = cleanup == null ? 0 : cleanup.generation();
-    for (UserProjectState project : projects.values()) latest = Math.max(latest, project.generation());
-    for (UserNetworkState network : networks.values()) latest = Math.max(latest, network.generation());
-    for (UserShareState share : shares.values()) latest = Math.max(latest, share.generation());
-    return latest + 1;
-  }
-
-  /** Fresh resources must not accept delayed callbacks from before cleanup. */
-  public long creationGeneration() {
-    return cleanup == null ? 0 : cleanup.generation() + 1;
-  }
 }

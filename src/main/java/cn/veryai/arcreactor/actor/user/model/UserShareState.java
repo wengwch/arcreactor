@@ -11,14 +11,13 @@ public record UserShareState(
     String exportLocationPath,
     String osGrantAccessId,
     String accessKey,
-    long generation,
     String failureMessage) implements Serializable {
   public enum Phase {
     CREATING, READY, FAILED
   }
 
   public static UserShareState requested(String shareId, ShareSpec spec) {
-    return new UserShareState(shareId, spec, Phase.CREATING, null, null, null, null, null, 0, null);
+    return new UserShareState(shareId, spec, Phase.CREATING, null, null, null, null, null, null);
   }
 
   public String regionId() {
@@ -31,8 +30,7 @@ public record UserShareState(
 
   public UserShareState retry() {
     return new UserShareState(shareId, spec, Phase.CREATING, osShareId, osExportLocationId,
-        exportLocationPath, osGrantAccessId, null,
-        generation + 1, null);
+        exportLocationPath, osGrantAccessId, null, null);
   }
 
   public boolean hasShare() {
@@ -49,21 +47,19 @@ public record UserShareState(
 
   public UserShareState created(String id) {
     requireText(id, "osShareId");
-    return new UserShareState(shareId, spec, Phase.CREATING, id, null, null, null, null,
-        generation + 1, null);
+    return new UserShareState(shareId, spec, Phase.CREATING, id, null, null, null, null, null);
   }
 
   public UserShareState exportReady(String id, String path) {
     requireText(id, "osExportLocationId");
     requireText(path, "exportLocationPath");
-    return new UserShareState(shareId, spec, Phase.CREATING, osShareId, id, path, null, null,
-        generation + 1, null);
+    return new UserShareState(shareId, spec, Phase.CREATING, osShareId, id, path, null, null, null);
   }
 
   public UserShareState accessCreated(String id) {
     requireText(id, "osGrantAccessId");
     return new UserShareState(shareId, spec, Phase.CREATING, osShareId, osExportLocationId,
-        exportLocationPath, id, null, generation + 1, null);
+        exportLocationPath, id, null, null);
   }
 
   public UserShareState ready(String key) {
@@ -73,12 +69,12 @@ public record UserShareState(
     requireText(osGrantAccessId, "osGrantAccessId");
     requireText(key, "accessKey");
     return new UserShareState(shareId, spec, Phase.READY, osShareId, osExportLocationId,
-        exportLocationPath, osGrantAccessId, key, generation + 1, null);
+        exportLocationPath, osGrantAccessId, key, null);
   }
 
   public UserShareState failed(String message) {
     return new UserShareState(shareId, spec, Phase.FAILED, osShareId, osExportLocationId,
-        exportLocationPath, osGrantAccessId, null, generation + 1, message);
+        exportLocationPath, osGrantAccessId, null, message);
   }
 
   private static void requireText(String value, String name) {
@@ -87,7 +83,6 @@ public record UserShareState(
 
   @Override
   public String toString() {
-    return "UserShareState[shareId=" + shareId + ", phase=" + phase + ", osShareId="
-        + osShareId + ", generation=" + generation + "]";
+    return "UserShareState[shareId=" + shareId + ", phase=" + phase + ", osShareId=" + osShareId + "]";
   }
 }

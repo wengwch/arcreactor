@@ -280,21 +280,31 @@ Runtime 的 `Config` 读取该配置并传入 `InstanceWorkflowSettings.maxResou
 同一用户在同一集群的多个区域复用一个项目；用户网络按 `regionId` 复用。
 Share 状态按逻辑 `shareId` 保存。UserActor 按区域和应用类型复用 Share，每个用户在每个区域最多创建一个 `SYSTEM` Share 和一个 `USER` Share。
 实例依赖准备只创建或复用 `SYSTEM` Share，不会选取用户通过 API 创建的 `USER` Share。
+
+UserActor 根据持久化的资源状态判断创建进度。资源处于 `CREATING` 时，同规格请求只返回当前状态，不会再次调用 OpenStack。
+每次收到 `RecoveryCompleted`，UserActor 都在 `recoverState` 中取消定时器，生成新的 UUID 作为 `recoveryToken`，再按持久化状态继续工作。
+同一恢复周期内，项目、网络、Share 和清理共用这个 token。它只保存在 Actor 内存中，不写入事件或快照。
+
+发起异步操作时，Actor 捕获当前 `recoveryToken`，成功和失败回调都带回该值。轮询消息和清理阶段完成消息也携带发送时的 token。
+UserActor 在分派内部消息前先校验 token，丢弃恢复前的回调和定时器消息。
+同一恢复周期内，Actor 按资源 ID 和当前阶段处理结果。同一资源的操作串行推进，失败后收到重试请求才重新发起操作。
+重试沿用当前 `recoveryToken`，它无法区分同一恢复周期内对同一资源的两次请求。
+
+清理优先于资源创建。清理进行中只调用 `recoverCleanup`，清理失败时等待外部重试。
+未发起清理或清理已完成时，Actor 只恢复处于 `CREATING` 的项目、网络和 Share，沿用已保存的规格和已确认的资源 ID。
+恢复时不向自身发送创建命令，也不重复写入创建事件。`READY` 保持不变，`FAILED` 等待新的同规格创建请求。
+
 UserActor 调用 `createProjectWithAdminRole()`，先在集群配置的默认 Domain 中按名称查询项目，
 存在则复用，不存在才创建，然后授予管理员角色，全部成功后才标记 `READY`。
 `CreateProject` 先通过 `ProjectStateChanged(UserProjectState project)` 持久化完整的 `CREATING` 状态，再异步调用 OpenStack。
 结果通过 `ProjectReady` 或 `ProjectFailed` 命令回到 Actor。Actor 用同一事件类型记录带有 OpenStack 项目 ID 的 `READY` 状态，或带有失败原因的 `FAILED` 状态。
-同名创建命令立即返回当前状态；已处于 `CREATING` 时重新执行幂等创建，沿用当前 generation，
-不重复记录创建事件。Actor 不保存调用方的等待列表。
-已有项目为 `FAILED` 时，同名 `CreateProject` 会清除失败信息并递增 generation。
+项目处于 `CREATING` 或 `READY` 时，同名创建命令只返回当前状态。名称不同的请求会被拒绝。
+Actor 不保存调用方的等待列表。
+已有项目为 `FAILED` 时，同名 `CreateProject` 会清除失败信息并启动重试。
 Actor 持久化重试后的完整 `CREATING` 状态，立即回复 `IN_PROGRESS`，重新执行幂等创建。
-旧一轮的异步结果不会覆盖新一轮状态；名称不同的请求仍被拒绝，`READY` 只返回当前状态。
 项目创建流程等待 OpenStack 调用结果，成功记录 `READY`，调用失败记录 `FAILED`，不设置创建截止时间。
-恢复中的 `CREATING` 项目按 Domain 和名称查找并复用，缺失时才创建，然后完成管理员授权。
-恢复时向自身发送 `CreateProject`，回复交给 `ignoreRef()`；由 `onCreateProject` 的 `CREATING` 分支
-重新执行创建，沿用当前 generation，不额外区分恢复轮次。
-同一 generation 的新旧调用结果都可以推进创建，先进入 `READY` 或 `FAILED` 的结果生效；
-进入终态后忽略其余回调，失败后的新创建命令通过递增 generation 隔离上一轮结果。
+恢复时，`executeProject` 使用已保存的集群 ID 和项目名称，按 Domain 和名称查找并复用项目，缺失时才创建，然后完成管理员授权。
+Actor 校验 `recoveryToken` 后，按 `clusterId` 查找项目，仅在项目仍处于 `CREATING` 时接受创建结果。
 项目投影写入 `user_cluster_project`，主键为 `(user_id, cluster_id)`，建表定义见 `sql/read-model.sql`。
 用户网络使用 `NetworkStateChanged(UserNetworkState network)` 持久化完整状态。`CreateNetwork` 先记录 `CREATING`，再调用
 `createUserNetwork()`，依次校验 LOCAL 网络、创建用户网络、子网、路由和路由接口。
@@ -302,16 +312,14 @@ Actor 持久化重试后的完整 `CREATING` 状态，立即回复 `IN_PROGRESS`
 已有网络只接受相同集群和相同规格的创建命令。
 全部成功后，`NetworkReady` 命令触发 Actor 持久化带有资源 ID 的 `READY` 状态。
 调用失败时，`NetworkFailed` 命令触发 Actor 持久化带有失败原因的 `FAILED` 状态。调用方通过 `getNetwork()` 查询结果。
-首次 `createNetwork()` 在创建意图持久化后立即返回；已处于 `CREATING` 时立即回复当前状态，
-再执行幂等创建，沿用当前 generation，不重复记录创建事件；`READY` 只返回当前状态。
-已有网络为 `FAILED` 时，同规格 `CreateNetwork` 会清除失败信息、递增 generation，并持久化重试后的完整 `CREATING` 状态。
-Actor 立即回复 `IN_PROGRESS`，再执行幂等创建。旧一轮回调被忽略。
+首次 `createNetwork()` 在创建意图持久化后立即返回。网络处于 `CREATING` 或 `READY` 时，同规格创建命令只返回当前状态。
+已有网络为 `FAILED` 时，同规格 `CreateNetwork` 会清除失败信息，并持久化重试后的完整 `CREATING` 状态。
+Actor 立即回复 `IN_PROGRESS`，再执行幂等创建。
 重试要求原 OpenStack 项目仍为 `READY`，不允许切换项目。
-恢复时使用网络状态中保存的 `clusterId` 和规格向自身发送 `CreateNetwork`，回复交给 `ignoreRef()`；
-由 `onCreateNetwork` 的 `CREATING` 分支继续创建，不额外区分恢复轮次。
-同一 generation 的新旧调用结果都可以推进创建，先进入终态的结果生效，其余回调被忽略。
-恢复中的 `CREATING` 网络按项目和名称分别查找已有网络、子网、路由，校验规格后复用；
-路由接口按路由和子网查找，缺失步骤才继续创建。查到多个匹配资源或规格不一致直接失败。
+恢复时，`executeNetwork` 使用已保存的网络规格和 `osProjectId` 继续创建。
+Actor 校验 `recoveryToken` 后，按 `regionId` 查找网络，仅在网络仍处于 `CREATING` 时接受创建结果。
+客户端按项目和名称分别查找已有网络、子网、路由，校验网络的归属和可见性。
+路由接口按路由和子网查找，缺失时才创建。复用前会校验接口所属的项目、网络和设备类型。查到多个匹配资源时直接失败。
 网络创建流程等待 OpenStack 调用结果，不设置业务截止时间。
 网络资源 ID 在整个网络就绪时一次持久化。调用失败后，流程不自动回滚，可能留下部分已创建的远端资源。后续重试由同规格创建请求触发。
 
@@ -349,35 +357,32 @@ Share 的创建和访问授权都由 Manila 异步完成，流程只保留三种
 ```text
 CREATING → READY
     └──→ FAILED
-FAILED ──同规格普通 CreateShare──→ CREATING
+FAILED ──同规格 CreateShare──→ CREATING
 ```
 
 `ShareSpec.kind` 是必填的应用类型，`shareType` 表示 Manila 的存储类型，两者分别保存。
 规格还包含区域、项目 ID、容量和协议。系统 Share 的 Manila 名称为 `veryai:sys:<token>`，用户 Share 的名称为 `veryai:user:<token>`。
-`token` 由用户 ID 和逻辑 Share ID 生成，重试和恢复沿用同一名称。两种 Share 的描述均为 `veryai:<userId>`。
+`token` 由用户 ID 和逻辑 Share ID 生成，重试和恢复沿用同一名称。两种 Share 的描述均与各自的名称相同。
 
 CephX 授权、Share 投影和实例准备器统一使用格式为 `veryai_<UUID>` 的访问用户名。该 UUID 由 `userId` 和 `regionId` 确定。
 同一用户在同一区域的 `SYSTEM` 和 `USER` Share 使用同一用户名。
 实例准备器将系统 Share 的用户名、资源 ID、导出路径和 access key 保存到 `PreparedShare`。
 cloud-init 使用其中的 `accessTo` 和 access key 挂载系统 Share。
 
-内部 `CreateShare` 携带规格、回复地址和可选的 `shareId`。正常创建通过不带 ID 的构造方法提交，
-UserActor 按区域和应用类型查找已有记录。首次创建时生成 UUID，同规格的后续请求复用该 ID。
+`CreateShare` 只携带规格和回复地址。UserActor 按区域和应用类型查找已有记录。
+首次创建时生成 UUID 作为逻辑 `shareId`，同规格的后续请求复用该 ID。
 已有记录处于 `CREATING` 或 `READY` 时直接返回当前状态，处于 `FAILED` 时允许同规格重试。规格不同则拒绝请求。
-恢复命令携带已持久化的 ID，按 ID 查找原 Share，
-记录不存在或规格不一致时拒绝，不会生成新资源。
 UserActor 用 `ShareStateChanged(UserShareState share)` 保存每次变更后的完整 Share 状态。
 首次创建时，先持久化带逻辑 ID 和规格的 `CREATING` 状态，再回复 `IN_PROGRESS` 并异步调用 Manila。
 Manila 返回 `osShareId` 后，Actor 写入一条状态事件。轮询确认 Share 为 `AVAILABLE` 且取得非管理员专用的
 export location ID 和路径后，再写入一条状态事件，然后提交 CephX 授权。取得访问规则 ID 时也单独写入状态事件。
-这些中间步骤分别保存已确认的资源字段并递增 generation，阶段均为 `CREATING`。
+这些中间步骤分别保存已确认的资源字段，阶段均为 `CREATING`。
 访问规则变为 `ACTIVE` 且取得 access key 时，Actor 持久化带凭据的 `READY` 状态。
 调用错误或远端返回失败时，Actor 持久化 `FAILED` 状态、失败原因及已确认的资源 ID。
 已知逻辑 ID 时，调用 `getShare(userId, shareId)` 查询。也可直接调用 `getSystemShare(userId, regionId)` 查询该用户在指定区域的 `SYSTEM` Share，查无记录时返回 `NOT_FOUND`。
-处于 `FAILED` 的 Share 收到不带 ID 的同规格 `CreateShare` 时，UserActor 持久化重试后的完整 `CREATING` 状态。
+处于 `FAILED` 的 Share 收到同规格 `CreateShare` 时，UserActor 持久化重试后的完整 `CREATING` 状态。
 此次事件沿用逻辑 `shareId` 和规格，保留已确认的 Manila Share、导出位置、授权规则 ID 和导出路径，
-清空 access key 和失败信息，并递增 generation。Actor 回复 `IN_PROGRESS` 后从首个未完成步骤继续。
-旧一轮异步回调因 generation 不匹配而被忽略；已确认的资源不会重新创建。
+清空 access key 和失败信息。Actor 回复 `IN_PROGRESS` 后从首个未完成步骤继续，复用已确认的资源。
 
 等待阶段统一通过单次定时器查询：首次查询、恢复后的查询和阶段切换后的查询，
 均先等待 `share.poll-interval`（默认 2 秒）。正常轮询在查询完成后，若资源尚未就绪或暂不可见（404），
@@ -387,29 +392,28 @@ export location ID 和路径后，再写入一条状态事件，然后提交 Cep
 等待导出位置和等待访问授权两个阶段各最多执行 15 次轮询，404 和其他未就绪结果都计入次数。
 第 16 次 `PollShare` 触发时直接持久化 `FAILED` 状态，将未就绪的阶段写入失败原因，并取消轮询定时器。
 进入新的轮询阶段、失败重试或 Actor 恢复时，从第 1 次开始；尝试次数只随消息传递，不持久化。
-恢复时仅对 `CREATING` Share 向自身发送携带原 `shareId` 和规格的 `CreateShare`，回复地址使用 `ignoreRef()`。
-只有携带 ID 的恢复命令在回复已有状态后，才对 `CREATING` Share 调用 `advanceShare`，
-按以下顺序检查已持久化字段并继续推进；沿用原 ID、资源字段和 generation，不重复记录创建事件。
-每次恢复为每个未完成 Share 发送一条恢复命令，后续由异步结果和单次定时器衔接流程；已启动的轮询定时器不会重复启动。
-异步回调按 `shareId` 查找状态，并校验 generation、创建状态和对应步骤的资源字段。
-带 ID 的恢复命令遇到终态只返回状态，不重试失败流程：
+
+恢复时，`recoverState` 将每个处于 `CREATING` 的 `UserShareState` 直接传给 `advanceShare`。
+它沿用原 `shareId`，根据已持久化的字段从首个未完成步骤继续。后续步骤由异步结果和单次定时器推进。
 
 | 已持久化字段 | 下一步 |
 | --- | --- |
-| 缺少 `osShareId` | 按项目和 description 精确匹配查找 Share，缺失时创建，不写入操作 metadata |
+| 缺少 `osShareId` | 按项目 ID 和名称精确查找 Share，缺失时创建 |
 | 已有 Share ID，但缺少 `osExportLocationId` 或 `exportLocationPath` | 查询 Share 和 export location，未就绪时继续轮询 |
 | 已有 Share 和完整 export location，但缺少 `osGrantAccessId` | 按 Share、访问类型和用户名查找授权，缺失时创建 |
 | Share、export location 和访问规则 ID 均完整 | 查询访问规则，等待 `ACTIVE` 和 access key |
 
-已有授权的权限级别必须匹配；多个匹配资源直接失败，不任意选择一个继续。
+新建 CephX 授权时请求 `RW` 权限。复用已有授权时，客户端按表中条件匹配，未额外校验权限级别。
+查找 Share 或授权时，若有多个匹配结果，流程直接失败。
 Share 的定时器、轮询命令和异步回调均使用 `shareId` 定位，同一区域的系统 Share 和用户 Share 独立推进。
 Share 集合在事件和快照中以 `shareId` 为键保存。
-异步回调校验 generation 和对应步骤的资源字段，避免旧步骤或其他 Share 的结果覆盖当前进度。
+`PollShare` 和异步回调都要通过 `recoveryToken` 和 `CREATING` 阶段校验。各步骤还会检查已保存的资源字段。
+恢复前的轮询结果不会消耗新一轮的查询次数，也不会覆盖新定时器。
 Share 流程等待 OpenStack 调用结果，不设置业务超时或截止时间；异步资源尚未就绪时按上述尝试次数上限轮询。
-UserActor 恢复仅继续 `CREATING`，不会自动重试 `FAILED`，也不执行自动回滚。
+Share 创建失败后不执行自动回滚。
 
 创建前查询已有资源用于恢复和复用；OpenStack 查询与创建不是一个原子操作。
-若旧请求在重启时仍由远端执行，仍可能出现并发创建窗口，不能据此保证外部资源恰好创建一次。
+`recoveryToken` 只能过滤 Actor 收到的旧消息，无法取消 OpenStack 已受理的请求。若旧请求在恢复时仍由远端执行，仍可能发生并发创建。
 发现多个匹配资源时流程会记录失败，保留资源供核对。
 
 Share、用户网络和路由的投影见下方“用户资源读模型”。
@@ -1230,8 +1234,9 @@ Actor 事件和快照用于恢复已经受理且未完成的执行。过期处�
 `remainingShares`、`remainingProjects` 和 `failureMessage`。
 GET 只读取 UserActor 当前状态。尚未发起清理时，`phase` 为 `IDLE`，剩余数量取自 Actor 管理的网络、Share 和项目。
 清理期间，`currentResourceId` 是当前阶段按 Java 字符串顺序排列的第一个资源 ID。清理失败时，该字段为失败资源 ID。
-任一项目、Share 或网络仍处于 `CREATING` 时，POST 拒绝受理，
-不记录清理意图；资源均为 `READY` 或 `FAILED` 时才允许开始。清理进行中及清理 `FAILED` 时，
+UserActor 通过 `UserState.hasUnfinishedResources()` 检查项目、Share 和网络的持久化状态。
+只要有资源处于 `CREATING`，就拒绝清理请求，不记录清理意图。资源均为 `READY` 或 `FAILED` 时才允许开始清理。
+清理进行中及清理 `FAILED` 时，
 `CreateProject`、`CreateShare`、`CreateNetwork` 均被拒绝，直到清理完成后才恢复创建。
 拒绝沿用全局业务错误包装，以 HTTP `200` 返回业务 `code = 409`。
 
@@ -1242,7 +1247,7 @@ FAILED ──外部 POST 重试──→ 继续清理剩余资源
 ```
 
 UserActor 用 `UserCleanupStateChanged(UserCleanupState cleanup)` 持久化每次阶段变更后的完整清理状态。
-受理时记录 `NETWORKS` 和本轮 generation。网络清理完毕时记录 `SHARES`，Share 清理完毕时记录 `PROJECTS`，项目阶段结束时记录 `COMPLETED`。
+受理时记录 `NETWORKS`。网络清理完毕时记录 `SHARES`，Share 清理完毕时记录 `PROJECTS`，项目阶段结束时记录 `COMPLETED`。
 每确认一个资源在 OpenStack 中已不存在，Actor 就持久化对应的 `UserNetworkDeleted(regionId)`、`UserShareDeleted(shareId)` 或
 `UserProjectDeleted(clusterId)`，从自身状态移除该资源，再清理下一个。
 在 `PROJECTS` 阶段，`currentResourceId` 是当前项目所属的 `clusterId`。
@@ -1252,12 +1257,15 @@ UserActor 用 `UserCleanupStateChanged(UserCleanupState cleanup)` 持久化每�
 按这些关联重新查找并校验接口。其他端口仍阻止清理，失败信息包含端口 ID 和 `device_owner`。
 
 清理过程中重复 POST 返回当前进度，不同时启动另一轮。调用失败时，Actor 持久化一条 `UserCleanupStateChanged`，
-其中包含 `FAILED` 阶段、本轮 generation、失败资源 ID 和失败原因。失败资源和剩余资源保留在 Actor 状态中；已确认删除的资源不恢复，也不执行自动补偿。
+其中包含 `FAILED` 阶段、失败资源 ID 和失败原因。失败资源和剩余资源保留在 Actor 状态中；已确认删除的资源不恢复，也不执行自动补偿。
 `FAILED` 不自动重试，外部再次 POST 才继续清理剩余资源。
 若远端资源仍被实例或其他资源占用，OpenStack 的 in-use 错误会使清理失败；解除占用后再重试。
 
-应用重启后按已持久化阶段进入独立恢复流程，先查询资源，再决定等待、继续删除或确认不存在，
-不重新执行已确认完成的阶段；`FAILED` 仍等待外部重试。
+UserActor 恢复时，`recoverState` 只对进行中的清理调用 `recoverCleanup`。
+删除回调、轮询消息和阶段完成消息都要通过 `recoveryToken`、清理阶段和当前资源 ID 校验。
+恢复时先查询当前资源，查询结果回到 Actor 并通过校验后，才决定下一步。
+资源已删除时记录删除事件。资源仍存在时，只有恢复查询（`RECOVERY`）会重新提交删除，常规轮询（`POLL`）只安排下一次查询。
+当前阶段没有剩余资源时直接进入下一阶段。清理处于 `FAILED` 时仍阻止创建，等待外部重试。
 清理不设置业务截止时间，HTTP 仅等待 Actor 受理，不等待整个清理完成。
 ask 和底层 HTTP 的通信超时不代表清理已撤销，调用方应通过 GET 确认当前进度。
 
