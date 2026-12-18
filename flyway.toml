@@ -1,0 +1,9 @@
+[flyway]
+locations = ["filesystem:db/migration"]
+encoding = "UTF-8"
+failOnMissingLocations = true
+validateMigrationNaming = true
+validateOnMigrate = true
+baselineOnMigrate = false
+cleanDisabled = true
+outOfOrder = false

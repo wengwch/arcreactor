@@ -1,8 +1,8 @@
-# 执行 sql/hypervisors.sql 建表。以下写入会影响新订单价格，请逐项在开发环境使用。
+# 完成 Flyway 迁移后再使用。以下写入会影响新订单价格，请逐项在开发环境使用。
 # local 环境的 /iapi 请求可匿名调用，/api 使用 X-TEST-USERID。其他环境分别使用服务和用户的 Bearer token。
 @baseUrl = http://localhost:9001
 @userId = test-user-003
-@hypervisorTypeId = demo-hv-t4
+@hypervisorTypeId = replace-with-hypervisor-type-id
 @flavorId = replace-with-enabled-flavor-id
 @ruleId = replace-with-rule-id
 

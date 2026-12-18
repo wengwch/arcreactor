@@ -1,5 +1,5 @@
 -- Authoritative business data. Never truncate these tables when rebuilding actor projections.
-CREATE TABLE IF NOT EXISTS coupon (
+CREATE TABLE coupon (
   id VARCHAR(255) NOT NULL,
   user_id VARCHAR(255) NOT NULL,
   type VARCHAR(32) NOT NULL,
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS coupon (
   CONSTRAINT chk_coupon_validity CHECK (valid_from < expires_at)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS order_reservation (
+CREATE TABLE order_reservation (
   order_id VARCHAR(255) NOT NULL,
   user_id VARCHAR(255) NOT NULL,
   lease_id VARCHAR(255) NOT NULL,

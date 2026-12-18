@@ -1,5 +1,4 @@
--- Apply after sql/hardware-types.sql and sql/hypervisors.sql.
-CREATE TABLE IF NOT EXISTS openstack_cluster (
+CREATE TABLE openstack_cluster (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   description TEXT,
@@ -14,7 +13,7 @@ CREATE TABLE IF NOT EXISTS openstack_cluster (
   PRIMARY KEY (id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS region (
+CREATE TABLE region (
   cluster_id VARCHAR(255) NOT NULL,
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
@@ -25,7 +24,7 @@ CREATE TABLE IF NOT EXISTS region (
   INDEX idx_region_cluster (cluster_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS image_category (
+CREATE TABLE image_category (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   distro VARCHAR(255),
@@ -38,7 +37,7 @@ CREATE TABLE IF NOT EXISTS image_category (
   PRIMARY KEY (id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS image (
+CREATE TABLE image (
   id VARCHAR(255) PRIMARY KEY,
   name VARCHAR(255) NOT NULL,
   distro VARCHAR(255),
@@ -52,7 +51,7 @@ CREATE TABLE IF NOT EXISTS image (
   CONSTRAINT fk_image_gpu_driver FOREIGN KEY (gpu_driver_id) REFERENCES gpu_driver (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS flavor (
+CREATE TABLE flavor (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   description TEXT,

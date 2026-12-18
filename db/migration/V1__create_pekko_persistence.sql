@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS pekko_event_journal
+CREATE TABLE pekko_event_journal
 (
     slice              INT          NOT NULL,
     entity_type        VARCHAR(255) NOT NULL,
@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS pekko_event_journal
     INDEX pekko_event_journal_slice_idx (slice, entity_type, db_timestamp, seq_nr)
 ) ENGINE = InnoDB;
 
-CREATE TABLE IF NOT EXISTS pekko_snapshot
+CREATE TABLE pekko_snapshot
 (
     slice             INT          NOT NULL,
     entity_type       VARCHAR(255) NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS pekko_snapshot
     meta_payload      LONGBLOB
 ) ENGINE = InnoDB;
 
-CREATE TABLE IF NOT EXISTS pekko_projection_management
+CREATE TABLE pekko_projection_management
 (
     projection_name VARCHAR(255) NOT NULL,
     projection_key  VARCHAR(255) NOT NULL,
@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS pekko_projection_management
 ) ENGINE = InnoDB;
 
 -- R2DBC projections track timestamp progress and per-persistence-ID sequence numbers.
-CREATE TABLE IF NOT EXISTS pekko_projection_timestamp_offset_store
+CREATE TABLE pekko_projection_timestamp_offset_store
 (
     projection_name    VARCHAR(255) NOT NULL,
     projection_key     VARCHAR(255) NOT NULL,

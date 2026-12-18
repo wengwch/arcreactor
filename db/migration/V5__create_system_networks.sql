@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS sys_network (
+CREATE TABLE sys_network (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   description TEXT,
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS sys_network (
   INDEX idx_sys_network_region (region_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS sys_router (
+CREATE TABLE sys_router (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   ext_net_id VARCHAR(255),

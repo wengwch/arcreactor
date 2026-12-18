@@ -41,6 +41,16 @@ spring:
       pool-name: arc-reactor-mysql
       maximum-pool-size: "${DATABASE_POOL_SIZE:10}"
       auto-commit: false
+  flyway:
+    enabled: false
+    locations: classpath:db/migration
+    encoding: UTF-8
+    fail-on-missing-locations: true
+    validate-migration-naming: true
+    validate-on-migrate: true
+    baseline-on-migrate: false
+    clean-disabled: true
+    out-of-order: false
   freemarker:
     suffix: .ftl
     charset: UTF-8

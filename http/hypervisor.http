@@ -51,11 +51,11 @@ Content-Type: application/json
 {
   "name": "GPU计算节点01",
   "description": "更新接口测试：配置4张NVIDIA T4",
-  "hypervisorType": "demo-hv-t4",
-  "cpuType": "demo-cpu-64c",
-  "ramType": "demo-ram-ddr4-64g",
-  "diskType": "demo-disk-nvme",
-  "gpuType": "demo-gpu-t4",
+  "hypervisorType": "replace-with-hypervisor-type-id",
+  "cpuType": "replace-with-cpu-type-id",
+  "ramType": "replace-with-ram-type-id",
+  "diskType": "replace-with-disk-type-id",
+  "gpuType": "replace-with-gpu-type-id",
   "gpus": 4
 }
 

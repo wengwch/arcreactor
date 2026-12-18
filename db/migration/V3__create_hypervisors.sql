@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS hypervisor_type (
+CREATE TABLE hypervisor_type (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   description TEXT,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS hypervisor_type (
 ) ENGINE=InnoDB;
 
 -- A NULL type applies to all types. Each rate is the fraction of the original price to pay.
-CREATE TABLE IF NOT EXISTS rental_price_rule (
+CREATE TABLE rental_price_rule (
   id VARCHAR(255) NOT NULL,
   hypervisor_type_id VARCHAR(255),
   name VARCHAR(255) NOT NULL,
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS rental_price_rule (
   CONSTRAINT chk_price_rule_validity CHECK (valid_until IS NULL OR valid_from < valid_until)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS hypervisor_host (
+CREATE TABLE hypervisor_host (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   description TEXT,

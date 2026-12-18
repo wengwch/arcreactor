@@ -1,6 +1,4 @@
--- Initialize the floating IP table before using the creation API.
--- CREATE TABLE IF NOT EXISTS does not alter an existing table.
-CREATE TABLE IF NOT EXISTS floating_ip (
+CREATE TABLE floating_ip (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   description TEXT,

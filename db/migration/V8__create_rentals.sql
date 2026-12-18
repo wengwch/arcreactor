@@ -1,6 +1,5 @@
--- Apply before starting the wallet/voucher-backed lease/order projections.
 -- Actor journals remain the source of truth; monetary amounts are CNY yuan with two decimal places.
-CREATE TABLE IF NOT EXISTS lease_view (
+CREATE TABLE lease_view (
   lease_id VARCHAR(255) NOT NULL,
   user_id VARCHAR(255),
   phase VARCHAR(64) NOT NULL DEFAULT 'NEW',
@@ -33,7 +32,7 @@ CREATE TABLE IF NOT EXISTS lease_view (
   INDEX idx_lease_user (user_id, updated_at DESC)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS order_view (
+CREATE TABLE order_view (
   order_id VARCHAR(255) NOT NULL,
   user_id VARCHAR(255),
   lease_id VARCHAR(255),

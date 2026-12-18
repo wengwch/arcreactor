@@ -32,6 +32,63 @@ Spring Boot Maven 插件会创建应用 JVM；只设置 Maven 自身的 JVM 参�
 java --add-opens=java.base/java.lang=ALL-UNNAMED -jar target/arcreactor-0.0.1-SNAPSHOT.jar
 ```
 
+## 数据库迁移
+
+Flyway 统一管理项目根目录 [db/migration](../db/migration) 中的版本化 SQL。
+`local` 和 CLI 都从工作目录读取 `filesystem:db/migration`。在 IntelliJ IDEA 中运行时，
+将 **Working directory** 设为项目根目录（`$PROJECT_DIR$`），无需手动复制 SQL。
+Maven 也会把迁移脚本打包到 `classpath:db/migration`。如需在项目目录外以 `local` 运行打包后的 JAR，
+设置 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 使用包内脚本。
+V1 至 V9 在空库中创建 32 张表，包含 Pekko 事件日志、快照、投影进度和业务表。
+Flyway 单独维护 `flyway_schema_history`，后续迁移只执行尚未应用的版本。
+
+| Spring profile | 启动时迁移 | 使用方式 |
+| --- | --- | --- |
+| `local` | 开启 | Spring Boot 复用 JDBC 数据源，迁移成功后才创建 Pekko ActorSystem |
+| 未指定或其他环境（含 `test`、`prod`） | 关闭 | 先用 Flyway CLI 迁移，再部署应用 |
+
+[默认配置](../src/main/resources/application.yaml) 关闭启动迁移，仅在 [本地配置](../src/main/resources/application-local.yaml) 中启用。
+可用 `SPRING_FLYWAY_ENABLED` 覆盖启动开关。
+
+### 首次初始化
+
+1. 准备空的 MySQL 数据库，默认库名为 `arc_reactor`。数据库版本和 UTC 连接要求见[数据库时间](#数据库时间)。
+2. Spring JDBC 使用 `DATABASE_URL`，Pekko R2DBC 使用 `DB_HOST`、`DB_PORT`、`DB_NAME`。
+   两者共用 `DATABASE_USER` 和 `DATABASE_PASSWORD`。更换库时要同时调整两套连接，确保指向同一个库。
+3. 本地开发时设置 `SPRING_PROFILES_ACTIVE=local` 后启动应用即可建表。迁移完成后按实际环境配置硬件类型、
+   OpenStack 集群、区域、镜像、规格和网络。
+
+如果库中已有表但没有 Flyway 历史记录，自动迁移会停止，即使所有表都没有数据。开发时建议先保留原库，另建空库初始化。
+确需保留已有库时，先备份并核对全部表、索引、约束、UTC 时间值和 Pekko 数据兼容性。
+**仅当库已等价于 V1 至 V9 的结果时**，才可使用下文的 CLI 配置执行一次
+`flyway -baselineVersion=9 baseline`，再执行 `flyway migrate`。标记版本只登记历史，不会补建缺失对象或转换数据。
+空库直接执行迁移，不能先标记版本。
+
+### 独立执行迁移
+
+在与待发布应用相同的 Git 版本下，从仓库根目录使用 Flyway CLI。CLI 读取 [flyway.toml](../flyway.toml)，
+与 Spring Boot 使用相同的脚本。准备与项目依赖版本匹配的 CLI 和 MySQL Connector/J，
+通过环境变量注入 `FLYWAY_URL`、`FLYWAY_USER` 和 `FLYWAY_PASSWORD`。URL 使用目标库的 JDBC 地址和 UTC 参数。
+迁移账号需要脚本涉及的建表、改表及数据读写权限，应用运行账号可以单独授权。
+
+```shell
+flyway info
+# 确认目标库和待执行版本后继续
+flyway migrate && flyway validate
+```
+
+校验通过后再部署应用。
+`validate` 校验脚本与历史记录的一致性，无法发现绕过 Flyway 直接修改的表结构。
+MySQL 的 DDL 会隐式提交，迁移中断时应先检查实际表结构和历史记录，
+处理部分执行的语句后再决定如何恢复。`repair` 只修复历史记录，不能撤销 DDL。
+
+### 新增变更
+
+在迁移目录追加唯一且递增的版本，例如 `V10__add_instance_tags.sql`。版本和描述之间用两个下划线。
+已在共享环境执行的文件保持原名和内容，修正时新增迁移。
+滚动发布时先增加兼容字段，在旧节点退出后再移除旧字段。必须停写的变更要同时停止
+Actor 定时任务、扫描、投影和其他写入者，确认事件日志、快照、投影进度和业务数据可从同一备份点恢复。
+
 ## 数据库时间
 
 数据库中表示绝对时间的日期时间列统一使用 `DATETIME(6)`，保存 UTC 日历时间，精度为微秒。
@@ -54,39 +111,6 @@ Pekko 的 MySQL 查询使用 `UNIX_TIMESTAMP()` 处理时间分桶。要让该�
 较早的 MySQL 8.0 或 32 位环境仍受该函数的 2038 年范围限制，单独修改列类型不能解决查询链路的限制。
 参见 [MySQL 8.0.28 的时间函数变更](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-28.html)。
 
-已有库按以下顺序切换；新库直接使用当前建表 SQL，不运行这份旧库迁移：
-
-1. 暂停业务入口，停止所有应用节点、Actor 定时任务、到期扫描、投影及其他数据库写入者，等待在途事务结束。备份目标库的结构和数据，确保事件日志、读模型及投影进度来自同一备份点，并确认备份可恢复。
-2. 分别核对 `hypervisor_host.expected_maintenance_time` 和 `instance_view.expected_maintenance_time` 已有值的实际历史时区。它们原本就是不含时区的 `DATETIME`，不能仅依据旧 JDBC URL 推断。若已有值代表北京时间，源偏移填 `+08:00`；已有值代表 UTC 或列全为空时填 `+00:00`。两个列的偏移可以不同；同一列混有多种偏移或受夏令时影响时，需要先按记录来源制定转换方案，不能套用一个固定偏移。
-3. 审核 [UTC 日期时间迁移脚本](../sql/migrations/migrate-time-columns-to-utc-datetime.sql) 的列清单，编辑脚本顶部的三个 `SET` 值，再在已选择目标数据库的独立 MySQL 连接中执行整个脚本。三个变量的默认值都是 `NULL`，不能只在执行文件前设置会话变量，因为文件顶部会重新赋值。连接应开启 `autocommit`、没有未完成事务，并且不启用 `NO_BACKSLASH_ESCAPES`；不要用事务包裹脚本或使用客户端的 `--force` 选项跳过错误。
-4. 确认脚本返回 `Complete`，且迁移标记中的 `completed_at` 非空后，再启动使用 UTC JDBC/R2DBC 配置的新版本。检查实际部署的 `DATABASE_URL` 已同步 UTC 参数，待投影恢复消费后再开放业务入口。
-
-| 脚本顶部变量 | 必填值 |
-| --- | --- |
-| `@utc_datetime_migration_confirmation` | 完成停写及备份核验后填 `WRITES_STOPPED_AND_BACKUP_VERIFIED` |
-| `@hypervisor_maintenance_source_utc_offset` | 宿主机维护时间的历史固定偏移，例如 `+08:00` 或 `+00:00` |
-| `@instance_maintenance_source_utc_offset` | 实例维护时间的历史固定偏移，独立核对，例如 `+08:00` 或 `+00:00` |
-
-填好脚本后，可在仓库根目录用 MySQL 客户端执行。以下 `DB_HOST`、`DB_USER`、`DB_NAME` 是待替换的连接信息，密码通过客户端提示输入：
-
-```shell
-mysql --host=DB_HOST --port=3306 --user=DB_USER --password --database=DB_NAME < sql/migrations/migrate-time-columns-to-utc-datetime.sql
-```
-
-源偏移必须使用 `±HH:MM`，范围为 `-13:59` 至 `+14:00`，即使列全为空也要显式填写。
-脚本先在同一事务中将两个旧 `DATETIME` 维护时间按各自偏移转换为 UTC，并保存转换标记；
-其他旧 `TIMESTAMP(6)` 列则在 `time_zone='+00:00'` 的会话中改为 `DATETIME(6)`，保留同一绝对时刻对应的 UTC 值。
-迁移保留列的空值、默认值、`ON UPDATE` 和注释定义，不转换 `BIGINT` 时间字段、事件或快照载荷。
-脚本结束时恢复该连接原有的时区及 `group_concat_max_len`；之后的手工写入仍需自行保证 UTC 会话。
-
-迁移要求清单中的 48 个时间列存在且类型、精度符合预期，结构不匹配时会停止，需先核对实际结构。
-没有本迁移标记、但原 `TIMESTAMP` 列已被改为 `DATETIME` 时也会拒绝执行，必须先核对之前的转换方式和数据时区。
-较旧库缺少清单中的列时，应按实际结构制定迁移顺序，不能直接套用已改为 `DATETIME` 的新版本增量 DDL 后重跑。
-DDL 会隐式提交，部分 DDL 失败时要继续停写，排查后使用**完全相同的源偏移**重新运行脚本，
-不能直接重新启动旧时区应用。`_arcreactor_utc_datetime_migration` 保存源偏移、维护时间转换标记及完成时间；
-重跑会跳过已完成的转换，不能删除或编辑标记以强制重跑，否则可能重复扣减历史偏移。
-若从备份恢复，数据与迁移标记必须恢复到同一状态。脚本不由应用自动执行。
-
 ## R2DBC 投影与重建
 
 六类事件投影统一使用 `R2dbcProjection.atLeastOnceAsync`，通过公共 `projection-query` 配置读取 R2DBC
@@ -107,11 +131,6 @@ R2DBC 投影管理 timestamp offset、每个 persistence ID 的序号及回溯�
 | 租约 | `lease-rental-r2dbc-v1` | `lease_view` |
 | 订单 | `order-rental-r2dbc-v1` | `order_view` |
 
-旧库从 `workflow_version` 和 `resource_version` 升级时，先停止所有旧版应用节点。
-若缺少 `lease_view.created_at`，先执行依赖旧列名的[租约创建时间迁移](../sql/migrations/add-lease-created-at.sql)。
-然后执行一次[投影版本列改名脚本](../sql/migrations/rename-projection-version.sql)。
-脚本只改投影表的列名，保留原值和默认值，不转换 Actor 事件或快照。新库直接使用当前建表脚本。
-
 `InstanceWorkflowState` 和 `HypervisorState` 使用 `stateVersion` 记录 Actor 当前状态版本。
 `ReconcileInstanceForwardings`、`UpdateInstanceQos` 和 QoS 事件中的 `InstanceQosUpdate` 也使用 `stateVersion`。
 投影异步消费事件，读模型的 `projectionVersion` 可能滞后。需要校验 Actor 当前状态的命令应使用查询 Actor 得到的 `stateVersion`。
@@ -123,9 +142,8 @@ JDBC 事务中先提交，处理器成功完成后，R2DBC 投影再独立保存
 防止重复计数或覆盖较新状态。用户资源删除按版本条件执行，重复删除已不存在的记录不产生额外变化。
 投影只维护数据库读模型，不调用 Actor、OpenStack 或钱包接口。
 
-六类投影共用 [sql/persistence.sql](../sql/persistence.sql) 定义的
+六类投影共用 [V1 Pekko 持久化迁移](../db/migration/V1__create_pekko_persistence.sql) 定义的
 `pekko_projection_timestamp_offset_store` 和 `pekko_projection_management`，按投影名称及分片范围区分进度。
-新库直接使用该脚本初始化持久化表和投影进度表。
 
 重建投影需要完整事件日志，以及 `hypervisor_host`、`floating_ip` 的基础登记行。
 浮动 IP 投影不创建登记元数据，宿主机资源投影也要求对应的主机登记仍然存在。

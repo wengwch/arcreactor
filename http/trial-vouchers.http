@@ -1,10 +1,10 @@
 # local 环境的 /api 请求用 X-TEST-USERID 指定当前用户，/iapi 请求可匿名调用。
 # 其他环境的 /api 请求使用用户的 Bearer token，/iapi 请求使用 Authorization: Bearer {{iapiAccessToken}}。
-# 新建库执行 sql/hypervisors.sql、sql/rentals.sql 和 sql/coupons.sql。
+# 新库先完成 Flyway 迁移，见 docs/running.md 的数据库迁移说明。
 # 每个请求单独执行；创建租约会操作真实实例资源。
 @baseUrl = http://localhost:9001
 @userId = 8164096f-2945-4796-96cd-06897b514643
-@gpuType = demo-gpu-t4
+@gpuType = replace-with-gpu-type-id
 @couponId = replace-with-created-coupon-id
 @regionId = Test-SH-01
 @flavorId = replace-with-enabled-gpu-flavor-id

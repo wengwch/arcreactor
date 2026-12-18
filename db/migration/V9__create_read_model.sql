@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS user_cluster_project (
+CREATE TABLE user_cluster_project (
   user_id VARCHAR(255) NOT NULL,
   cluster_id VARCHAR(255) NOT NULL,
   name VARCHAR(512) NOT NULL,
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS user_cluster_project (
   PRIMARY KEY (user_id, cluster_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS user_region_share (
+CREATE TABLE user_region_share (
   user_id VARCHAR(255) NOT NULL,
   region_id VARCHAR(255) NOT NULL,
   share_id VARCHAR(255) NOT NULL COMMENT 'Logical share ID within the user',
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS user_region_share (
   PRIMARY KEY (user_id, share_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS user_region_network (
+CREATE TABLE user_region_network (
   user_id VARCHAR(255) NOT NULL,
   region_id VARCHAR(255) NOT NULL,
   os_project_id VARCHAR(255),
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS user_region_network (
   PRIMARY KEY (user_id, region_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS user_region_router (
+CREATE TABLE user_region_router (
   user_id VARCHAR(255) NOT NULL,
   region_id VARCHAR(255) NOT NULL,
   os_project_id VARCHAR(255),
@@ -72,9 +72,8 @@ CREATE TABLE IF NOT EXISTS user_region_router (
   PRIMARY KEY (user_id, region_id)
 ) ENGINE=InnoDB;
 
--- Hypervisor resources and confirmed instance counts are part of hypervisor_host; create it with sql/hypervisors.sql.
-
-CREATE TABLE IF NOT EXISTS instance_view (
+-- Hypervisor resources and confirmed instance counts are part of hypervisor_host (V3).
+CREATE TABLE instance_view (
   instance_id VARCHAR(255) PRIMARY KEY,
   request_id VARCHAR(255),
   name VARCHAR(255),
@@ -152,7 +151,7 @@ CREATE TABLE IF NOT EXISTS instance_view (
 ) ENGINE=InnoDB;
 
 -- QoS target history and the current target are registered atomically before remote submission.
-CREATE TABLE IF NOT EXISTS instance_qos_record (
+CREATE TABLE instance_qos_record (
   id VARCHAR(255) NOT NULL PRIMARY KEY,
   instance_id VARCHAR(255) NOT NULL,
   phase VARCHAR(32) NOT NULL COMMENT 'READY: registered target; EXPIRED; CANCELLED',
@@ -172,7 +171,7 @@ CREATE TABLE IF NOT EXISTS instance_qos_record (
 
 -- The current service-registered QoS target per instance, retained until replacement or expiry registration.
 -- Registered target rates are in instance_qos_record, referenced by record_id.
-CREATE TABLE IF NOT EXISTS instance_current_qos (
+CREATE TABLE instance_current_qos (
   id VARCHAR(255) NOT NULL PRIMARY KEY,
   instance_id VARCHAR(255) NOT NULL,
   record_id VARCHAR(255) NOT NULL COMMENT 'Current instance_qos_record ID',
@@ -186,7 +185,7 @@ CREATE TABLE IF NOT EXISTS instance_current_qos (
 ) ENGINE=InnoDB;
 
 -- One lifecycle record per claim on a floating IP, including failed and deleted mappings.
-CREATE TABLE IF NOT EXISTS port_forwarding (
+CREATE TABLE port_forwarding (
   floating_ip_id VARCHAR(255) NOT NULL,
   region_id VARCHAR(255) NOT NULL,
   os_floating_ip_id VARCHAR(255) NOT NULL,

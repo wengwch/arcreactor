@@ -446,10 +446,10 @@ LeaseTerminationStarted 保留当前租期。LeaseTerminationPrepared 清空当�
 `GET /api/v1/leases/{leaseId}/orders` 返回当前用户指定租约的全部订单，每项与订单详情结构一致，按 `order_view.created_at` 降序、`order_id` 升序排列。租约不存在、尚未投影或属于其他用户时返回业务 `code = 404`；租约存在但尚无订单投影时返回空列表。
 详情记录尚未投影或属于其他用户时返回业务 `code = 404`。
 
-建表使用 [sql/rentals.sql](../sql/rentals.sql)，金额列统一为 `DECIMAL(19,2)`，单位为元。
-租约、订单和体验券的日期时间列统一为 `DATETIME(6)`，保存 UTC 时间；连接配置和已有库切换步骤见[数据库时间](running.md#数据库时间)。
+租约和订单投影的金额列统一为 `DECIMAL(19,2)`，单位为元。
+租约、订单和体验券的日期时间列统一为 `DATETIME(6)`，保存 UTC 时间。连接配置见[数据库时间](running.md#数据库时间)。
 `total_amount` 在建表脚本中定义为 `DECIMAL(19,2) NOT NULL DEFAULT 0.00`，新租约的总计为 `0.00`。`PurchaseLocked` 和 `SettlementCompleted` 均携带 `totalAmount`，投影直接使用事件保存的总计，不对缺失字段补值或回填旧金额。
-六类投影共用 [sql/persistence.sql](../sql/persistence.sql) 定义的时间戳进度表 `pekko_projection_timestamp_offset_store` 和管理状态表 `pekko_projection_management`。
+六类投影共用 [V1 Pekko 持久化迁移](../db/migration/V1__create_pekko_persistence.sql) 定义的时间戳进度表 `pekko_projection_timestamp_offset_store` 和管理状态表 `pekko_projection_management`。
 
 初始化与重建流程见[统一投影说明](running.md#r2dbc-投影与重建)，重放追平后再开放业务入口。
 没有历史 R2DBC 进度的新投影名称会从保留的事件日志开始重放；已有读模型行通过 `projection_version` 去重，缺失的订单行由 `OrderCreated` 重建。租约投影若正等待该订单的 `PeriodStarted`，在订单行补齐后继续处理。
@@ -458,20 +458,18 @@ LeaseTerminationStarted 保留当前租期。LeaseTerminationPrepared 清空当�
 新投影不会自动补齐任意丢失的历史租期：如果 `lease_view.projection_version` 已达到或高于对应 `PeriodStarted` 的序号，旧事件会被跳过。此类缺失需要结合完整租约日志另行回填或有计划地重建租约读模型，仅重放订单或更换投影名称不足以恢复。
 排查订单缺失时，应结合该订单的事件日志、投影进度及失败日志确认原因；`lease_view` 停留在 `PROVISIONING` 或 `Order projection has not caught up` 只能说明租约投影暂时找不到匹配的订单行。
 
-租约创建时间直接取自 `LeaseCreated.createdAt`；Actor 响应直接使用状态中的 `createdAt`。投影不再通过事件信封时间或重复创建事件补齐历史数据，服务层也不再查询读模型补齐旧状态。新建或重建读模型时使用 [sql/rentals.sql](../sql/rentals.sql) 中的完整表结构。
+租约创建时间直接取自 `LeaseCreated.createdAt`，Actor 响应直接使用状态中的 `createdAt`。投影不再通过事件信封时间或重复创建事件补齐历史数据，服务层也不再查询读模型补齐旧状态。
 订单租期由租约事件投影写入，重建时需要重放相应租约事件；仅重放订单投影无法恢复租期。
 
 ## 租赁数据初始化
 
-使用 [hypervisors.sql](../sql/hypervisors.sql) 创建机型和时段价格规则表。即使没有配置任何折扣规则，也需要创建 `rental_price_rule`。使用 [rentals.sql](../sql/rentals.sql) 创建租约和订单投影表，使用 [coupons.sql](../sql/coupons.sql) 创建 `coupon` 和 `order_reservation` 业务表。
+按[数据库迁移](running.md#数据库迁移)流程运行 Flyway，租赁相关表由以下迁移创建。
 
-从 `trial_voucher` 旧表结构升级时，可在停写、备份并清空租约和订单投影后执行一次[合并增量脚本](../sql/migrations/migrate-rental-coupons-and-pricing.sql)。脚本会删除 `trial_voucher` 表、两张投影表中的旧体验券字段以及 `lease_view` 中的 `current_amount`、`pending_amount`、`settlement_amount` 和 `settlement_deduct_amount`，不迁移旧券及锁定记录。脚本还会删除 `instance_view.description`，将 `instance_view.remark` 改为 `TEXT` 并保留已有备注。新建数据库无需执行。
+- [V3 宿主机迁移](../db/migration/V3__create_hypervisors.sql) 创建机型和时段价格规则表。即使没有配置折扣规则，也需要 `rental_price_rule`。
+- [V7 优惠券迁移](../db/migration/V7__create_coupons.sql) 创建 `coupon` 和 `order_reservation` 业务表。重建投影时必须保留这两张表，支付重试按原订单 ID 读取锁定及结算结果。
+- [V8 租赁迁移](../db/migration/V8__create_rentals.sql) 创建 `lease_view` 和 `order_view` 投影表。
 
-已执行过旧版合并脚本的数据库只需补齐缺少的变更。检查上述四个金额列，仅对仍存在的列执行对应的删除语句。例如仅剩 `pending_amount` 时，执行 `ALTER TABLE lease_view DROP COLUMN pending_amount`。若仍有实例描述列，执行脚本中的 `ALTER TABLE instance_view`。不要重复执行整份脚本。
-
-本版按全新数据初始化。切换时使用空的租约和订单事件日志、快照及对应投影进度，旧版事件和快照无法直接重放。仅重建 `lease_view` 和 `order_view` 仍会读到旧数据。
-
-正常运行后，重建查询投影时保留 `coupon` 和 `order_reservation`，支付重试按原订单 ID 读取锁定及结算结果。
+首次初始化使用空库。这组迁移不转换旧版租约和订单事件、快照或投影进度，仅重建两张投影表无法解决旧事件的兼容问题。
 
 ## HTTP 接口
 

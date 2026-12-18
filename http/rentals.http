@@ -1,7 +1,7 @@
 # local 环境的 /api 请求使用 X-TEST-USERID，/iapi 请求可匿名调用。
 # 其他环境的 /api 请求使用用户的 Bearer token，/iapi 请求使用 Authorization: Bearer {{iapiAccessToken}}。
 # 每个内部租约请求都通过查询参数 userId 指定租约所有者。
-# 使用 sql/hypervisors.sql、sql/rentals.sql 和 sql/coupons.sql 建表，按 http/instances.http 准备实例资源配置。
+# 完成 Flyway 迁移后，按 http/instances.http 准备实例资源配置。
 # 钱包冻结和结算调用 FundWalletService；首期可选体验券，示例见 trial-vouchers.http。
 # 券仅支付首期，后续按正常方案钱包续租或恢复。首期券订单在本地锁券、返券或核销，不调用钱包。
 # 实例创建和删除复用现有工作流，操作真实 OpenStack 资源。
@@ -12,9 +12,9 @@
 @baseUrl = http://localhost:9001
 @regionId = Test-SH-01
 @userId = 8164096f-2945-4796-96cd-06897b514643
-@flavorId = demo-flavor-medium
-@imageCategoryId = demo-category-debian
-@hypervisorType = demo-hv-t4
+@flavorId = replace-with-enabled-flavor-id
+@imageCategoryId = replace-with-enabled-image-category-id
+@hypervisorType = replace-with-matching-hypervisor-type-id
 @instanceName = test-instance-003
 @instanceId = 68aff3e5-cf9a-4042-a9f8-40ad0ec98155
 @requestId = rental-example-003

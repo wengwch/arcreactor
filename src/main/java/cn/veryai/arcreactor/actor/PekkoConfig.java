@@ -11,12 +11,14 @@ import cn.veryai.arcreactor.service.OrderPaymentService;
 import org.apache.pekko.actor.typed.ActorSystem;
 import org.apache.pekko.actor.typed.javadsl.Behaviors;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 class PekkoConfig {
   @Bean
+  @DependsOnDatabaseInitialization
   ActorSystem<Void> actorSystem() {
     return ActorSystem.create(Behaviors.empty(), "cloud-resource-manager");
   }

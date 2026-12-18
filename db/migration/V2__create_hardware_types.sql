@@ -1,16 +1,16 @@
-CREATE TABLE IF NOT EXISTS cpu_type (
+CREATE TABLE cpu_type (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   PRIMARY KEY (id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS disk_type (
+CREATE TABLE disk_type (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   PRIMARY KEY (id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS gpu_driver (
+CREATE TABLE gpu_driver (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   vendor_name VARCHAR(255),
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS gpu_driver (
   UNIQUE KEY uk_gpu_driver_name_version (name, version)
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS gpu_type (
+CREATE TABLE gpu_type (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   vendor_name VARCHAR(255),
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS gpu_type (
   CONSTRAINT fk_gpu_type_gpu_driver FOREIGN KEY (gpu_driver_id) REFERENCES gpu_driver (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS ram_type (
+CREATE TABLE ram_type (
   id VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
   PRIMARY KEY (id)

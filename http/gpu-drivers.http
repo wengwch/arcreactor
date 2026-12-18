@@ -1,5 +1,5 @@
 # local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
-# 新建库先执行 sql/hardware-types.sql 和 sql/hypervisors.sql，再执行 sql/openstack.sql。
+# 新库先完成 Flyway 迁移，见 docs/running.md 的数据库迁移说明。
 @baseUrl = http://localhost:9001
 @gpuDriverId = db75c358-1ec4-4f26-802d-d95d6b12f9b6
 @regionId = Test-SH-01
