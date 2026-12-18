@@ -1481,6 +1481,16 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 
 宿主机类型通过 `regionId` 指定所属区域，数据库列为 `hypervisor_type.region_id`。已有数据库在部署前执行 [区域字段迁移脚本](../sql/migrations/add-hypervisor-type-region-id.sql)。旧记录的区域初始为 `NULL`，可通过 `PUT /iapi/v1/hypervisor-types/{id}` 配置。
 
+宿主机类型和 GPU 类型分别通过布尔字段 `madeInChina` 标记是否为中国制造。两个标识由管理员独立设置，不根据厂商或关联关系推断，也不影响定价和调度。
+
+公开和内部的宿主机类型、GPU 类型列表都支持可选查询参数 `madeInChina`。传 `true` 只返回标记为中国制造的类型，传 `false` 只返回未标记的类型，省略时不按此字段筛选。
+
+`GET /api/v1/hypervisor-types` 只按宿主机类型自身的标识筛选，可与 `regionId`、`gpuVendorCode` 组合使用。如需查询关联 GPU 的标识，可用 `gpuTypeId` 匹配 `GET /api/v1/gpu-types` 返回的 `id`，读取对应的 `madeInChina`。
+
+内部接口 `/iapi/v1/hypervisor-types` 和 `/iapi/v1/gpu-types` 的列表、详情、创建和更新响应均返回各自的 `madeInChina`。创建和 PUT 更新时，传入 `"madeInChina": true` 表示标记为中国制造，省略该字段按 `false` 保存，显式传入 `null` 会被拒绝。
+
+已有数据库在部署前执行 [中国制造标识迁移脚本](../sql/migrations/add-made-in-china-to-hardware-types.sql)。`hypervisor_type.made_in_china` 和 `gpu_type.made_in_china` 的已有记录默认均为 `false`，可按实际情况修改。
+
 宿主机元数据和资源账目统一保存在 `hypervisor_host`，调度直接查询该表。
 `HypervisorProjection` 的投影名为 `hypervisor-resource-r2dbc-v1`，共用查询配置、R2DBC 进度及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)。
 宿主机查询统一通过 `HypervisorHostRepo` 和 `HypervisorHostMapper`；调度候选复用
@@ -1504,7 +1514,7 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 
 维护操作按以下顺序执行：
 
-1. 人工同步 OpenStack 数据，将 CPU、内存、磁盘的总量和占用写入维护中的 `hypervisor_host`。
+1. 人工同步 OpenStack 数据，将 CPU、内存、磁盘的总量和占用写入维护中的 `hypervisor_host`，并将 `used_gpus` 重置为 `0`。
 2. 人工修改主机类型和 GPU 数量，直接保存到主机表。
 3. 调用 `PUT /iapi/v1/hypervisor-hosts/{id}/enable`，服务读取主机记录，先发送 `UpdateCapacity`，
    收到成功回复后再发送 `EnableHypervisor`。
@@ -1513,7 +1523,7 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 接受 `UpdateCapacity`，通过 `CapacityUpdated` 一并持久化总容量和基础占用，投影更新主机资源及版本。
 基础占用取提交时主机表的 `used_*`，保存为 Actor 的 `baselineUsage`；重启从事件或快照恢复，
 不会重新查询 OpenStack 并重复叠加。内存总量和占用均按 MB 除以 1024 换算为 GB，使用整数除法。
-Nova 的主机接口不提供 GPU 容量、占用，同步时保留主机表中的 GPU 数值，GPU 数量由人工配置。
+Nova 的主机接口不提供 GPU 容量和占用。单台同步和区域批量同步都会将本次同步到的维护中主机的 `used_gpus` 清零，保留人工配置的 `gpus` 和 `gpu_type`，不修改 `reserved_gpu`。重新启用时，Actor 以零作为 GPU 基础占用。同步前应确认没有其他系统占用该主机的 GPU。
 
 进入维护前必须释放全部预留及分配；同步前还需确认没有在途的 Nova 创建、删除请求。
 Actor 的计数为空不能证明外部操作已经结束。

@@ -75,8 +75,8 @@
         name is initialized only on insert. Refreshes preserve name, description,
         hypervisor_type, cpu_type, ram_type, disk_type, gpu_type and gpus.
         Sync stages CPU, memory and disk totals/usage for the next UpdateCapacity command.
-        GPU fields remain locally configured; reservations, running_vms and projection_version
-        are maintained by the actor projection and are not changed by manual sync.
+        Sync resets used_gpus to zero and leaves reservations, running_vms and
+        projection_version under the actor projection's control.
     -->
     <insert id="upsertFromOpenstack">
         INSERT INTO hypervisor_host (
@@ -97,6 +97,7 @@
             used_vcpus = IF(hypervisor_status = 'MAINTENANCE', VALUES(used_vcpus), used_vcpus),
             used_ram = IF(hypervisor_status = 'MAINTENANCE', VALUES(used_ram), used_ram),
             used_disk = IF(hypervisor_status = 'MAINTENANCE', VALUES(used_disk), used_disk),
+            used_gpus = IF(hypervisor_status = 'MAINTENANCE', 0, used_gpus),
             status = IF(hypervisor_status = 'MAINTENANCE', VALUES(status), status),
             state = IF(hypervisor_status = 'MAINTENANCE', VALUES(state), state)
     </insert>

@@ -34,15 +34,16 @@ public class HypervisorTypeController {
 
     @Operation(
         summary = "查询宿主机类型列表",
-        description = "查询已启用的宿主机类型及其 CPU 和 GPU 详情，可按 regionId 和 gpuVendorCode 筛选，按 orderIdx 升序排列。")
+        description = "查询已启用的宿主机类型及其 CPU 和 GPU 详情，可按 regionId、gpuVendorCode 和宿主机类型自身的 madeInChina 筛选，按 orderIdx 升序排列。")
     @GetMapping
     public List<HypervisorTypeView> list(
             @RequestParam(value = "gpuVendorCode", required = false) String gpuVendorCode,
-            @RequestParam(value = "regionId", required = false) String regionId) {
+            @RequestParam(value = "regionId", required = false) String regionId,
+            @RequestParam(value = "madeInChina", required = false) Boolean madeInChina) {
         String vendorCode = StringUtils.stripToNull(gpuVendorCode);
         String requestedRegionId = StringUtils.stripToNull(regionId);
         Map<String, Integer> availableGpuByType = maxAvailableGpuByType();
-        return service.list().stream()
+        return service.list(madeInChina).stream()
                 .filter(HypervisorTypeEntity::isEnabled)
                 .filter(type -> requestedRegionId == null || requestedRegionId.equals(type.getRegionId()))
                 .sorted(Comparator.comparingInt(HypervisorTypeEntity::getOrderIdx))

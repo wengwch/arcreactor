@@ -39,14 +39,25 @@ Accept: application/json
 
 ### 创建关联驱动的 GPU 类型
 # gpuDriverId 可省略。PUT 更新 GPU 类型时，省略该字段或传 null 会解除关联。
+# madeInChina 标记该 GPU 类型是否为中国制造。创建和更新时省略均按 false 保存。
 POST {{baseUrl}}/iapi/v1/gpu-types
 Content-Type: application/json
 Accept: application/json
 
 {
   "name": "示例 GPU 类型",
+  "madeInChina": false,
   "gpuDriverId": "{{gpuDriverId}}"
 }
+
+### 公开查询标记为中国制造的 GPU 类型
+# 传 false 只返回未标记的类型，省略 madeInChina 时不按此字段筛选。
+GET {{baseUrl}}/api/v1/gpu-types?madeInChina=true
+Accept: application/json
+
+### 内部查询未标记为中国制造的 GPU 类型
+GET {{baseUrl}}/iapi/v1/gpu-types?madeInChina=false
+Accept: application/json
 
 ### 创建关联驱动的镜像配置
 # 创建和 PUT 更新镜像时可传 gpuDriverId。PUT 省略该字段或传 null 会解除关联。

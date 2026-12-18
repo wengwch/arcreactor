@@ -40,6 +40,8 @@ public class HypervisorTypeView {
     private int diskUnit;
     private boolean enabled;
     private boolean privately;
+    @Schema(description = "宿主机类型是否标记为中国制造。")
+    private boolean madeInChina;
 
     private BigDecimal originalHourlyPayPrice;
     private BigDecimal originalDailyPayPrice;

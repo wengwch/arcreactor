@@ -31,10 +31,11 @@ public class InternalGpuTypeController {
 
     @Operation(
         summary = "查询GPU 类型列表",
-        description = "查询已配置的GPU 类型列表。")
+        description = "查询已配置的 GPU 类型，可按 madeInChina 筛选，省略时不限。")
     @GetMapping
-    public List<GpuTypeEntity> list() {
-        return service.list();
+    public List<GpuTypeEntity> list(
+            @RequestParam(value = "madeInChina", required = false) Boolean madeInChina) {
+        return service.list(madeInChina);
     }
 
     @Operation(

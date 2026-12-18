@@ -34,7 +34,7 @@ public class InternalDataSyncController {
     @Operation(
         summary = "同步宿主机",
         description = "传入 regionId 时仅同步指定区域，不传时同步所有已启用区域。"
-                + "从 OpenStack 同步宿主机，更新维护状态下的容量和占用信息。")
+                + "从 OpenStack 同步宿主机。已有主机仅在维护状态下更新容量与占用，GPU 已用数量清零，保留人工配置的 GPU 数量和类型。")
     @ApiResponse(responseCode = "204", description = "同步完成")
     @PostMapping("/hypervisors")
     public ResponseEntity<Void> syncHypervisors(

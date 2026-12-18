@@ -34,8 +34,14 @@ public class HypervisorTypeService {
     private final GpuTypeRepo gpuTypeRepo;
 
 
-    public List<HypervisorTypeEntity> list() {
-        return repo.findAll();
+    public List<HypervisorTypeEntity> list(Boolean madeInChina) {
+        List<HypervisorTypeEntity> types = repo.findAll();
+        if (madeInChina == null) {
+            return types;
+        }
+        return types.stream()
+                .filter(type -> type.isMadeInChina() == madeInChina)
+                .toList();
     }
 
     public HypervisorTypeEntity get(String id) {

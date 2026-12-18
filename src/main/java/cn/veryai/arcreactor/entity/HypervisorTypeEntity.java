@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.entity;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.FieldNameConstants;
 
@@ -26,6 +27,8 @@ public class HypervisorTypeEntity {
     private int diskUnit;
     private boolean enabled;
     private boolean privately;
+    @Schema(description = "宿主机类型是否标记为中国制造。")
+    private boolean madeInChina;
 
     private BigDecimal originalHourlyPayPrice;
     private BigDecimal originalDailyPayPrice;

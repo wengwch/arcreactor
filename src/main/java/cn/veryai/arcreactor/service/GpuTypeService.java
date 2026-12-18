@@ -24,8 +24,14 @@ public class GpuTypeService {
     private final GpuTypeRepo repo;
     private final GpuDriverRepo gpuDriverRepo;
 
-    public List<GpuTypeEntity> list() {
-        return repo.findAll();
+    public List<GpuTypeEntity> list(Boolean madeInChina) {
+        List<GpuTypeEntity> types = repo.findAll();
+        if (madeInChina == null) {
+            return types;
+        }
+        return types.stream()
+                .filter(type -> type.isMadeInChina() == madeInChina)
+                .toList();
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

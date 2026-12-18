@@ -42,7 +42,7 @@ public class InternalHypervisorHostController {
 
   @Operation(
       summary = "同步宿主机资源",
-      description = "从 OpenStack 同步指定宿主机的容量和占用信息；仅维护状态下执行同步。")
+      description = "仅同步维护状态的宿主机。从 OpenStack 更新 CPU、内存和磁盘的容量与占用，将 GPU 已用数量清零，保留人工配置的 GPU 数量和类型。")
   @ApiResponse(responseCode = "204", description = "请求处理完成，无响应体")
   @PostMapping("/{id}/sync")
   public ResponseEntity<Void> sync(@PathVariable("id") String id) {

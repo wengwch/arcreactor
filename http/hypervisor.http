@@ -1,4 +1,28 @@
 # local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
+# 同步前确认没有外部 GPU 占用。单台和批量同步均会清零维护中主机的 used_gpus，保留 gpus、gpu_type 和 reserved_gpu。
+
+### 创建标记为中国制造的宿主机类型
+# madeInChina 与 GPU 类型的同名字段独立。创建和 PUT 更新时省略均按 false 保存。
+POST http://localhost:9001/iapi/v1/hypervisor-types
+Content-Type: application/json
+
+{
+  "name": "示例宿主机类型",
+  "madeInChina": true,
+  "enabled": false
+}
+
+### 公开查询指定区域内已启用且标记为中国制造的宿主机类型
+# madeInChina 只筛选宿主机类型自身的标识，可与 regionId、gpuVendorCode 组合使用。
+GET http://localhost:9001/api/v1/hypervisor-types?regionId=Test-SH-01&madeInChina=true
+Accept: application/json
+
+### 内部查询标记为中国制造的宿主机类型，包含未启用的类型
+GET http://localhost:9001/iapi/v1/hypervisor-types?madeInChina=true
+Accept: application/json
+
+### 同步指定宿主机，仅在 MAINTENANCE 状态下生效
+POST http://localhost:9001/iapi/v1/hypervisor-hosts/37a385cc-926d-4e4d-9d7a-5dd7f447a007/sync
 
 ### 通过内部接口同步区域宿主机
 POST http://localhost:9001/iapi/v1/data-sync/hypervisors?regionId=Test-SH-01

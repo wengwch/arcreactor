@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -38,10 +39,11 @@ public class InternalHypervisorTypeController {
 
     @Operation(
         summary = "查询宿主机类型列表",
-        description = "查询宿主机类型列表，按配置的排序值、名称和 ID 排序。")
+        description = "可按宿主机类型自身的 madeInChina 筛选，省略时不限，按配置的排序值、名称和 ID 排序。")
     @GetMapping
-    public List<HypervisorTypeEntity> list() {
-        return service.list().stream()
+    public List<HypervisorTypeEntity> list(
+            @RequestParam(value = "madeInChina", required = false) Boolean madeInChina) {
+        return service.list(madeInChina).stream()
                 .sorted(Comparator.comparingInt(HypervisorTypeEntity::getOrderIdx)
                         .thenComparing(HypervisorTypeEntity::getName)
                         .thenComparing(HypervisorTypeEntity::getId))

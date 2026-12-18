@@ -60,6 +60,7 @@ Accept: application/json
 
 ### 3. 匿名查询宿主机类型，确认列表中包含规格引用的类型
 # 接口仅返回 enabled=true 的类型，按 orderIdx 升序排列。可追加 ?regionId={{regionId}} 筛选所属区域。
+# 可按 madeInChina=true 或 false 筛选宿主机类型，省略时不限。关联 GPU 的标识可通过 gpuTypeId 在 GPU 类型列表中查询。
 GET {{baseUrl}}/api/service-a/api/v1/hypervisor-types
 Accept: application/json
 

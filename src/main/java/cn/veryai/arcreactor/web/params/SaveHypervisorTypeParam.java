@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.web.params;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import lombok.Data;
 
@@ -33,6 +34,9 @@ public class SaveHypervisorTypeParam {
     private Boolean enabled = true;
     @NotNull
     private Boolean privately = false;
+    @NotNull
+    @Schema(description = "宿主机类型是否标记为中国制造，独立于关联 GPU 类型的标识。", defaultValue = "false")
+    private Boolean madeInChina = false;
     @DecimalMin("0")
     @Digits(integer = 13, fraction = 6)
     private BigDecimal originalHourlyPayPrice;

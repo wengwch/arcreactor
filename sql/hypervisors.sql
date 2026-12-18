@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS hypervisor_type (
   disk_unit INT NOT NULL DEFAULT 0,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   privately BOOLEAN NOT NULL DEFAULT FALSE,
+  made_in_china BOOLEAN NOT NULL DEFAULT FALSE COMMENT '是否为中国制造',
   original_hourly_pay_price DECIMAL(19,6),
   original_daily_pay_price DECIMAL(19,6),
   original_weekly_pay_price DECIMAL(19,6),
