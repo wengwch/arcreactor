@@ -37,7 +37,9 @@ java --add-opens=java.base/java.lang=ALL-UNNAMED -jar target/arcreactor-0.0.1-SN
 Flyway 统一管理项目根目录 [db/migration](../db/migration) 中的版本化 SQL。
 `local` 和 CLI 都从工作目录读取 `filesystem:db/migration`。在 IntelliJ IDEA 中运行时，
 将 **Working directory** 设为项目根目录（`$PROJECT_DIR$`），无需手动复制 SQL。
-Maven 也会把迁移脚本打包到 `classpath:db/migration`。如需在项目目录外以 `local` 运行打包后的 JAR，
+Maven 将迁移脚本打包到 JAR 的 `BOOT-INF/classes/db/migration/`。测试容器只部署 JAR，
+`test` 继承 [默认配置](../src/main/resources/application.yaml) 的 `classpath:db/migration`，无需挂载源码目录。
+如需在项目目录外以 `local` 运行打包后的 JAR，
 设置 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 使用包内脚本。
 V1 至 V9 在空库中创建 32 张表，包含 Pekko 事件日志、快照、投影进度和业务表。
 Flyway 单独维护 `flyway_schema_history`，后续迁移只执行尚未应用的版本。
@@ -45,10 +47,11 @@ Flyway 单独维护 `flyway_schema_history`，后续迁移只执行尚未应用�
 | Spring profile | 启动时迁移 | 使用方式 |
 | --- | --- | --- |
 | `local` | 开启 | Spring Boot 复用 JDBC 数据源，迁移成功后才创建 Pekko ActorSystem |
-| 未指定或其他环境（含 `test`、`prod`） | 关闭 | 先用 Flyway CLI 迁移，再部署应用 |
+| `test` | 开启 | 启动时执行 JAR 内的迁移脚本 |
+| 未指定或其他环境（含 `prod`） | 关闭 | 先用 Flyway CLI 迁移，再部署应用 |
 
-[默认配置](../src/main/resources/application.yaml) 关闭启动迁移，仅在 [本地配置](../src/main/resources/application-local.yaml) 中启用。
-可用 `SPRING_FLYWAY_ENABLED` 覆盖启动开关。
+可用 `SPRING_FLYWAY_ENABLED` 覆盖启动开关。测试容器若曾设置 `SPRING_FLYWAY_LOCATIONS=filesystem:db/migration`，
+需移除该覆盖，以使用 JAR 内的脚本。
 
 ### 首次初始化
 
@@ -58,7 +61,12 @@ Flyway 单独维护 `flyway_schema_history`，后续迁移只执行尚未应用�
 3. 本地开发时设置 `SPRING_PROFILES_ACTIVE=local` 后启动应用即可建表。迁移完成后按实际环境配置硬件类型、
    OpenStack 集群、区域、镜像、规格和网络。
 
-如果库中已有表但没有 Flyway 历史记录，自动迁移会停止，即使所有表都没有数据。开发时建议先保留原库，另建空库初始化。
+默认情况下，如果库中已有表但没有 Flyway 历史记录，自动迁移会停止，即使所有表都没有数据。
+当前[测试配置](../src/main/resources/application-test.yaml)临时开启了 V9 自动基线。
+空库仍从 V1 开始执行。接管已有表且没有 Flyway 历史的测试库时，启动前须确认其结构与 V1 至 V9 的结果一致，
+否则 Flyway 会跳过本应执行的建表脚本。确认接管成功后，移除 `baseline-on-migrate` 和 `baseline-version` 两项临时配置。
+
+开发时建议先保留原库，另建空库初始化。
 确需保留已有库时，先备份并核对全部表、索引、约束、UTC 时间值和 Pekko 数据兼容性。
 **仅当库已等价于 V1 至 V9 的结果时**，才可使用下文的 CLI 配置执行一次
 `flyway -baselineVersion=9 baseline`，再执行 `flyway migrate`。标记版本只登记历史，不会补建缺失对象或转换数据。

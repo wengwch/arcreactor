@@ -2,8 +2,7 @@
 spring:
   flyway:
     enabled: true
-    locations: filesystem:db/migration
-    # 临时接管已有开发库，确认 V9 基线登记成功后删除以下两项。
+    # 临时接管已有测试库，确认 V9 基线登记成功后删除以下两项。
     baseline-on-migrate: true
     baseline-version: 9
   application:
