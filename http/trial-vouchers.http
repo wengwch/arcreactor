@@ -45,15 +45,15 @@ Accept: application/json
 }
 
 ### 用户查询自己的体验券
-# 不传 available 和 gpuType 时，返回所有状态及 GPU 类型的券。
+# 不传 available 和 flavorId 时，返回所有状态及 GPU 类型的券。
 GET {{baseUrl}}/api/v1/trial-vouchers
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
-### 查询指定 GPU 类型可用的体验券
-# available=true 仅返回当前可用的券。gpuType 同时匹配指定类型的券和通用券。
-# 两个参数均可单独使用；gpuType 传单个 GPU 类型 ID。
-GET {{baseUrl}}/api/v1/trial-vouchers?available=true&gpuType={{gpuType}}
+### 查询指定规格当前可用的体验券
+# available 和 flavorId 均可单独使用。传入 flavorId 时，按规格的 GPU 类型和卡数筛选，通用券也受卡时限制。
+# 4 卡规格保留 4 卡时及以上的匹配券。直接指定 couponId 创建租约时也会预校验卡时数。
+GET {{baseUrl}}/api/v1/trial-vouchers?available=true&flavorId={{flavorId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
@@ -94,7 +94,7 @@ Accept: application/json
 # 同一 requestId 重试返回原租约；不同订单不能使用已锁定或已核销的券。
 # 顶层 unit 必填（HOUR/DAY/WEEK/MONTH），普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
 # 首期按 ceil(hours × 60 / GPU 数量) 分钟计算。4 个 GPU 小时用于 2 张 GPU 可运行 120 分钟。
-# 1 个 GPU 小时用于 16 张 GPU 时，首期为 4 分钟。到期后整券核销，提前 1 秒退租则返券。
+# 4 个 GPU 小时用于 4 张 GPU 可运行 60 分钟。用于 8 张 GPU 时预校验返回业务码 12016，不锁券。
 # 首期券订单金额为 0.00，不取价或调用钱包；后续订单按正常方案取价、冻结和扣款。
 # autoRenew=true 时首期结束后自动钱包续租；改为 false 则首期到期后自动删除实例。
 POST {{baseUrl}}/api/v1/leases

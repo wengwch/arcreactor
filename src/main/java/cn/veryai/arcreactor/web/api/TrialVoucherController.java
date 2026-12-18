@@ -1,7 +1,7 @@
 package cn.veryai.arcreactor.web.api;
 
-import cn.veryai.arcreactor.vo.TrialVoucherView;
 import cn.veryai.arcreactor.service.CouponService;
+import cn.veryai.arcreactor.vo.TrialVoucherView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -22,13 +22,14 @@ public class TrialVoucherController {
 
     @Operation(
         summary = "查询体验券列表",
-        description = "查询当前用户的体验券。available=true 仅返回当前可用的券，false 返回包括未生效在内的不可用券，省略则返回全部状态。gpuType 按 GPU 类型 ID 筛选，同时包含通用券。")
+        description = "查询当前用户的体验券。available=true 仅返回当前可用的券，false 返回包括未生效在内的不可用券，省略则返回全部状态。"
+                + "指定 flavorId 时，仅返回适用该规格 GPU 类型且券面 GPU 小时数不低于 GPU 数量的券。通用券也需满足卡时要求。")
     @GetMapping
     public List<TrialVoucherView> list(
             @CurrentSecurityContext(expression = "authentication.name") String userId,
             @RequestParam(name = "available", required = false) Boolean available,
-            @RequestParam(name = "gpuType", required = false) String gpuType) {
-        return service.list(userId, available, gpuType);
+            @RequestParam(name = "flavorId", required = false) String flavorId) {
+        return service.list(userId, available, flavorId);
     }
 
     @Operation(

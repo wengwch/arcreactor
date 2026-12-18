@@ -112,7 +112,9 @@ ID 与创建时间由服务生成，券面 GPU 小时数必须为正整数。发
 
 体验券列表和详情通过 `gpuType` 返回适用的 GPU 类型范围，通过 `hours` 返回 `coupon.benefit` 中的券面 GPU 小时额度。订单的 `order_reservation.pricing_context` 保存实例的 GPU 类型和数量。
 
-创建租约时，`CouponService` 核对实例规格与宿主机类型的 GPU 类型，预校验券的归属、适用范围和状态。首次锁券时，在行锁下再次校验购买场景、GPU 类型、GPU 数量和有效期，要求 `valid_from <= 当前时间 < expires_at`。校验通过后，将券面 GPU 小时数乘以 60，再除以实例的 GPU 数量，最后向上取整到分钟。指定券失败时禁止切换到钱包购买。
+创建租约时，`CouponService.validateForLease()` 核对实例规格与宿主机类型的 GPU 类型，预校验券的归属、适用范围和状态。体验券的券面 GPU 小时数须大于或等于规格的 GPU 数量，通用券同样适用。卡时不足时返回业务码 `12016`（`COUPON_TRIAL_HOURS_INSUFFICIENT`），不创建租约或锁券，也不切换到钱包购买。
+
+首次锁券时，在行锁下再次校验购买场景、GPU 类型、GPU 数量和有效期，要求 `valid_from <= 当前时间 < expires_at`。锁券时不重复校验卡时门槛。校验通过后，将券面 GPU 小时数乘以 60，再除以实例的 GPU 数量，最后向上取整到分钟。
 
 后续续租或暂停后恢复使用正常方案，按钱包价格冻结和结算。未选择体验券时，首期也使用正常方案。
 
@@ -125,7 +127,7 @@ ID 与创建时间由服务生成，券面 GPU 小时数必须为正整数。发
   autoRenew=false：进入 TERMINATING，整券核销与实例删除独立推进
 ```
 
-例如，1 个 GPU 小时用于 8 张 GPU 时，首期运行 `ceil(60 / 8) = 8` 分钟。若正常方案为 DAY × 1 且 `autoRenew=true`，下一期按 1 天的钱包报价购买。
+例如，9 个 GPU 小时用于 8 张 GPU 时，首期运行 `ceil(9 × 60 / 8) = 68` 分钟。若正常方案为 DAY × 1 且 `autoRenew=true`，下一期按 1 天的钱包报价购买。
 
 首期体验券订单跳过钱包价格查询、冻结和扣款。`coupon.locked_order_id` 使用普通索引，允许多张券绑定同一订单。每张券同一时间只能由一笔订单锁定。
 
@@ -135,8 +137,6 @@ ID 与创建时间由服务生成，券面 GPU 小时数必须为正整数。发
 | 正常到期，包括完整租期不足 5 分钟 | 整张核销，状态为 `USED` |
 | 提前结束且已使用满 5 分钟 | 整张核销，状态为 `USED`，剩余时长不返还 |
 
-1 个 GPU 小时用于 16 张 GPU 时，首期为 4 分钟。运行满 4 分钟即核销，若在 3 分 59 秒退租则返还整张券。
-
 已成功锁定的同一订单重试，即使券已过期也返回原结果。原订单的迟到请求不会重新锁定已返还的券，也不会影响该券后续绑定的新订单。
 数据库异常保留原操作重试。锁券时明确的券归属、GPU 类型、状态或绑定错误使订单进入 REJECTED，租约终止并推进资源清理。拒绝原因可从订单查询，触发租约终止时由终止业务事件保存相应原因。
 
@@ -145,9 +145,13 @@ ID 与创建时间由服务生成，券面 GPU 小时数必须为正整数。发
 订单的 `couponIds` 记录成功锁定过的券，返券后仍保留这笔历史记录。查看券的当前状态和绑定订单请查询券详情中的 `status` 和 `lockedOrderId`。锁券失败时可通过订单的 `error` 查看原因。
 
 用户通过 `GET /api/v1/trial-vouchers` 和 `GET /api/v1/trial-vouchers/{id}` 查询自己的体验券。
-公开列表支持可选参数 `available` 和 `gpuType`，两个条件同时传入时取交集。
+公开列表支持可选参数 `available` 和 `flavorId`，两个条件同时传入时取交集。列表按创建时间降序、ID 升序排列。
 `available=true` 仅返回当前状态为 `AVAILABLE` 的券。`available=false` 返回未生效、已过期、锁定、已使用和禁用的券。省略时返回全部状态。
-`gpuType` 为单个 GPU 类型 ID，返回支持该类型的券和适用于所有 GPU 类型的通用券；省略或空白时不按类型筛选。列表按创建时间降序、ID 升序排列。
+
+传入单个 `flavorId` 时，服务端按规格的 GPU 类型和卡数筛选。券必须适用该 GPU 类型或为通用券，并且券面 GPU 小时数必须大于或等于规格卡数。例如，4 卡规格会显示支持该类型的 4 卡时券，过滤掉 3 卡时券。纯 CPU 规格或缺少 GPU 类型的规格返回空列表。规格不存在或已停用时返回业务码 `10901`。
+
+省略 `flavorId` 或传入空白值时，列表不按 GPU 类型或卡时数筛选。直接指定 `couponId` 创建租约时仍会按所选规格预校验卡时数。发券参数和券响应中的 `gpuType` 保持不变。
+
 内部服务通过 `POST /iapi/v1/trial-vouchers` 发券，在请求体中填写持券人的 `userId`。
 内部列表 `GET /iapi/v1/trial-vouchers` 的 `userId` 可选，可按 `status` 筛选；省略时查询所有用户的券。详情 `GET /iapi/v1/trial-vouchers/{id}` 和禁用 `POST /iapi/v1/trial-vouchers/{id}/disable` 仍须传入查询参数 `userId`。
 可用 `status=NOT_STARTED` 查询尚未生效的券。仅 `NOT_STARTED` 和 `AVAILABLE` 允许禁用。已锁定、已核销的券不能通过管理接口释放或重新启用。请求示例见 [http/trial-vouchers.http](../http/trial-vouchers.http)。

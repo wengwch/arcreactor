@@ -16,6 +16,7 @@ import cn.veryai.arcreactor.entity.CouponEntity.TrialBenefit;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.mapper.CouponMapper;
+import cn.veryai.arcreactor.repo.FlavorRepo;
 import cn.veryai.arcreactor.repo.GpuTypeRepo;
 import cn.veryai.arcreactor.repo.HypervisorTypeRepo;
 import cn.veryai.arcreactor.vo.TrialVoucherView;
@@ -48,6 +49,7 @@ import tools.jackson.core.JacksonException;
 @Transactional(readOnly = true)
 public class CouponService {
     private final CouponMapper couponMapper;
+    private final FlavorRepo flavors;
     private final GpuTypeRepo gpuTypes;
     private final HypervisorTypeRepo hypervisorTypes;
     private final Clock clock;
@@ -101,17 +103,22 @@ public class CouponService {
         return TrialVoucherView.from(coupon, now);
     }
 
-    public List<TrialVoucherView> list(String userId, Boolean available, String gpuType) {
-        String gpuTypeId = StringUtils.trimToNull(gpuType);
-        if (StringUtils.isBlank(userId)
-                || gpuTypeId != null && (gpuTypeId.length() > 255 || gpuTypeId.contains(","))) {
+    public List<TrialVoucherView> list(String userId, Boolean available, String flavorId) {
+        String id = StringUtils.trimToNull(flavorId);
+        if (StringUtils.isBlank(userId) || id != null && (id.length() > 255 || id.contains(","))) {
             throw new BaseException(ErrorCode.COUPON_INVALID_REQUEST);
+        }
+        var flavor = id == null ? null : flavors.findById(id);
+        if (id != null) {
+            if (flavor == null || !flavor.isEnabled()) throw new BaseException(ErrorCode.FLAVOR_NOT_FOUND);
+            if (flavor.getGpus() <= 0 || StringUtils.isBlank(flavor.getGpuTypeId())) return List.of();
         }
         Instant now = now();
         return couponMapper.list(userId, CouponType.TRIAL, null, now).stream()
                 .filter(c -> available == null || available == c.isAvailable(now))
-                .filter(c -> gpuTypeId == null || matchesGpuType(c.couponConditions(), gpuTypeId))
                 .map(c -> TrialVoucherView.from(c, now))
+                .filter(v -> flavor == null || v.hours() >= flavor.getGpus()
+                        && matchesGpuType(v.gpuType(), flavor.getGpuTypeId()))
                 .toList();
     }
 
@@ -162,7 +169,6 @@ public class CouponService {
         }
     }
 
-    /** Fast API feedback only. First acquisition under the row lock checks eligibility again. */
     public List<String> validateForLease(InstanceSpec spec, List<String> couponIds) {
         try {
             requireCouponIds(couponIds);
@@ -177,7 +183,10 @@ public class CouponService {
             }
             Instant at = now();
             for (var coupon : selected) {
-                requireEligible(coupon, gpuTypeId, spec.gpuCount(), PurchaseScene.INITIAL, at);
+                var eligible = requireEligible(coupon, gpuTypeId, spec.gpuCount(), PurchaseScene.INITIAL, at);
+                if (eligible.benefit() instanceof TrialBenefit trial && trial.gpuHours() < spec.gpuCount()) {
+                    throw new Rejected(ErrorCode.COUPON_TRIAL_HOURS_INSUFFICIENT);
+                }
             }
             // Keep request order and use canonical IDs even with a case-insensitive collation.
             return selected.stream().map(CouponEntity::getId).toList();
@@ -366,13 +375,13 @@ public class CouponService {
         if (scene != PurchaseScene.INITIAL || !conditions.scenes().contains(scene)) {
             throw new Rejected(ErrorCode.COUPON_UNAVAILABLE);
         }
-        if (gpuCount <= 0 || StringUtils.isBlank(gpuTypeId) || !matchesGpuType(conditions, gpuTypeId)) {
+        if (gpuCount <= 0 || StringUtils.isBlank(gpuTypeId) || !matchesGpuType(conditions.gpuTypeIds(), gpuTypeId)) {
             throw new Rejected(ErrorCode.COUPON_GPU_TYPE_MISMATCH);
         }
         return benefit;
     }
 
-    private static boolean matchesGpuType(CouponConditions conditions, String gpuTypeId) {
-        return conditions.gpuTypeIds().isEmpty() || conditions.gpuTypeIds().contains(gpuTypeId);
+    private static boolean matchesGpuType(Set<String> gpuTypeIds, String gpuTypeId) {
+        return gpuTypeIds.isEmpty() || gpuTypeIds.contains(gpuTypeId);
     }
 }

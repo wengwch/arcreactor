@@ -28,6 +28,6 @@ public class CreateLeaseParam {
 
     @Size(max = 255)
     @Pattern(regexp = ".*\\S.*")
-    @Schema(description = "首期优惠券 ID，当前仅支持一张体验券。省略或传 null 时使用钱包支付。")
+    @Schema(description = "首期优惠券 ID，当前仅支持一张体验券。券面 GPU 小时数须不低于规格的 GPU 数量。省略或传 null 时使用钱包支付。")
     private String couponId;
 }

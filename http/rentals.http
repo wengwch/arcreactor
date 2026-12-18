@@ -17,14 +17,15 @@
 @hypervisorType = demo-hv-t4
 @instanceName = test-instance-003
 @instanceId = 68aff3e5-cf9a-4042-a9f8-40ad0ec98155
-@requestId = rental-example-001
-@leaseId = 2d0de676-3e34-3b2e-a333-30ee50e6f556
+@requestId = rental-example-002
+@leaseId = 01fd3084-15d9-39fc-a446-94c9422e88e1
 @orderId = replace-with-current-renewal-or-settlement-orderId
 
 ### 创建租约，MONTH 固定 30 天，时段折扣见 rental-price-rules.http
 # 顶层 unit 必填（HOUR/DAY/WEEK/MONTH），普通方案 quantity 由服务端固定为 1，请求不提供 plan 对象或 quantity。
 # 指定体验券时也要选择正常续租周期。提交 "unit":"MINUTE" 返回 HTTP 200、业务码 400。缺少 unit 或传 null 返回 HTTP 400。
 # 可选 "couponId": "券ID" 指定首期优惠券。当前最多一张体验券，首期分钟数为 ceil(券面 GPU 小时数 × 60 / GPU 数量)。
+# 若券面 GPU 小时数低于规格 GPU 数量，创建租约预校验返回业务码 12016。两者相等时首期为 60 分钟。
 # 省略 couponId 或传 null 时使用钱包支付。旧字段 couponIds 会被忽略，仅传该字段也会使用钱包支付。
 # 普通订单取对应周期原价、默认折扣价和时段折扣价中的最低价。基础报价四舍五入保留两位小数，支付服务保存支付快照后金额固定。
 # 租约和订单的所有金额单位均为元。
@@ -46,7 +47,8 @@ Accept: application/json
     "regionId": "{{regionId}}"
   },
   "unit": "HOUR",
-  "autoRenew": true
+  "autoRenew": true,
+  "couponId": "a2f74082-0d3b-46cd-a53b-2d90dbd4c1ba"
 }
 
 ### 查询租约详情
