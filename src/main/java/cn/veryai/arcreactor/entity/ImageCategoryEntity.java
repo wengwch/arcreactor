@@ -16,6 +16,6 @@ public class ImageCategoryEntity {
   private boolean enabled;
   private String defaultUser = "ubuntu";
   private String cloudInitTemplateSuffix;
-  private Set<String> hypervisorTypes = new HashSet<>(0);
+  private Set<String> hypervisorTypeIds = new HashSet<>(0);
   private Set<String> userWhitelist = new HashSet<>(0);
 }

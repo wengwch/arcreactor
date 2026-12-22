@@ -18,7 +18,7 @@
         <result column="flavor_id" property="flavorId"/>
         <result column="cpu_name" property="cpuName"/>
         <result column="gpu_name" property="gpuName"/>
-        <result column="hypervisor_type" property="hypervisorType"/>
+        <result column="hypervisor_type_id" property="hypervisorTypeId"/>
         <result column="vcpus" property="vcpus"/>
         <result column="memory_gb" property="memoryGb"/>
         <result column="disk_gb" property="diskGb"/>
@@ -79,7 +79,7 @@
         instance_id, request_id, name, remark,
         user_id, cluster_id, region_id, os_project_id,
         image_category_id, image_id, image_name,
-        os_image_id, os_flavor_id, flavor_id, cpu_name, gpu_name, hypervisor_type, vcpus,
+        os_image_id, os_flavor_id, flavor_id, cpu_name, gpu_name, hypervisor_type_id, vcpus,
         memory_gb, disk_gb, gpu_count, vram, share_id,
         os_parent_network_id, os_parent_subnet_id, os_sub_network_id, os_sub_subnet_id,
         os_sub_floating_network_id, segmentation_id, phase, hypervisor_id, expected_maintenance_time, hostname,

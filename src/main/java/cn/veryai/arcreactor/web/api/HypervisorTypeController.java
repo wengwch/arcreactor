@@ -55,8 +55,8 @@ public class HypervisorTypeController {
     private Map<String, Integer> maxAvailableGpuByType() {
         return hostService.listGpuAvailability().stream()
                 .filter(HypervisorHostEntity::hasAvailableGpu)
-                .filter(host -> host.getHypervisorType() != null)
-                .collect(Collectors.toMap(HypervisorHostEntity::getHypervisorType,
+                .filter(host -> host.getHypervisorTypeId() != null)
+                .collect(Collectors.toMap(HypervisorHostEntity::getHypervisorTypeId,
                         HypervisorHostEntity::getAvailableGpu, Integer::max));
     }
 

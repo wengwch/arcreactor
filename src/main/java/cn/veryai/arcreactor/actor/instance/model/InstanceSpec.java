@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.actor.instance.model;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import java.io.Serializable;
 import java.util.Objects;
 import org.apache.commons.lang3.StringUtils;
@@ -22,7 +23,7 @@ public record InstanceSpec(
         ForwardingRequirement forwarding,
         NetworkRequirement network,
         CloudInitSpec cloudInit,
-        String hypervisorType,
+        @JsonAlias("hypervisorType") String hypervisorTypeId,
         String hostname) implements Serializable {
     public InstanceSpec {
         requireText(userId, "userId");
@@ -31,7 +32,7 @@ public record InstanceSpec(
         requireText(name, "name");
         requireText(osImageId, "osImageId");
         requireText(osFlavorId, "osFlavorId");
-        requireText(hypervisorType, "hypervisorType");
+        requireText(hypervisorTypeId, "hypervisorTypeId");
         hostname = StringUtils.trimToNull(hostname);
         if (vcpus <= 0 || memoryGb <= 0 || diskGb < 0 || gpuCount < 0) {
             throw new IllegalArgumentException("invalid instance resources");

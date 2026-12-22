@@ -42,7 +42,7 @@ public class FlavorController {
         .orElse(0);
     return service.list().stream()
         .filter(FlavorEntity::isEnabled)
-        .filter(flavor -> hypervisorTypeId.equals(flavor.getHypervisorType()))
+        .filter(flavor -> hypervisorTypeId.equals(flavor.getHypervisorTypeId()))
         .filter(flavor -> flavor.getGpus() <= availableGpu)
         .toList();
   }
@@ -56,6 +56,6 @@ public class FlavorController {
     if (!flavor.isEnabled()) {
       throw new BaseException(ErrorCode.FLAVOR_NOT_FOUND);
     }
-    return rentalPriceService.getPrices(flavor.getHypervisorType(), flavor.getGpus());
+    return rentalPriceService.getPrices(flavor.getHypervisorTypeId(), flavor.getGpus());
   }
 }

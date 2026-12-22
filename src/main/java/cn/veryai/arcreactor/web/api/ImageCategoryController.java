@@ -31,8 +31,8 @@ public class ImageCategoryController {
             @CurrentSecurityContext(expression = "authentication.name") String userId) {
         return service.list().stream()
                 .filter(ImageCategoryEntity::isEnabled)
-                .filter(category -> category.getHypervisorTypes().isEmpty()
-                        || category.getHypervisorTypes().contains(hypervisorTypeId))
+                .filter(category -> category.getHypervisorTypeIds().isEmpty()
+                        || category.getHypervisorTypeIds().contains(hypervisorTypeId))
                 .filter(category -> category.getUserWhitelist().isEmpty()
                         || category.getUserWhitelist().contains(userId))
                 .map(ImageCategoryView::from)

@@ -8,11 +8,11 @@
         <result column="hostname" property="hostname"/>
         <result column="ip" property="ip"/>
         <result column="os_hypervisor_id" property="osHypervisorId"/>
-        <result column="hypervisor_type" property="hypervisorType"/>
-        <result column="cpu_type" property="cpuType"/>
-        <result column="ram_type" property="ramType"/>
-        <result column="disk_type" property="diskType"/>
-        <result column="gpu_type" property="gpuType"/>
+        <result column="hypervisor_type_id" property="hypervisorTypeId"/>
+        <result column="cpu_type_id" property="cpuTypeId"/>
+        <result column="ram_type_id" property="ramTypeId"/>
+        <result column="disk_type_id" property="diskTypeId"/>
+        <result column="gpu_type_id" property="gpuTypeId"/>
         <result column="vcpus" property="vcpus"/>
         <result column="ram" property="ram"/>
         <result column="disk" property="disk"/>
@@ -41,14 +41,19 @@
     </resultMap>
 
     <resultMap id="gpuAvailability" type="cn.veryai.arcreactor.entity.HypervisorHostEntity" autoMapping="false">
-        <result column="hypervisor_type" property="hypervisorType"/>
+        <result column="hypervisor_type_id" property="hypervisorTypeId"/>
         <result column="hypervisor_status" property="hypervisorStatus"/>
         <result column="available_gpu" property="availableGpu"/>
     </resultMap>
 
-    <sql id="gpuAvailabilityColumns">hypervisor_type, hypervisor_status, available_gpu</sql>
+    <sql id="gpuAvailabilityColumns">hypervisor_type_id, hypervisor_status, available_gpu</sql>
 
-    <sql id="hostColumns">id, name, description, hostname, ip, os_hypervisor_id, hypervisor_type, cpu_type, ram_type, disk_type, gpu_type, vcpus, ram, disk, gpus, used_vcpus, used_ram, used_disk, used_gpus, status, state, hypervisor_status, expected_maintenance_time, enabled, region_id</sql>
+    <sql id="hostColumns">
+        id, name, description, hostname, ip, os_hypervisor_id,
+        hypervisor_type_id, cpu_type_id, ram_type_id, disk_type_id, gpu_type_id,
+        vcpus, ram, disk, gpus, used_vcpus, used_ram, used_disk, used_gpus,
+        status, state, hypervisor_status, expected_maintenance_time, enabled, region_id
+    </sql>
 
     <sql id="columns">
         <include refid="hostColumns"/>,
@@ -59,7 +64,12 @@
 
     <insert id="insert">
         INSERT INTO hypervisor_host (<include refid="hostColumns"/>)
-        VALUES (#{id}, #{name}, #{description}, #{hostname}, #{ip}, #{osHypervisorId}, #{hypervisorType}, #{cpuType}, #{ramType}, #{diskType}, #{gpuType}, #{vcpus}, #{ram}, #{disk}, #{gpus}, #{usedVcpus}, #{usedRam}, #{usedDisk}, #{usedGpus}, #{status}, #{state}, #{hypervisorStatus}, #{expectedMaintenanceTime}, #{enabled}, #{regionId})
+        VALUES (
+            #{id}, #{name}, #{description}, #{hostname}, #{ip}, #{osHypervisorId},
+            #{hypervisorTypeId}, #{cpuTypeId}, #{ramTypeId}, #{diskTypeId}, #{gpuTypeId},
+            #{vcpus}, #{ram}, #{disk}, #{gpus}, #{usedVcpus}, #{usedRam}, #{usedDisk}, #{usedGpus},
+            #{status}, #{state}, #{hypervisorStatus}, #{expectedMaintenanceTime}, #{enabled}, #{regionId}
+        )
     </insert>
 
     <select id="findById" resultMap="entity">
@@ -73,7 +83,7 @@
     <!--
         Existing hosts are refreshed only in MAINTENANCE.
         name is initialized only on insert. Refreshes preserve name, description,
-        hypervisor_type, cpu_type, ram_type, disk_type, gpu_type and gpus.
+        hypervisor_type_id, cpu_type_id, ram_type_id, disk_type_id, gpu_type_id and gpus.
         Sync stages CPU, memory and disk totals/usage for the next UpdateCapacity command.
         Sync resets used_gpus to zero and leaves reservations, running_vms and
         projection_version under the actor projection's control.
@@ -118,7 +128,7 @@
 
     <select id="findGpuAvailabilityByHypervisorTypeId" resultMap="gpuAvailability">
         SELECT <include refid="gpuAvailabilityColumns"/> FROM hypervisor_host
-        WHERE hypervisor_type = #{hypervisorTypeId}
+        WHERE hypervisor_type_id = #{hypervisorTypeId}
     </select>
 
     <select id="findCandidates" resultMap="entity">
@@ -131,8 +141,8 @@
         <if test="regionId != null and regionId.trim() != ''">
           AND h.region_id = #{regionId}
         </if>
-        <if test="hypervisorType != null and hypervisorType.trim() != ''">
-          AND h.hypervisor_type = #{hypervisorType}
+        <if test="hypervisorTypeId != null and hypervisorTypeId.trim() != ''">
+          AND h.hypervisor_type_id = #{hypervisorTypeId}
         </if>
         <!-- Filter by hostname before limiting the candidates. -->
         <if test="hostname != null and hostname.trim() != ''">
@@ -151,11 +161,11 @@
         UPDATE hypervisor_host SET
             name = #{name},
             description = #{description},
-            hypervisor_type = #{hypervisorType},
-            cpu_type = #{cpuType},
-            ram_type = #{ramType},
-            disk_type = #{diskType},
-            gpu_type = #{gpuType},
+            hypervisor_type_id = #{hypervisorTypeId},
+            cpu_type_id = #{cpuTypeId},
+            ram_type_id = #{ramTypeId},
+            disk_type_id = #{diskTypeId},
+            gpu_type_id = #{gpuTypeId},
             gpus = #{gpus}
         WHERE id = #{id} AND hypervisor_status = 'MAINTENANCE'
     </update>

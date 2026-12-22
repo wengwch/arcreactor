@@ -176,7 +176,7 @@ public class CouponService {
             requireSelection(selected, couponIds.size(), spec.userId());
             String gpuTypeId = spec.flavor() == null ? null : spec.flavor().gpuTypeId();
             if (selected.stream().anyMatch(c -> c.getType() == CouponType.TRIAL)) {
-                var type = hypervisorTypes.findById(spec.hypervisorType());
+                var type = hypervisorTypes.findById(spec.hypervisorTypeId());
                 if (type == null || StringUtils.isBlank(gpuTypeId) || !gpuTypeId.equals(type.getGpuTypeId())) {
                     throw new Rejected(ErrorCode.COUPON_GPU_TYPE_MISMATCH);
                 }

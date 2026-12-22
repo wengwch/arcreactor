@@ -16,11 +16,11 @@ public class HypervisorHostEntity {
   private String hostname;
   private String ip;
   private String osHypervisorId;
-  private String hypervisorType;
-  private String cpuType;
-  private String ramType;
-  private String diskType;
-  private String gpuType;
+  private String hypervisorTypeId;
+  private String cpuTypeId;
+  private String ramTypeId;
+  private String diskTypeId;
+  private String gpuTypeId;
 
   /** 维护时同步容量和占用、配置 GPU 数量；启用后由 Actor Projection 维护资源账目。 */
   private int vcpus;

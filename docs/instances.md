@@ -12,14 +12,14 @@
   "name": "gpu-instance-01",
   "flavorId": "实际规格 ID",
   "imageCategoryId": "实际镜像分类 ID",
-  "hypervisorType": "实际宿主机类型 ID",
+  "hypervisorTypeId": "实际宿主机类型 ID",
   "hostname": "实际宿主机名",
   "regionId": "实际区域 ID"
 }
 ```
 
 上例中仅 `hostname` 可选，其余字段必填，各字段最多 255 个字符。`flavorId`、`imageCategoryId`、
-`hypervisorType` 是本地数据库中的 ID。区域、镜像分类、规格和宿主机类型必须启用。
+`hypervisorTypeId` 是本地数据库中的 ID。区域、镜像分类、规格和宿主机类型必须启用。
 
 查询规格使用 `GET /api/v1/flavors?hypervisorTypeId={id}`，唯一的查询参数 `hypervisorTypeId` 必填。列表只返回该类型下已启用且 `gpus` 不超过单台 `ACTIVE` 宿主机最大剩余 GPU 数的规格。该类型无可用 GPU 时，上限为 0。
 查询已启用规格的价格使用 `GET /api/v1/flavors/{flavorId}/price`。规格已停用或不存在时，接口返回业务错误码 `10901`。响应中的 `pricingAt` 是查询时刻。四个租赁周期统一按这个时刻计价。以下为响应中的价格对象示例。
@@ -39,16 +39,16 @@
 各周期金额为整台实例购买一个周期的价格，单位为元。`originalPrice` 是原价，`discountPrice` 是默认折扣价，`appliedPrice` 是当前最低价。未配置的价格返回 `null`。不可购买时实际价格和来源均为 `null`。界面可直接展示 `prices.HOUR.appliedPrice` 等字段，无需再次乘以 GPU 数。查询不锁价，跨时段下单时会按购买请求的计价时刻重新匹配。
 GPU 实例的租约报价为单卡周期价 × 显卡数量 × 租期数量，纯 CPU 实例按单实例周期价乘以租期数量计费，详见[租约计价规则](rentals.md#方案价格与配置)。
 
-查询镜像分类列表使用 `GET /api/v1/image-categories?hypervisorTypeId={id}`。`hypervisorTypeId` 取自所选规格的 `hypervisorType`，缺失或空白时返回 HTTP 400。
-列表和详情仅返回已启用的镜像分类。列表按所选宿主机类型和当前认证用户（`authentication.name`）筛选，`hypervisorTypes` 和 `userWhitelist` 各自为空时表示该项不限制。
+查询镜像分类列表使用 `GET /api/v1/image-categories?hypervisorTypeId={id}`。请传入所选规格的 `hypervisorTypeId`，缺失或空白时返回 HTTP 400。
+列表和详情仅返回已启用的镜像分类。列表按所选宿主机类型和当前认证用户（`authentication.name`）筛选，`hypervisorTypeIds` 和 `userWhitelist` 各自为空时表示该项不限制。
 分类详情通过 `GET /api/v1/image-categories/{id}` 查询。分类已停用或不存在时，详情接口返回业务错误码 `10801`。列表中的每个分类和分类详情都只包含 `id`、`name`、`distro` 和 `version`。
 具体镜像的查询和维护统一使用内部接口 `/iapi/v1/images`，列表支持按 `regionId` 和 `imageCategoryId` 筛选。
 内部接口 `GET /iapi/v1/image-categories` 无需查询参数，按名称、ID 升序返回所有镜像分类的完整配置，包括已停用的分类。
 内部接口使用 `POST /iapi/v1/image-categories` 新增分类，使用 `PUT` 或 `DELETE /iapi/v1/image-categories/{id}` 修改或删除分类。
-镜像分类的 `hypervisorTypes` 和 `userWhitelist` 分别限制宿主机类型 ID 和实例所有者的用户 ID。每个集合为空时，该项不限制。
-Java 属性和接口 JSON 使用字符串集合，数据库在 `image_category.hypervisor_types`、`user_whitelist` 两个 `TEXT` 列中保存逗号分隔的 ID，
+镜像分类的 `hypervisorTypeIds` 和 `userWhitelist` 分别限制宿主机类型 ID 和实例所有者的用户 ID。每个集合为空时，该项不限制。
+Java 属性和接口 JSON 使用字符串集合，数据库在 `image_category.hypervisor_type_ids`、`user_whitelist` 两个 `TEXT` 列中保存逗号分隔的 ID，
 例如 `type-a,type-b`。ID 不允许包含逗号，空集合写为空字符串，数据库 `NULL` 也按空集合读取。
-镜像分类和镜像表的定义见 [V4 OpenStack 迁移](../db/migration/V4__create_openstack.sql)。
+镜像分类和镜像表由 [V4 OpenStack 迁移](../db/migration/V4__create_openstack.sql) 创建，类型 ID 列名见 [V10 迁移](../db/migration/V10__rename_hardware_type_id_columns.sql)。
 类型未获允许时返回 `11725`，用户未获允许时返回 `11726`。
 服务端按分类 ID 读取镜像，再筛选所选区域内已启用且配置了 OpenStack 镜像 ID 的镜像。GPU 实例按规格的 `gpuTypeId` 查找驱动 ID，
 优先选择 `gpuDriverId` 匹配的镜像，再回退到 `gpuDriverId` 为 `null` 的通用镜像。非 GPU 实例和未配置驱动的 GPU 实例只使用通用镜像。
@@ -66,7 +66,8 @@ OpenStack 资源关联 ID 统一使用 `os_` 数据库列名，Java 属性和 JS
 此约定覆盖项目、网络、子网、路由、端口、QoS、安全组、Nova、Share 和端口转发的资源 ID，
 也覆盖集群配置中的项目、域、角色及默认区域。`instanceId`、`hypervisorId`、`shareId`、
 `regionId` 等本地业务引用沿用原名。创建规格保存选中的 `imageCategoryId`、本地 `imageId`、`imageName`，以及提交给 Nova 的 `osImageId` 和 `osFlavorId`。
-开发阶段不提供旧 Actor 事件、快照或旧接口字段名的兼容转换。
+本次类型 ID 改名后，创建实例、创建规格、维护宿主机和镜像分类的请求体仍接受对应的旧字段名。响应只返回新字段名。
+实例和租约的历史事件与快照中，`InstanceSpec` 仍可读取原有的宿主机类型字段。
 
 `hostname` 可选，使用宿主机记录 `hypervisor_host.hostname` 的值。省略、传 `null` 或空白字符串时自动调度；
 指定时去除首尾空白并按大小写精确匹配，只在匹配的主机上预留资源。
@@ -882,7 +883,7 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 列表和详情均返回 `hostname`，直接读取事件投影写入的 `instance_view.hostname`；宿主机事件尚未投影时为 `null`。
 列表和详情均返回 `imageCategoryId`、`imageId` 和 `imageName`。内部接口还返回 `osImageId`。
 `imageName` 在选定镜像时由发行版和版本用空格连接生成，例如 `ubuntu 24.04`。缺少的部分取自分类，两项都缺失时使用镜像名称。创建和重建的投影直接使用事件中的镜像快照，删除实例后仍可查询该快照。
-本地规格 ID 见 `flavorId`，规格引用的 CPU 和 GPU 类型名称见 `cpuName`、`gpuName`。
+本地规格 ID 见 `flavorId`，宿主机类型 ID 见 `hypervisorTypeId`，规格引用的 CPU 和 GPU 类型名称见 `cpuName`、`gpuName`。
 名称在创建实例或受理租约时保存，投影直接使用创建事件中的规格快照。零 GPU 规格的 `gpuName` 为 `null`，缺少硬件类型记录时对应名称也为 `null`。
 公开和内部实例列表、详情均返回 `vram`，表示实例总显存，单位为 GB；租约关联的 `instance` 同样返回该字段。
 创建实例或受理租约时保存 `InstanceFlavor.vram` 快照，再随实例事件投影写入 `instance_view.vram`。规格目录的 `flavor.vram` 已包含 GPU 数量，不再乘以 GPU 数量，例如两张 16 GB 显卡对应 `vram=32`。
@@ -924,6 +925,7 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
       "imageId": "实际镜像 ID",
       "imageName": "ubuntu 24.04",
       "flavorId": "实际规格 ID",
+      "hypervisorTypeId": "实际宿主机类型 ID",
       "cpuName": "x86_64 64-core CPU (example)",
       "gpuName": "NVIDIA T4 16 GB",
       "vram": 16,
@@ -1446,7 +1448,7 @@ QoS 资源更新与其他实例投影统一使用 `projection_version` 做幂等
 `InstanceDeletionFailed` 复用失败字段更新，将投影置为 `DELETE_FAILED` 并写入删除失败码和详情，仅在 `failed_at` 为空时记录异常时间，保留已有资源 ID。
 实例阶段及 `projection_version` 在同一个 JDBC 事务内提交；处理器成功完成后，R2DBC 投影再独立保存 offset。
 `os_project_id`、`os_image_id`、`os_flavor_id`、网络、子网、端口及共享存储 ID
-来自事件中的 OpenStack 资源，`hypervisor_type` 是应用中的宿主机类型 ID。
+来自事件中的 OpenStack 资源，`hypervisor_type_id` 是应用中的宿主机类型 ID。
 `memory_gb`、`disk_gb` 和总显存 `vram` 的单位为 GB。
 SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `sshPasswd`、`jupyterToken` 返回；共享存储访问凭据不写入此表。
 
@@ -1474,6 +1476,7 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 [V2 硬件类型迁移](../db/migration/V2__create_hardware_types.sql) 定义 `gpu_type.made_in_china`，[V3 宿主机迁移](../db/migration/V3__create_hypervisors.sql) 定义 `hypervisor_type.made_in_china`。两列均默认为 `false`。
 
 宿主机元数据和资源账目统一保存在 `hypervisor_host`，调度直接查询该表。
+宿主机接口用 `hypervisorTypeId`、`cpuTypeId`、`ramTypeId`、`diskTypeId` 和 `gpuTypeId` 表示本地硬件类型 ID。
 `HypervisorProjection` 的投影名为 `hypervisor-resource-r2dbc-v1`，共用查询配置、R2DBC 进度及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)。
 宿主机查询统一通过 `HypervisorHostRepo` 和 `HypervisorHostMapper`；调度候选复用
 `HypervisorHostEntity` 映射，再转换为调度器的 `HypervisorCandidate`。
@@ -1503,7 +1506,7 @@ SSH 密码和 Jupyter token 随创建事件写入此表，查询接口通过 `ss
 接受 `UpdateCapacity`，通过 `CapacityUpdated` 一并持久化总容量和基础占用，投影更新主机资源及版本。
 基础占用取提交时主机表的 `used_*`，保存为 Actor 的 `baselineUsage`；重启从事件或快照恢复，
 不会重新查询 OpenStack 并重复叠加。内存总量和占用均按 MB 除以 1024 换算为 GB，使用整数除法。
-Nova 的主机接口不提供 GPU 容量和占用。单台同步和区域批量同步都会将本次同步到的维护中主机的 `used_gpus` 清零，保留人工配置的 `gpus` 和 `gpu_type`，不修改 `reserved_gpu`。重新启用时，Actor 以零作为 GPU 基础占用。同步前应确认没有其他系统占用该主机的 GPU。
+Nova 的主机接口不提供 GPU 容量和占用。单台同步和区域批量同步都会将本次同步到的维护中主机的 `used_gpus` 清零，保留人工配置的 `gpus` 和 `gpu_type_id`，不修改 `reserved_gpu`。重新启用时，Actor 以零作为 GPU 基础占用。同步前应确认没有其他系统占用该主机的 GPU。
 
 进入维护前必须释放全部预留及分配；同步前还需确认没有在途的 Nova 创建、删除请求。
 Actor 的计数为空不能证明外部操作已经结束。

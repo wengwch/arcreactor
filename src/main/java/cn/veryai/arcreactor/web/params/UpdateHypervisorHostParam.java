@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.web.params;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -11,16 +12,21 @@ public class UpdateHypervisorHostParam {
     @Size(max = 255)
     private String name;
     private String description;
+    @JsonAlias("hypervisorType")
     @Size(max = 255)
-    private String hypervisorType;
+    private String hypervisorTypeId;
+    @JsonAlias("cpuType")
     @Size(max = 255)
-    private String cpuType;
+    private String cpuTypeId;
+    @JsonAlias("ramType")
     @Size(max = 255)
-    private String ramType;
+    private String ramTypeId;
+    @JsonAlias("diskType")
     @Size(max = 255)
-    private String diskType;
+    private String diskTypeId;
+    @JsonAlias("gpuType")
     @Size(max = 255)
-    private String gpuType;
+    private String gpuTypeId;
     @PositiveOrZero
     private int gpus;
 }

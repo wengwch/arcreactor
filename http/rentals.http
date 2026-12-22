@@ -14,7 +14,7 @@
 @userId = 8164096f-2945-4796-96cd-06897b514643
 @flavorId = replace-with-enabled-flavor-id
 @imageCategoryId = replace-with-enabled-image-category-id
-@hypervisorType = replace-with-matching-hypervisor-type-id
+@hypervisorTypeId = replace-with-matching-hypervisor-type-id
 @instanceName = test-instance-003
 @instanceId = 68aff3e5-cf9a-4042-a9f8-40ad0ec98155
 @requestId = rental-example-003
@@ -43,7 +43,7 @@ Accept: application/json
     "name": "rented-instance-001",
     "flavorId": "{{flavorId}}",
     "imageCategoryId": "{{imageCategoryId}}",
-    "hypervisorType": "{{hypervisorType}}",
+    "hypervisorTypeId": "{{hypervisorTypeId}}",
     "regionId": "{{regionId}}"
   },
   "unit": "HOUR",

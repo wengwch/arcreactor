@@ -119,7 +119,7 @@ public class InstanceService {
         ImageCategoryEntity category = imageCategoryRepo.findById(param.getImageCategoryId());
         if (category == null) throw new BaseException(ErrorCode.IMAGE_CATEGORY_NOT_FOUND);
         if (!category.isEnabled()) throw new BaseException(ErrorCode.INSTANCE_IMAGE_UNAVAILABLE);
-        HypervisorTypeEntity hypervisorType = hypervisorTypeRepo.findById(param.getHypervisorType());
+        HypervisorTypeEntity hypervisorType = hypervisorTypeRepo.findById(param.getHypervisorTypeId());
         if (hypervisorType == null) throw new BaseException(ErrorCode.HYPERVISOR_TYPE_NOT_FOUND);
         validateImageCategoryAccess(category, hypervisorType.getId(), userId);
         validateResources(region, flavor, hypervisorType);
@@ -289,7 +289,7 @@ public class InstanceService {
         if (!category.getUserWhitelist().isEmpty() && !category.getUserWhitelist().contains(userId)) {
             throw new BaseException(ErrorCode.INSTANCE_IMAGE_CATEGORY_USER_NOT_ALLOWED);
         }
-        if (!category.getHypervisorTypes().isEmpty() && !category.getHypervisorTypes().contains(hypervisorTypeId)) {
+        if (!category.getHypervisorTypeIds().isEmpty() && !category.getHypervisorTypeIds().contains(hypervisorTypeId)) {
             throw new BaseException(ErrorCode.INSTANCE_IMAGE_CATEGORY_HYPERVISOR_NOT_ALLOWED);
         }
     }
@@ -333,7 +333,7 @@ public class InstanceService {
         if (!Objects.equals(region.getId(), flavor.getRegionId())) {
             throw new BaseException(ErrorCode.INSTANCE_RESOURCE_REGION_MISMATCH);
         }
-        if (!Objects.equals(hypervisorType.getId(), flavor.getHypervisorType())) {
+        if (!Objects.equals(hypervisorType.getId(), flavor.getHypervisorTypeId())) {
             throw new BaseException(ErrorCode.INSTANCE_FLAVOR_TYPE_MISMATCH);
         }
         if (!hypervisorType.isEnabled()) {

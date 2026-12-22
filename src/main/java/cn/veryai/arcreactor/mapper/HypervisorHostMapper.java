@@ -32,7 +32,7 @@ public interface HypervisorHostMapper {
             @Param("diskGb") long diskGb,
             @Param("gpuCount") int gpuCount,
             @Param("regionId") String regionId,
-            @Param("hypervisorType") String hypervisorType,
+            @Param("hypervisorTypeId") String hypervisorTypeId,
             @Param("hostname") String hostname,
             @Param("limit") int limit);
 

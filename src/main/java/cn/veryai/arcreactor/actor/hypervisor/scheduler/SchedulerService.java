@@ -80,7 +80,7 @@ public final class SchedulerService implements HypervisorPlacement {
         Resources resources = request.resources();
         return hostRepo.findCandidates(resources.vcpus(), resources.memoryGb(), resources.diskGb(),
                         resources.gpuCount(), request.regionId(),
-                        request.hypervisorType(), request.hostname(), queryLimit).stream()
+                        request.hypervisorTypeId(), request.hostname(), queryLimit).stream()
                 .map(SchedulerService::mapCandidate)
                 .toList();
     }

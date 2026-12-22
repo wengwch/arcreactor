@@ -1,5 +1,5 @@
 # local 环境可直接调用内部接口。其他环境添加请求头 Authorization: Bearer {{iapiAccessToken}}。
-# 同步前确认没有外部 GPU 占用。单台和批量同步均会清零维护中主机的 used_gpus，保留 gpus、gpu_type 和 reserved_gpu。
+# 同步前确认没有外部 GPU 占用。单台和批量同步均会清零维护中主机的 used_gpus，保留 gpus、gpu_type_id 和 reserved_gpu。
 
 ### 创建标记为中国制造的宿主机类型
 # madeInChina 与 GPU 类型的同名字段独立。创建和 PUT 更新时省略均按 false 保存。
@@ -51,11 +51,11 @@ Content-Type: application/json
 {
   "name": "GPU计算节点01",
   "description": "更新接口测试：配置4张NVIDIA T4",
-  "hypervisorType": "replace-with-hypervisor-type-id",
-  "cpuType": "replace-with-cpu-type-id",
-  "ramType": "replace-with-ram-type-id",
-  "diskType": "replace-with-disk-type-id",
-  "gpuType": "replace-with-gpu-type-id",
+  "hypervisorTypeId": "replace-with-hypervisor-type-id",
+  "cpuTypeId": "replace-with-cpu-type-id",
+  "ramTypeId": "replace-with-ram-type-id",
+  "diskTypeId": "replace-with-disk-type-id",
+  "gpuTypeId": "replace-with-gpu-type-id",
   "gpus": 4
 }
 

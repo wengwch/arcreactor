@@ -821,7 +821,7 @@ public final class InstanceWorkflowActor
     InstanceSpec spec = state.spec();
     return new HypervisorPlacement.ScheduleRequest(state.requestId(), state.reservationId(), instanceId,
         new HypervisorPlacement.Resources(spec.vcpus(), spec.memoryGb(), spec.diskGb(), spec.gpuCount()),
-        spec.region(), spec.hypervisorType(), spec.hostname());
+        spec.region(), spec.hypervisorTypeId(), spec.hostname());
   }
 
   private void startConfirm(InstanceWorkflowState state) {

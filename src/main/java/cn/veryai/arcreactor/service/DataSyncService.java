@@ -212,7 +212,7 @@ public class DataSyncService {
         host.setStatus(hypervisor.getStatus());
         host.setState(hypervisor.getState());
         host.setRegionId(regionId);
-        // hypervisorType references the local hardware dictionary, not Nova's QEMU/KVM type.
+        // hypervisorTypeId is configured locally using the hardware dictionary.
         // Nova's hypervisor API does not report GPU capacity or GPU usage.
         return host;
     }

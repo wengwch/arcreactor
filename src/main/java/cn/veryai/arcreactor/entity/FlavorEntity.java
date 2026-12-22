@@ -20,7 +20,7 @@ public class FlavorEntity {
   /** 显存总容量，单位 GB。 */
   private int vram;
 
-  private String hypervisorType;
+  private String hypervisorTypeId;
   private String cpuTypeId;
   private String ramTypeId;
   private String diskTypeId;

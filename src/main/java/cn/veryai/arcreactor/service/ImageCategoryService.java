@@ -78,14 +78,14 @@ public class ImageCategoryService {
 
     private ImageCategoryEntity toEntity(String id, SaveImageCategoryParam param) {
         ImageCategoryEntity entity = new ImageCategoryEntity();
-        BeanUtils.copyProperties(param, entity, ImageCategoryEntity.F.hypervisorTypes);
+        BeanUtils.copyProperties(param, entity, ImageCategoryEntity.F.hypervisorTypeIds);
         entity.setId(id);
-        for (String hypervisorTypeId : param.getHypervisorTypes()) {
+        for (String hypervisorTypeId : param.getHypervisorTypeIds()) {
             HypervisorTypeEntity type = hypervisorTypeRepo.findById(hypervisorTypeId);
             if (type == null) {
                 throw new BaseException(ErrorCode.HYPERVISOR_TYPE_NOT_FOUND);
             }
-            entity.getHypervisorTypes().add(type.getId());
+            entity.getHypervisorTypeIds().add(type.getId());
         }
         return entity;
     }

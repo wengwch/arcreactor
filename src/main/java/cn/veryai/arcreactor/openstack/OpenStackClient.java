@@ -1711,11 +1711,11 @@ public class OpenStackClient {
                 .build());
   }
 
-  public void deleteFlavor(String region, String osProjectId, String osFlavorId) {
+  public void deleteFlavor(String region, String osFlavorId) {
     OpenstackClusterEntity openstackCluster = getOpenstackCluster(region);
     OSClient.OSClientV3 osClient =
         getOsAdminClient(region, openstackCluster.getOsAdminDefaultProjectId());
-    osClient.compute().flavors().delete(osFlavorId);
+    deleteCleanupResource(() -> osClient.compute().flavors().delete(osFlavorId), "Nova flavor");
   }
 
   public void updateFlavorMetaData(

@@ -141,10 +141,10 @@ public class HypervisorHostService {
       throw new BaseException(ErrorCode.HYPERVISOR_HOST_MAINTENANCE_REQUIRED);
     }
     if (StringUtils.isAnyBlank(
-        host.getHypervisorType(), host.getCpuType(), host.getRamType(), host.getDiskType())) {
+        host.getHypervisorTypeId(), host.getCpuTypeId(), host.getRamTypeId(), host.getDiskTypeId())) {
       throw new BaseException(ErrorCode.HYPERVISOR_ENABLE_TYPES_REQUIRED);
     }
-    if (StringUtils.isNotBlank(host.getGpuType()) && host.getGpus() <= 0) {
+    if (StringUtils.isNotBlank(host.getGpuTypeId()) && host.getGpus() <= 0) {
       throw new BaseException(ErrorCode.HYPERVISOR_ENABLE_GPU_COUNT_INVALID);
     }
     ResourceCapacity capacity;
@@ -211,11 +211,11 @@ public class HypervisorHostService {
     }
     entity.setName(param.getName());
     entity.setDescription(param.getDescription());
-    entity.setHypervisorType(param.getHypervisorType());
-    entity.setCpuType(param.getCpuType());
-    entity.setRamType(param.getRamType());
-    entity.setDiskType(param.getDiskType());
-    entity.setGpuType(param.getGpuType());
+    entity.setHypervisorTypeId(param.getHypervisorTypeId());
+    entity.setCpuTypeId(param.getCpuTypeId());
+    entity.setRamTypeId(param.getRamTypeId());
+    entity.setDiskTypeId(param.getDiskTypeId());
+    entity.setGpuTypeId(param.getGpuTypeId());
     entity.setGpus(param.getGpus());
     validate(entity);
     try {
@@ -230,20 +230,20 @@ public class HypervisorHostService {
   }
 
   private void validate(HypervisorHostEntity entity) {
-    if (entity.getCpuType() != null && cpuTypeRepo.findById(entity.getCpuType()) == null) {
+    if (entity.getCpuTypeId() != null && cpuTypeRepo.findById(entity.getCpuTypeId()) == null) {
       throw new BaseException(ErrorCode.CPU_TYPE_NOT_FOUND);
     }
-    if (entity.getRamType() != null && ramTypeRepo.findById(entity.getRamType()) == null) {
+    if (entity.getRamTypeId() != null && ramTypeRepo.findById(entity.getRamTypeId()) == null) {
       throw new BaseException(ErrorCode.RAM_TYPE_NOT_FOUND);
     }
-    if (entity.getDiskType() != null && diskTypeRepo.findById(entity.getDiskType()) == null) {
+    if (entity.getDiskTypeId() != null && diskTypeRepo.findById(entity.getDiskTypeId()) == null) {
       throw new BaseException(ErrorCode.DISK_TYPE_NOT_FOUND);
     }
-    if (entity.getGpuType() != null && gpuTypeRepo.findById(entity.getGpuType()) == null) {
+    if (entity.getGpuTypeId() != null && gpuTypeRepo.findById(entity.getGpuTypeId()) == null) {
       throw new BaseException(ErrorCode.GPU_TYPE_NOT_FOUND);
     }
-    if (entity.getHypervisorType() != null
-        && hypervisorTypeRepo.findById(entity.getHypervisorType()) == null) {
+    if (entity.getHypervisorTypeId() != null
+        && hypervisorTypeRepo.findById(entity.getHypervisorTypeId()) == null) {
       throw new BaseException(ErrorCode.HYPERVISOR_TYPE_NOT_FOUND);
     }
   }

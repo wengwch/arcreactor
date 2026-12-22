@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.web.params;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -25,8 +26,9 @@ public class SaveImageCategoryParam {
     private String defaultUser = "ubuntu";
     @Size(max = 255)
     private String cloudInitTemplateSuffix;
+    @JsonAlias("hypervisorTypes")
     @NotNull
-    private Set<@NotBlank @Size(max = 255) @Pattern(regexp = "[^,]+") String> hypervisorTypes = new HashSet<>(0);
+    private Set<@NotBlank @Size(max = 255) @Pattern(regexp = "[^,]+") String> hypervisorTypeIds = new HashSet<>(0);
     @NotNull
     private Set<@NotBlank @Size(max = 255) @Pattern(regexp = "[^,]+") String> userWhitelist = new HashSet<>(0);
 }

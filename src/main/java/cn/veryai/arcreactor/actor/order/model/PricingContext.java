@@ -24,7 +24,7 @@ public record PricingContext(
     public static PricingContext from(InstanceSpec spec, RentalPlan plan, PurchaseScene scene,
                                       Instant pricingAt, Instant startsAt, CouponPreference preference) {
         var flavor = spec.flavor();
-        return new PricingContext(spec.userId(), spec.region(), spec.hypervisorType(),
+        return new PricingContext(spec.userId(), spec.region(), spec.hypervisorTypeId(),
                 flavor == null ? null : flavor.flavorId(), flavor == null ? null : flavor.gpuTypeId(),
                 spec.gpuCount(), plan, scene, pricingAt, startsAt, preference);
     }

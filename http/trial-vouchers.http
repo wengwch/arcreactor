@@ -9,7 +9,7 @@
 @regionId = Test-SH-01
 @flavorId = replace-with-enabled-gpu-flavor-id
 @imageCategoryId = replace-with-enabled-image-category-id
-@hypervisorType = replace-with-matching-hypervisor-type-id
+@hypervisorTypeId = replace-with-matching-hypervisor-type-id
 @leaseId = replace-with-result-lease-leaseId
 @orderId = replace-with-lockedOrderId-or-orderId
 
@@ -108,7 +108,7 @@ Accept: application/json
     "name": "trial-gpu-instance",
     "flavorId": "{{flavorId}}",
     "imageCategoryId": "{{imageCategoryId}}",
-    "hypervisorType": "{{hypervisorType}}",
+    "hypervisorTypeId": "{{hypervisorTypeId}}",
     "regionId": "{{regionId}}"
   },
   "unit": "DAY",

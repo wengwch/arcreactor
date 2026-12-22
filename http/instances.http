@@ -2,14 +2,14 @@
 # 内部实例接口通过查询参数 userId 指定所有者。local 可匿名调用，其他环境添加 Authorization: Bearer {{iapiAccessToken}}。
 # 创建实例接口测试数据。先查询资源，填写下方 3 个资源 ID，再单独执行创建请求。
 # regionId 沿用已有网络数据的 Test-SH-01；userId 使用待测试的应用用户 ID。
-# 创建时传本地 flavorId、imageCategoryId、hypervisorType。
-# 规格、镜像须属于同一区域且已启用；规格的 hypervisorType 必须与请求一致，类型须启用。
+# 创建时传本地 flavorId、imageCategoryId、hypervisorTypeId。
+# 规格、镜像须属于同一区域且已启用；规格的 hypervisorTypeId 必须与请求一致，类型须启用。
 # 区域及其集群须配置有效，且区域已启用；需有同区域、同类型、资源充足的 ACTIVE 宿主机。
 # hostname 可选，填宿主机记录中的 hostname 可固定调度目标；null 或空白表示自动调度。
 # 指定 hostname 仍需满足区域、类型、状态及资源要求，目标不可用时实例创建失败，failureCode 为 INSTANCE_RESOURCE_UNAVAILABLE。
 # Test-SH-01 应已登记 LOCAL 网络，以及唯一的 SHARED 网络和对应 OpenStack 网络/子网。
 # 还需按 http/floating-ip-api.http 登记当前区域的浮动 IP；没有候选地址返回业务 code=11718。
-# Flyway 的 V9 迁移创建 instance_view 和 port_forwarding 投影表。
+# Flyway 的 V9 迁移创建 instance_view 和 port_forwarding 投影表，V10 统一硬件类型 ID 列名。
 # 服务端需配置 INSTANCE_SHARE_TYPE、MANILA_FS_NAME 及有效的 OpenStack 连接和管理员角色。
 # 存储和网络使用服务端 instance.creation 配置。SSH 用户和 cloud-init 模板取自镜像分类。
 # 默认转发内部端口 22 和 8888；INSTANCE_FORWARDING_PORTS 可配置逗号分隔的端口列表。
@@ -22,7 +22,7 @@
 @userId = test-user-003
 @flavorId = replace-with-enabled-flavor-id
 @imageCategoryId = replace-with-enabled-image-category-id
-@hypervisorType = replace-with-matching-hypervisor-type-id
+@hypervisorTypeId = replace-with-matching-hypervisor-type-id
 @instanceName = test-instance-003
 @instanceId = 68aff3e5-cf9a-4042-a9f8-40ad0ec98155
 @claimId = replace-with-user-claim-id
@@ -31,7 +31,7 @@
 # 规格的 gpus 不超过该类型单台 ACTIVE 宿主机的最大剩余 GPU 数。
 # 选择属于目标区域的规格，将其 id 填入 flavorId。
 # osFlavorId 必须是有效 Nova 规格 ID；vcpus、ram 必须大于 0，disk、gpus 不得为负。
-GET {{baseUrl}}/api/v1/flavors?hypervisorTypeId={{hypervisorType}}
+GET {{baseUrl}}/api/v1/flavors?hypervisorTypeId={{hypervisorTypeId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
@@ -45,7 +45,7 @@ Accept: application/json
 ### 2. 查询所选宿主机类型和当前用户可用的已启用镜像分类，将所选分类的 id 填入 imageCategoryId
 # 服务端按认证用户 ID 筛选，返回 userWhitelist 为空或包含当前用户 ID 的匹配分类。
 # 列表中的每个分类和按 id 查询的分类详情都只包含 id、name、distro 和 version。
-GET {{baseUrl}}/api/v1/image-categories?hypervisorTypeId={{hypervisorType}}
+GET {{baseUrl}}/api/v1/image-categories?hypervisorTypeId={{hypervisorTypeId}}
 X-TEST-USERID: {{userId}}
 Accept: application/json
 
@@ -81,7 +81,7 @@ Cookie: SESSION=MWQ0ZDIyODMtMDM2Ny00YzBjLTk4Y2QtMTFkOTFmMzQzNmYw
   "name": "{{instanceName}}",
   "flavorId": "{{flavorId}}",
   "imageCategoryId": "{{imageCategoryId}}",
-  "hypervisorType": "{{hypervisorType}}",
+  "hypervisorTypeId": "{{hypervisorTypeId}}",
   "hostname": null,
   "regionId": "{{regionId}}"
 }

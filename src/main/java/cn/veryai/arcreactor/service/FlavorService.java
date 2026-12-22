@@ -61,7 +61,7 @@ public class FlavorService {
     if (regionRepo.findById(param.getRegionId()) == null) {
       throw new BaseException(ErrorCode.REGION_NOT_FOUND);
     }
-    if (hypervisorTypeRepo.findById(param.getHypervisorType()) == null) {
+    if (hypervisorTypeRepo.findById(param.getHypervisorTypeId()) == null) {
       throw new BaseException(ErrorCode.HYPERVISOR_TYPE_NOT_FOUND);
     }
     if (cpuTypeRepo.findById(param.getCpuTypeId()) == null) {
@@ -73,9 +73,12 @@ public class FlavorService {
     if (diskTypeRepo.findById(param.getDiskTypeId()) == null) {
       throw new BaseException(ErrorCode.DISK_TYPE_NOT_FOUND);
     }
-    if (StringUtils.isNotBlank(param.getGpuTypeId())
-        && gpuTypeRepo.findById(param.getGpuTypeId()) == null) {
-      throw new BaseException(ErrorCode.GPU_TYPE_NOT_FOUND);
+    GpuTypeEntity gpuType = null;
+    if (StringUtils.isNotBlank(param.getGpuTypeId())) {
+      gpuType = gpuTypeRepo.findById(param.getGpuTypeId());
+      if (gpuType == null) {
+        throw new BaseException(ErrorCode.GPU_TYPE_NOT_FOUND);
+      }
     }
 
     Flavor flavor;
@@ -102,17 +105,16 @@ public class FlavorService {
     flavorEntity.setRam(flavor.getRam() / 1024);
     flavorEntity.setDisk(flavor.getDisk());
 
-    flavorEntity.setHypervisorType(param.getHypervisorType());
+    flavorEntity.setHypervisorTypeId(param.getHypervisorTypeId());
     flavorEntity.setCpuTypeId(param.getCpuTypeId());
     flavorEntity.setRamTypeId(param.getRamTypeId());
     flavorEntity.setDiskTypeId(param.getDiskTypeId());
     flavorEntity.setRegionId(param.getRegionId());
     flavorEntity.setEnabled(param.isEnabled());
 
-    if (StringUtils.isNotBlank(param.getGpuTypeId())) {
+    if (gpuType != null) {
       flavorEntity.setGpuTypeId(param.getGpuTypeId());
       flavorEntity.setGpus(param.getGpus());
-      GpuTypeEntity gpuType = gpuTypeRepo.findById(param.getGpuTypeId());
       flavorEntity.setVram(gpuType.getVram() * flavorEntity.getGpus());
       if (environmentProfileService.isProdProfile()) {
         Map<String, String> metadata = new HashMap<>();
@@ -136,11 +138,10 @@ public class FlavorService {
   @Transactional
   public void delete(String id) {
     FlavorEntity flavorEntity = get(id);
-    if (flavorEntity == null) {
-      throw new BaseException(ErrorCode.FLAVOR_NOT_FOUND);
-    }
     flavorRepo.deleteById(id);
-    openStackClient.deleteFlavor(
-        flavorEntity.getRegionId(), flavorEntity.getOsFlavorId(), flavorEntity.getOsFlavorId());
+    String osFlavorId = flavorEntity.getOsFlavorId();
+    if (StringUtils.isNotBlank(osFlavorId)) {
+      openStackClient.deleteFlavor(flavorEntity.getRegionId(), osFlavorId);
+    }
   }
 }

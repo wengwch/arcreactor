@@ -42,6 +42,8 @@ Maven 将迁移脚本打包到 JAR 的 `BOOT-INF/classes/db/migration/`。测试
 如需在项目目录外以 `local` 运行打包后的 JAR，
 设置 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 使用包内脚本。
 V1 至 V9 在空库中创建 32 张表，包含 Pekko 事件日志、快照、投影进度和业务表。
+[V10](../db/migration/V10__rename_hardware_type_id_columns.sql) 将 `hypervisor_host`、`flavor`、`image_category` 和 `instance_view` 中的硬件类型引用列改为以 `_id` 或 `_ids` 结尾，保留原有数据。
+从 V9 升级时，先停止访问这些表的旧版服务和投影，再执行 V10 并启动新版服务。旧版 SQL 无法使用新列名。
 Flyway 单独维护 `flyway_schema_history`，后续迁移只执行尚未应用的版本。
 
 | Spring profile | 启动时迁移 | 使用方式 |
@@ -92,7 +94,7 @@ MySQL 的 DDL 会隐式提交，迁移中断时应先检查实际表结构和历
 
 ### 新增变更
 
-在迁移目录追加唯一且递增的版本，例如 `V10__add_instance_tags.sql`。版本和描述之间用两个下划线。
+在迁移目录追加唯一且递增的版本，例如 `V11__add_instance_tags.sql`。版本和描述之间用两个下划线。
 已在共享环境执行的文件保持原名和内容，修正时新增迁移。
 滚动发布时先增加兼容字段，在旧节点退出后再移除旧字段。必须停写的变更要同时停止
 Actor 定时任务、扫描、投影和其他写入者，确认事件日志、快照、投影进度和业务数据可从同一备份点恢复。

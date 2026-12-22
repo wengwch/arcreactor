@@ -36,7 +36,7 @@ public interface HypervisorPlacement {
             String instanceId,
             Resources resources,
             String regionId,
-            String hypervisorType,
+            String hypervisorTypeId,
             String hostname) implements Serializable {
         public ScheduleRequest {
             requireText(requestId, "requestId");

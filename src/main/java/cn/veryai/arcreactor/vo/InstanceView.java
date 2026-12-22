@@ -24,7 +24,7 @@ public class InstanceView {
     private String flavorId;
     private String cpuName;
     private String gpuName;
-    private String hypervisorType;
+    private String hypervisorTypeId;
     private Integer vcpus;
     private Long memoryGb;
     private Long diskGb;

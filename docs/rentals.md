@@ -498,7 +498,7 @@ LeaseTerminationStarted 保留当前租期。LeaseTerminationPrepared 清空当�
 可选参数 `terminated` 为布尔值：`?terminated=true` 仅返回当前阶段为 `TERMINATED` 的已终止租约；`?terminated=false` 返回当前阶段不为 `TERMINATED` 的租约，包括 `TERMINATING`。省略 `terminated` 时返回区间内所有状态的租约。响应中的 `phase` 仍返回租约的具体阶段。
 
 创建参数沿用 [实例接口](instances.md) 的 `instance` 对象，加 `requestId`、必填的顶层周期参数 `unit` 和 `autoRenew`。普通方案数量由服务端固定为 1。首期可通过 `couponId` 指定一张体验券。创建请求会忽略未知字段，仅传旧字段 `couponIds` 会按未选券处理并使用钱包支付。后续按正常方案钱包购买，`autoRenew` 决定到期自动续租还是终止删除。
-`instance.flavorId` 用于解析实例规格，`instance.hypervisorType` 用于取价。`instance.imageCategoryId` 指定镜像分类，服务端按实例区域选择可用镜像，并在租约受理时保存选定的镜像。付款后的实例创建和同一请求的重试都使用该选择。
+`instance.flavorId` 用于解析实例规格，`instance.hypervisorTypeId` 用于取价。`instance.imageCategoryId` 指定镜像分类，服务端按实例区域选择可用镜像，并在租约受理时保存选定的镜像。付款后的实例创建和同一请求的重试都使用该选择。
 同一用户和 requestId 标识同一次创建，重复请求返回原租约，保留已有规格和配置；创建新租约需使用新的 requestId。
 控制器通过 LeaseService 直接提交业务命令，由 LeaseActor 串行判断是否受理，不根据列表投影预判。
 RENEWING 即使两个待办都为空，退租仍返回 ORDER_PENDING；重复续租返回当前状态。修改方案允许在续租或购买过程中受理，已有购买快照保持不变。
