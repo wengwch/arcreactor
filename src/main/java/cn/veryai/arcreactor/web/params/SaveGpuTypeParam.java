@@ -26,7 +26,10 @@ public class SaveGpuTypeParam {
     private Boolean madeInChina = false;
     /** 单卡显存容量，单位 GB。 */
     @PositiveOrZero
-    private long vram;
+    private int vram;
+    @Size(max = 255)
+    @Schema(description = "OpenStack PCI 直通别名，不含卡数。", example = "PGPU_NV_4090")
+    private String pciPassthroughAlias;
     @Size(max = 255)
     private String gpuDriverId;
 }
