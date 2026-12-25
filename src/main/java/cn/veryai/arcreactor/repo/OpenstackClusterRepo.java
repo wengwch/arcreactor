@@ -18,7 +18,7 @@ public class OpenstackClusterRepo {
     }
 
     public OpenstackClusterEntity findById(String id) {
-        return mapper.findById(id);
+        return id == null || id.isBlank() ? null : mapper.findById(id);
     }
 
     public List<OpenstackClusterEntity> findAll() {

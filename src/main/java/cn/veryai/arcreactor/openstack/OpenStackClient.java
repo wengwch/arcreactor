@@ -165,7 +165,12 @@ public class OpenStackClient {
 
   public OpenstackClusterEntity getOpenstackCluster(String region) {
     RegionEntity regionEntity = regionRepo.findById(region);
-    return clusterRepo.findById(regionEntity.getClusterId());
+    OpenstackClusterEntity cluster =
+        regionEntity == null ? null : clusterRepo.findById(regionEntity.getClusterId());
+    if (cluster == null) {
+      throw new OpenStackOperationException("Region has no configured OpenStack cluster", null);
+    }
+    return cluster;
   }
 
   public List<? extends Hypervisor> listHypervisors(String region) {

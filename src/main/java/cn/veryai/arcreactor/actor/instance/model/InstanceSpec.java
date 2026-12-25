@@ -24,7 +24,9 @@ public record InstanceSpec(
         NetworkRequirement network,
         CloudInitSpec cloudInit,
         @JsonAlias("hypervisorType") String hypervisorTypeId,
-        String hostname) implements Serializable {
+        String hostname,
+        String regionName,
+        String hypervisorTypeName) implements Serializable {
     public InstanceSpec {
         requireText(userId, "userId");
         requireText(clusterId, "clusterId");

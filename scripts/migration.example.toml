@@ -1,0 +1,48 @@
+# Copy to scripts/migration.local.toml. Never store credentials in the example.
+[mysql]
+host = ""
+port = 3306
+database = ""
+user = ""
+# password = ''  # Omit to use MYSQL_PASSWORD or the hidden prompt.
+# ssl_ca = '/path/to/ca.pem'
+
+[mongo]
+# uri = ''       # Or MONGODB_URI / hidden prompt. URL-encode special characters.
+# database = ''  # Set if the URI only contains authSource and no database path.
+
+# New regions without a cluster are disabled. To bind them, use an existing openstack_cluster.id.
+[initialization]
+default_cluster_id = ""
+ram_type_name = "通用内存"
+disk_type_name = "通用SSD"
+
+# Optional. An empty override leaves a new region unbound even if a shared cluster is set.
+[cluster_map]
+# "CN-BJ-01" = "beijing-cluster"
+# "CN-SH-01" = "shanghai-cluster"
+# "CN-SH-02" = ""
+# "CN-CD-01" = "chengdu-cluster"
+
+# Based on enabled image names. TS_BI100 and HUAWEI_ASCEND still need confirmation.
+# P800 shares a driver ID. Ubuntu uses 5.45.0.0 and Kylin uses 5.38.1.0.
+[driver_versions]
+NVIDIA = "580.178.04"
+TS_MR100 = "5.5.0"
+TS_BI100 = "1.0.0"
+KLX_P800 = "5.45.0.0"
+METAX = "3.7.2.x"
+BIREN = "1.10.1.0"
+HUAWEI_ASCEND = "1.0.0"
+HUAWEI_ATLAS = "26.1.1"
+CAMBRICON_MLU = "6.2.29-7"
+
+# Optional. Match a legacy region ID to an existing MySQL region ID.
+[region_map]
+# "legacy-region-id" = "target-region-id"
+
+# Optional. Match a source region/model to an existing hypervisor_type.id.
+# An unqualified model key only applies to the region of that target.
+[host_map]
+# "CN-SH-01/GPU_TS_MR100" = "target-hypervisor-type-id"
+# "GPU_TS_MR100" = "target-hypervisor-type-id"

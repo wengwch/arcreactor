@@ -12,4 +12,8 @@ public class RegionEntity {
   private int orderIdx;
   private String clusterId;
   private boolean enabled;
+
+  public boolean isEnabled() {
+    return enabled && clusterId != null && !clusterId.isBlank();
+  }
 }

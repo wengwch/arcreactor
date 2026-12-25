@@ -43,7 +43,10 @@ Maven 将迁移脚本打包到 JAR 的 `BOOT-INF/classes/db/migration/`。测试
 设置 `SPRING_FLYWAY_LOCATIONS=classpath:db/migration` 使用包内脚本。
 V1 至 V9 在空库中创建 32 张表，包含 Pekko 事件日志、快照、投影进度和业务表。
 [V10](../db/migration/V10__rename_hardware_type_id_columns.sql) 将 `hypervisor_host`、`flavor`、`image_category` 和 `instance_view` 中的硬件类型引用列改为以 `_id` 或 `_ids` 结尾，保留原有数据。
-从 V9 升级时，先停止访问这些表的旧版服务和投影，再执行 V10 并启动新版服务。旧版 SQL 无法使用新列名。
+[V11](../db/migration/V11__add_instance_snapshot_names.sql) 为 `instance_view` 增加区域、机型、规格、内存类型和磁盘类型名称列。已有实例的五个新字段均为 `NULL`。
+[V12](../db/migration/V12__allow_null_region_cluster_id.sql) 允许 `region.cluster_id` 为 `NULL`。未绑定集群的区域始终视为停用，内部管理接口仍可查看和编辑。
+[V13](../db/migration/V13__add_instance_initial_qos.sql) 为 `instance_view` 增加父子端口初始速率和突发额度，已有记录不回填。QoS 到期时使用 Actor 保存的创建规格恢复带宽。
+从 V9 或 V10 升级时，先停止访问这些表的旧版服务和投影，备份实例数据，再按顺序执行未应用的迁移并启动新版服务。
 Flyway 单独维护 `flyway_schema_history`，后续迁移只执行尚未应用的版本。
 
 | Spring profile | 启动时迁移 | 使用方式 |
@@ -57,11 +60,16 @@ Flyway 单独维护 `flyway_schema_history`，后续迁移只执行尚未应用�
 
 ### 首次初始化
 
-1. 准备空的 MySQL 数据库，默认库名为 `arc_reactor`。数据库版本和 UTC 连接要求见[数据库时间](#数据库时间)。
+1. 在首次迁移前，用具有建库权限的账号连接目标 MySQL 服务器，手动执行[建库脚本](../db/create-database.sql)。
+   新库 `arc_reactor` 使用 `utf8mb4` 和 `utf8mb4_zh_0900_as_cs`。已有同名库时，脚本保留原配置和数据，
+   并显示实际字符集和排序规则。脚本不改变客户端连接的排序规则。数据库版本和 UTC 连接要求见[数据库时间](#数据库时间)。
 2. Spring JDBC 使用 `DATABASE_URL`，Pekko R2DBC 使用 `DB_HOST`、`DB_PORT`、`DB_NAME`。
    两者共用 `DATABASE_USER` 和 `DATABASE_PASSWORD`。更换库时要同时调整两套连接，确保指向同一个库。
-3. 本地开发时设置 `SPRING_PROFILES_ACTIVE=local` 后启动应用即可建表。迁移完成后按实际环境配置硬件类型、
-   OpenStack 集群、区域、镜像、规格和网络。
+3. 本地开发时设置 `SPRING_PROFILES_ACTIVE=local` 后启动应用即可建表。可以先配置区域，启用前再绑定 OpenStack 集群。
+   从 enqcloud 迁移时，可用[统一迁移脚本](rental-history.md)先以 `--stage base` 处理区域、硬件、规格、镜像分类和镜像，再以 `--stage history` 处理历史租赁、实例镜像分类回填和体验券。
+   如只需创建区域，可使用内部管理接口 `POST /iapi/v1/regions`。启用前应核对区域 ID 与 OpenStack 服务目录一致，再按实际环境配置镜像和网络。
+
+创建或用 `PUT /iapi/v1/regions/{id}` 更新区域时，省略 `clusterId`、传 `null` 或空白字符串都会清空绑定，并保存为 `enabled=false`。保留绑定时需传入已有集群 ID。未绑定区域不出现在公开区域接口中，批量同步会跳过这些区域。
 
 默认情况下，如果库中已有表但没有 Flyway 历史记录，自动迁移会停止，即使所有表都没有数据。
 当前[测试配置](../src/main/resources/application-test.yaml)临时开启了 V9 自动基线。
@@ -94,7 +102,7 @@ MySQL 的 DDL 会隐式提交，迁移中断时应先检查实际表结构和历
 
 ### 新增变更
 
-在迁移目录追加唯一且递增的版本，例如 `V11__add_instance_tags.sql`。版本和描述之间用两个下划线。
+在迁移目录追加唯一且递增的版本，例如 `V13__add_instance_tags.sql`。版本和描述之间用两个下划线。
 已在共享环境执行的文件保持原名和内容，修正时新增迁移。
 滚动发布时先增加兼容字段，在旧节点退出后再移除旧字段。必须停写的变更要同时停止
 Actor 定时任务、扫描、投影和其他写入者，确认事件日志、快照、投影进度和业务数据可从同一备份点恢复。

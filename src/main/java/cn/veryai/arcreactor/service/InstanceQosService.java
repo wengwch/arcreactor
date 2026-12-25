@@ -7,7 +7,6 @@ import cn.veryai.arcreactor.actor.instance.command.WorkflowCommand;
 import cn.veryai.arcreactor.actor.instance.model.InstancePhase;
 import cn.veryai.arcreactor.actor.instance.model.InstanceWorkflowState;
 import cn.veryai.arcreactor.actor.instance.model.PortBandwidthLimit;
-import cn.veryai.arcreactor.config.InstanceCreationProperties;
 import cn.veryai.arcreactor.config.InstanceQosProperties;
 import cn.veryai.arcreactor.entity.InstanceCurrentQosEntity;
 import cn.veryai.arcreactor.entity.InstanceQosRecordEntity;
@@ -39,7 +38,6 @@ public class InstanceQosService {
     private final InstanceQosMapper mapper;
     private final InstanceQueryService instanceQueryService;
     private final RentalViewRepo rentalViewRepo;
-    private final InstanceCreationProperties creationProperties;
     private final InstanceQosProperties qosProperties;
     private final PlatformTransactionManager transactionManager;
 
@@ -136,8 +134,6 @@ public class InstanceQosService {
             if (!deleted && (state.phase() != InstancePhase.ACTIVE || state.hasPendingOperation())) {
                 return CompletableFuture.completedFuture(null);
             }
-            PortBandwidthLimit parentPort = creationProperties.getParentPortBandwidthLimit();
-            PortBandwidthLimit subPort = creationProperties.getSubPortBandwidthLimit();
             return database(() -> {
                 InstanceCurrentQosEntity current = mapper.findCurrentForUpdate(instanceId);
                 if (current == null) return false;
@@ -152,8 +148,11 @@ public class InstanceQosService {
                 mapper.deleteCurrent(instanceId, current.getRecordId());
                 return true;
             }).thenAccept(reset -> {
-                // Reset is a separate execution and does not create a new business history record.
-                if (reset) dispatch(instanceId, UUID.randomUUID().toString(), parentPort, subPort, state.stateVersion());
+                if (!reset) return;
+                // The persisted creation spec also covers instances whose view predates the QoS snapshot.
+                var network = state.spec().network();
+                dispatch(instanceId, UUID.randomUUID().toString(), network.parentPortBandwidthLimit(),
+                        network.subPortBandwidthLimit(), state.stateVersion());
             });
         });
     }

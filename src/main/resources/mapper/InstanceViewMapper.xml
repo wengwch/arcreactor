@@ -9,6 +9,7 @@
         <result column="user_id" property="userId"/>
         <result column="cluster_id" property="clusterId"/>
         <result column="region_id" property="regionId"/>
+        <result column="region_name" property="regionName"/>
         <result column="os_project_id" property="osProjectId"/>
         <result column="image_category_id" property="imageCategoryId"/>
         <result column="image_id" property="imageId"/>
@@ -16,12 +17,16 @@
         <result column="os_image_id" property="osImageId"/>
         <result column="os_flavor_id" property="osFlavorId"/>
         <result column="flavor_id" property="flavorId"/>
+        <result column="flavor_name" property="flavorName"/>
         <result column="cpu_name" property="cpuName"/>
         <result column="gpu_name" property="gpuName"/>
         <result column="hypervisor_type_id" property="hypervisorTypeId"/>
+        <result column="hypervisor_type_name" property="hypervisorTypeName"/>
         <result column="vcpus" property="vcpus"/>
         <result column="memory_gb" property="memoryGb"/>
+        <result column="ram_type_name" property="ramTypeName"/>
         <result column="disk_gb" property="diskGb"/>
+        <result column="disk_type_name" property="diskTypeName"/>
         <result column="gpu_count" property="gpuCount"/>
         <result column="vram" property="vram"/>
         <result column="share_id" property="shareId"/>
@@ -54,6 +59,8 @@
         <result column="os_parent_qos_policy_id" property="osParentQosPolicyId"/>
         <result column="os_parent_qos_ingress_rule_id" property="osParentQosIngressRuleId"/>
         <result column="os_parent_qos_egress_rule_id" property="osParentQosEgressRuleId"/>
+        <result column="initial_parent_max_mbps" property="initialParentMaxMbps"/>
+        <result column="initial_parent_max_burst_mbits" property="initialParentMaxBurstMbits"/>
         <result column="parent_max_mbps" property="parentMaxMbps"/>
         <result column="parent_max_burst_mbits" property="parentMaxBurstMbits"/>
         <result column="os_sub_port_id" property="osSubPortId"/>
@@ -61,6 +68,8 @@
         <result column="os_sub_qos_policy_id" property="osSubQosPolicyId"/>
         <result column="os_sub_qos_ingress_rule_id" property="osSubQosIngressRuleId"/>
         <result column="os_sub_qos_egress_rule_id" property="osSubQosEgressRuleId"/>
+        <result column="initial_sub_max_mbps" property="initialSubMaxMbps"/>
+        <result column="initial_sub_max_burst_mbits" property="initialSubMaxBurstMbits"/>
         <result column="sub_max_mbps" property="subMaxMbps"/>
         <result column="sub_max_burst_mbits" property="subMaxBurstMbits"/>
         <result column="os_sub_floating_ip_id" property="osSubFloatingIpId"/>
@@ -77,18 +86,20 @@
 
     <sql id="columns">
         instance_id, request_id, name, remark,
-        user_id, cluster_id, region_id, os_project_id,
+        user_id, cluster_id, region_id, region_name, os_project_id,
         image_category_id, image_id, image_name,
-        os_image_id, os_flavor_id, flavor_id, cpu_name, gpu_name, hypervisor_type_id, vcpus,
-        memory_gb, disk_gb, gpu_count, vram, share_id,
+        os_image_id, os_flavor_id, flavor_id, flavor_name, cpu_name, gpu_name,
+        hypervisor_type_id, hypervisor_type_name, vcpus,
+        memory_gb, ram_type_name, disk_gb, disk_type_name, gpu_count, vram, share_id,
         os_parent_network_id, os_parent_subnet_id, os_sub_network_id, os_sub_subnet_id,
         os_sub_floating_network_id, segmentation_id, phase, hypervisor_id, expected_maintenance_time, hostname,
         reservation_id, os_nova_server_id, nova_status,
         ssh_port, ssh_username, ssh_passwd, ssh_ip, ssh_domain, jupyter_ip, jupyter_domain, jupyter_token, jupyter_port,
         os_security_group_id, os_parent_port_id, parent_mac_address, parent_fixed_ip,
-        os_parent_qos_policy_id, os_parent_qos_ingress_rule_id, os_parent_qos_egress_rule_id, parent_max_mbps,
-        parent_max_burst_mbits, os_sub_port_id, sub_fixed_ip, os_sub_qos_policy_id,
-        os_sub_qos_ingress_rule_id, os_sub_qos_egress_rule_id, sub_max_mbps, sub_max_burst_mbits,
+        os_parent_qos_policy_id, os_parent_qos_ingress_rule_id, os_parent_qos_egress_rule_id,
+        initial_parent_max_mbps, initial_parent_max_burst_mbits, parent_max_mbps, parent_max_burst_mbits,
+        os_sub_port_id, sub_fixed_ip, os_sub_qos_policy_id, os_sub_qos_ingress_rule_id, os_sub_qos_egress_rule_id,
+        initial_sub_max_mbps, initial_sub_max_burst_mbits, sub_max_mbps, sub_max_burst_mbits,
         os_sub_floating_ip_id, sub_floating_ip_address, os_trunk_id,
         failure_code, failure_message, failed_at, deleted_at, projection_version,
         created_at, updated_at

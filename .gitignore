@@ -1,5 +1,8 @@
 HELP.md
 /flyway.user.toml
+/migration-output/
+/scripts/migration.local.toml
+/scripts/__pycache__/
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/

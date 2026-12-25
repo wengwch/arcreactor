@@ -106,8 +106,11 @@ public class LeaseService {
     public LeaseView get(String userId, String leaseId) {
         var lease = rentalViewRepo.findLeaseByUserAndId(userId, leaseId);
         if (lease == null) throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND);
-        pekkoRuntime.leaseActor(leaseId).tell(
-                new GetLeaseState(pekkoRuntime.getActorSystem().ignoreRef()));
+        // Imported historical leases have a terminal projection but no actor journal.
+        if (lease.getPhase() != LeaseState.Phase.TERMINATED) {
+            pekkoRuntime.leaseActor(leaseId).tell(
+                    new GetLeaseState(pekkoRuntime.getActorSystem().ignoreRef()));
+        }
         return LeaseView.from(lease);
     }
 
@@ -126,8 +129,6 @@ public class LeaseService {
     @Transactional(readOnly = true)
     public LeaseView.WithInstance getWithInstance(String userId, String leaseId) {
         LeaseView lease = get(userId, leaseId);
-        pekkoRuntime.leaseActor(leaseId).tell(
-                new GetLeaseState(pekkoRuntime.getActorSystem().ignoreRef()));
         var instance = instanceViewRepo.findByUserAndId(userId, lease.getLeaseId());
         return new LeaseView.WithInstance(lease, InstanceView.from(instance));
     }

@@ -203,9 +203,9 @@ NetworkRequirement network = new NetworkRequirement(segmentationId, userNetworkS
 规则字段和方向见 [OpenStack 带宽限速规则 API](https://docs.openstack.org/api-ref/network/v2/index.html#create-bandwidth-limit-rule)。
 `PortBandwidthLimit` 只保存 `maxMbps`，其值须为 `0..2097151` 范围内的整数；`maxMbps = 0` 表示不创建限速规则。
 父子端口的默认配置直接绑定 `PortBandwidthLimit`，只接受 `max-mbps`；上表 QoS 默认值以正式 YAML 为准，YAML 配置覆盖 Java 类内默认值，环境变量可继续覆盖。
-实例创建和过期重置直接读取配置中的 `PortBandwidthLimit`，公开 QoS 更新先按下文规则将请求速率向下取整为 20 M 的整数倍，内部 QoS 更新使用请求原值，再通过 `PortBandwidthLimit.fromMaxMbps(int)` 构造限速对象；访问 `maxBurstMbits()` 时按对象中的 `maxMbps / 5` 计算 20% 的突发额度，按整数 M 向下取整。通用限速对象的计算示例为 `100 → 20`、`12 → 2`、`0 → 0`；默认配置和 Actor 模型不做 20 M 取整。
+创建实例时，系统将配置中的父子端口 `PortBandwidthLimit` 保存到 `InstanceSpec.network`，QoS 到期时按这份创建规格恢复。调整默认配置只影响之后提交的实例。
+公开 QoS 更新先按下文规则将请求速率向下取整为 20 M 的整数倍，内部 QoS 更新使用请求原值，再通过 `PortBandwidthLimit.fromMaxMbps(int)` 构造限速对象。访问 `maxBurstMbits()` 时按对象中的 `maxMbps / 5` 计算 20% 的突发额度，按整数 M 向下取整，例如 `100 → 20`、`12 → 2`、`0 → 0`。默认配置和 Actor 模型不做 20 M 取整。
 运行时限速对象及 Actor 事件、快照中的限速对象只保存 `maxMbps`，不保存突发额度；历史记录和实例投影仍写入并返回派生的突发值。默认配置和 HTTP 请求均不再单独指定突发额度。排查空 policy 时先检查 `maxMbps` 是否为 0。
-调整默认配置影响之后提交的实例和之后触发的过期重置；创建中的工作流继续使用创建事件中持久化的限速值。
 运行中实例的限速通过下文 QoS 管理 API 修改，修改意图和结果独立持久化，重启不从当前默认配置取值。
 准备时按方向直接复用已有规则，即使带宽或突发值与请求不同也不修改；需要调整已有速率时使用 QoS 管理 API。
 工作流按操作标记查找资源；人工触发实例删除后，先删除端口，再清理对应 QoS，包括未绑定端口的残留 policy。
@@ -885,6 +885,12 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 `imageName` 在选定镜像时由发行版和版本用空格连接生成，例如 `ubuntu 24.04`。缺少的部分取自分类，两项都缺失时使用镜像名称。创建和重建的投影直接使用事件中的镜像快照，删除实例后仍可查询该快照。
 本地规格 ID 见 `flavorId`，宿主机类型 ID 见 `hypervisorTypeId`，规格引用的 CPU 和 GPU 类型名称见 `cpuName`、`gpuName`。
 名称在创建实例或受理租约时保存，投影直接使用创建事件中的规格快照。零 GPU 规格的 `gpuName` 为 `null`，缺少硬件类型记录时对应名称也为 `null`。
+
+从 [V11](../db/migration/V11__add_instance_snapshot_names.sql) 起，实例和租约中的实例信息还返回 `regionName`、`hypervisorTypeName`、`flavorName`、`ramTypeName` 和 `diskTypeName`。
+区域、机型和规格名称与用户设置的实例 `name` 独立保存。内存、磁盘优先使用规格的类型 ID，未设置时使用机型的类型 ID。
+这些名称随创建事件写入 `instance_view`，查询时无需关联目录表。目录改名或删除不会改变已有快照。
+V11 仅新增可空列，已有实例的这五项名称保持 `NULL`。重放缺少这些名称的旧事件时，投影也不会查询目录补值。
+
 公开和内部实例列表、详情均返回 `vram`，表示实例总显存，单位为 GB；租约关联的 `instance` 同样返回该字段。
 创建实例或受理租约时保存 `InstanceFlavor.vram` 快照，再随实例事件投影写入 `instance_view.vram`。规格目录的 `flavor.vram` 已包含 GPU 数量，不再乘以 GPU 数量，例如两张 16 GB 显卡对应 `vram=32`。
 无 GPU 的实例返回 `vram=0`。投影直接写入创建事件的显存快照。
@@ -905,7 +911,14 @@ ask 和底层 HTTP 的通信超时继续保留，不作为实例工作流的整�
 建立连接时，客户端可以优先选用对应服务的域名，域名为空时使用该服务的浮动 IP。
 对应端口从未确认过转发时，公网端口为 `0`，IP 和域名均为 `null`。删除转发或整个实例后保留最后确认的 IP、域名和端口。同一内部端口的新转发就绪后同时更新三项。
 数据库 `instance_view` 的 `ssh_ip`、`jupyter_ip` 保存浮动 IP，`ssh_domain`、`jupyter_domain` 保存可选域名。
-QoS 返回父子端口当前已确认的 `parentMaxMbps`、`parentMaxBurstMbits`、`subMaxMbps`、`subMaxBurstMbits`，不返回 `qosUpdate`。
+租约列表和详情中的 `instance`、内部实例列表和详情均返回两组 QoS 字段。速率单位为 Mbit/s，突发额度单位为 Mbit。
+
+| 端口 | 创建时的速率和突发额度 | 当前已确认的速率和突发额度 |
+| --- | --- | --- |
+| 父端口 | `initialParentMaxMbps`、`initialParentMaxBurstMbits` | `parentMaxMbps`、`parentMaxBurstMbits` |
+| 子端口 | `initialSubMaxMbps`、`initialSubMaxBurstMbits` | `subMaxMbps`、`subMaxBurstMbits` |
+
+初始值在创建事件投影后可查，后续调整和到期恢复只更新当前值。速率为 `0` 表示不限速，`null` 表示没有对应的快照。实例响应不返回 `qosUpdate`。
 QoS 操作记录通过历史和当前记录接口读取。端口转发通过转发查询接口读取。
 实例和端口转发响应中的时间字段统一返回 ISO 8601 格式的 UTC 字符串，以 `Z` 结尾，小数秒可有可无。前端按展示时区转换，示例见[接口时间](running.md#接口时间)。
 以下仅展示列表中的部分字段：
@@ -938,10 +951,14 @@ QoS 操作记录通过历史和当前记录接口读取。端口转发通过转�
       "jupyterDomain": "gateway.example.com",
       "jupyterToken": "创建时的 Jupyter token",
       "jupyterPort": 10001,
+      "initialParentMaxMbps": 20,
+      "initialParentMaxBurstMbits": 4,
+      "initialSubMaxMbps": 1000,
+      "initialSubMaxBurstMbits": 200,
       "parentMaxMbps": 100,
       "parentMaxBurstMbits": 20,
-      "subMaxMbps": 50,
-      "subMaxBurstMbits": 10,
+      "subMaxMbps": 1000,
+      "subMaxBurstMbits": 200,
       "createdAt": "2026-11-17T02:00:00Z",
       "updatedAt": "2026-11-17T02:01:00Z"
     }
@@ -1036,7 +1053,7 @@ Actor 恢复后只查询，不重新提交重启或重建。已记录 Nova 受�
 
 内部接口使用 `InternalUpdateInstanceQosParam`，按原始速率直接发送命令，允许降速、`0` 不限速以及超出公开更新配置范围。
 非空更新生成独立执行 UUID，命令携带本次查询取得的 `stateVersion`，回复地址使用 `ignoreRef`。HTTP `202` 只表示命令已发送，不等待 Actor 受理或执行结果。
-内部更新不创建历史记录、不切换或取消当前业务记录，也不登记过期任务；已有公开 QoS 当前记录到期时，扫描任务仍可能发送默认限速重置，覆盖此次内部调整，因此内部更新不保证永久保持目标速率。
+内部更新不创建历史记录、不切换或取消当前业务记录，也不登记过期任务。已有公开 QoS 当前记录到期时，扫描任务仍会请求恢复实例创建时的带宽，可能覆盖此次内部调整。
 
 创建用户转发前，服务根据数据库当前记录确认实例属于该用户且处于 `ACTIVE`，并检查内部端口在 1–65535 范围内。
 同一实例上，未删除的 `SYSTEM` 和 `USER` 转发均占用内部端口。用户转发删除后，可再次申请该端口。
@@ -1149,7 +1166,7 @@ Actor 在邮箱中校验实例状态、管理互斥和命令携带的 `stateVers
 | --- | --- |
 | `instance_qos_record` | 公开 Service 登记的 QoS 目标历史，以 UUID 字符串 `id` 为主键；保存 `instance_id`、取整后的父子端口登记目标、`expires_at`、业务阶段、登记切换字段及取消/过期时间；不包含内部直接更新 |
 | `instance_current_qos` | 每个实例由公开 Service 登记且尚未过期或取消的最新 QoS 目标，以独立 UUID 字符串 `id` 为主键，`instance_id` 唯一；通过 `record_id` 关联同一实例的历史记录 `id`，并保存 `expires_at`、`READY` 阶段、`switched_at` 和 `replaced_record_id`；内部直接更新不改变该记录 |
-| `instance_view` 的 QoS 字段 | `InstanceProjection` 根据 `NetworkPrepared` 和 `InstanceQosUpdated` 保存最后确认的父子端口 policy、规则和速率，统一使用 `projection_version` 做投影幂等保护 |
+| `instance_view` 的 QoS 字段 | `InstanceProjection` 根据 `InstanceCreationRequested` 保存初始速率和突发额度，根据 `NetworkPrepared` 和 `InstanceQosUpdated` 保存最后确认的父子端口 policy、规则和速率，统一使用 `projection_version` 做投影幂等保护 |
 
 业务记录阶段只有 `READY`、`EXPIRED`、`CANCELLED`。`READY` 表示已登记当前目标，`switchedAt` 表示数据库登记切换时间，二者均不表示远端更新已确认。
 更新命令的 `stateVersion` 取自提交前读取的 `InstanceWorkflowState.stateVersion`，由 Actor 在受理时校验。QoS 业务表不保存该版本。
@@ -1175,7 +1192,7 @@ Actor 在邮箱中校验实例状态、管理互斥和命令携带的 `stateVers
 通过 `recordId` 匹配历史记录的 `id` 获取目标参数，公开更新接口响应中的 `operationId` 也可直接匹配该历史 `id`。查询接口不返回内部直接更新或执行失败信息，也不触发更新或过期处理。
 响应中的时间字段统一使用 ISO 8601 UTC 字符串，以 `Z` 结尾，小数秒可有可无。首次登记的 `replacedRecordId`、未指定的端口参数或未发生的取消/过期时间为 `null`。
 
-`instance_view` 的 QoS 速率和配套资源字段统一由 `InstanceProjection` 根据成功资源事件写入，service 不写实例视图。
+`instance_view` 的当前 QoS 速率和配套资源字段统一由 `InstanceProjection` 根据成功资源事件写入，service 不写实例视图。
 数据库中的当前目标与实例详情中的最后确认速率可能暂时或持续不一致：数据库提交后进程中断、Actor 拒绝命令或 OpenStack 更新失败，都不会回滚已登记业务记录。
 内部直接更新成功也只改变 Actor 资源与实例投影，公开 Service 登记的当前目标保持原样。
 后续公开更新的不得降速检查仍优先使用已有当前记录关联的登记目标，不自动改用内部执行值；没有当前记录时仍回退实例视图。
@@ -1188,18 +1205,18 @@ Actor 只恢复自己已持久化且仍为 `UPDATING` 的执行；远端部分�
 关闭投影时，service 的过期处理仍运行，但实例视图不会随成功资源事件更新。
 扫描间隔由 `instance.qos.scan-interval` 配置，默认 `1m`，可通过 `INSTANCE_QOS_SCAN_INTERVAL` 覆盖。
 任务只扫描当前表中的实例，按 `instance_id` 游标分页，每页 200 条、每次最多 50 页；未扫描完时在本节点内存跨 tick 保留游标。
-初始 QoS 字段随 `NetworkPrepared` 投影写入，不等待定时扫描。
 内部直接更新不创建或取消当前记录；已有公开当前记录到期后仍会进入以下重置流程，可能覆盖内部调整。
 
 service 的 `expire` 处理先查询 Actor；实例有进行中的管理操作时暂不处理过期，后续扫描仍可处理尚存的当前记录。
 当前目标到期且实例为 `ACTIVE` 时，在事务中锁定当前记录并重新核验截止时间，
 先将关联历史记录的 `phase` 改为 `EXPIRED`，更新 `expiredAt`、`updatedAt`，再删除当前记录。
-事务提交后，通过普通 `UpdateInstanceQos` 发送 `InstanceCreationProperties` 当前配置的父子端口默认速率及各自按 20% 派生的突发额度；本次重置使用新生成的独立 UUID 作为命令 `operationId`，不新增历史记录。
-过期重置不执行公开更新的 20 M 取整、配置范围、不得降低速率或租约到期上限检查，直接使用当前默认配置；Actor 的执行规则不因此改变。
+事务提交后，service 使用同一次 Actor 查询返回的 `state.spec().network()` 中的父子端口初始限速，通过 `UpdateInstanceQos` 发起恢复，命令 `operationId` 使用独立 UUID。
+初始值与实例视图中的快照来自同一份创建规格。即使投影延迟、关闭或旧实例的初始值列为 `NULL`，到期处理仍可使用 Actor 保存的创建规格。
+过期重置按原始速率派生 20% 的突发额度，跳过公开更新的 20 M 取整、配置范围、不得降低速率和租约到期上限检查。
 普通更新省略的端口也会重置；`0 / 0` 表示取消限速。命令不携带截止时间，Workflow 按普通限速更新执行。
-`EXPIRED` 表示业务记录已完成过期登记，不表示默认限速已在远端生效。
+`EXPIRED` 表示业务记录已完成过期登记。远端执行成功后，实例投影才会更新当前速率。
 已发出的重置不等待结果、不重试；当前记录已移除，之后扫描不会因为该次命令被拒绝、丢失或执行失败而再次重置。
-过期处理保留原 `expiresAt`、`switchedAt`、`replacedRecordId` 和登记目标，不新增业务历史行，也不在历史表保存默认限速快照。
+过期处理保留原 `expiresAt`、`switchedAt`、`replacedRecordId` 和登记目标，不新增业务历史行，也不在历史表保存初始限速快照。
 
 实例网络删除成功时将 `NetworkPreparation.deleted` 标为 `true`，保留网络资源 ID 和最新执行结果供诊断。
 该标记在后续删除步骤失败进入 `DELETE_FAILED` 时仍然保留。service 发现网络准备状态为空、网络已确认删除或实例为 `DELETED` 时，
@@ -1398,7 +1415,7 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 
 ## 实例读模型
 
-`InstanceProjection` 将实例工作流状态和已确认的 QoS 速率、配套资源字段写入 `instance_view`。
+`InstanceProjection` 将实例工作流状态、初始 QoS、已确认的当前速率和配套资源字段写入 `instance_view`。
 投影名为 `instance-view-r2dbc-v1`，共用查询配置、R2DBC 进度及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)。
 `InstanceQosService` 维护 `instance_qos_record`、`instance_current_qos` 中的已登记目标，不写实例视图。
 端口转发记录统一由 `FloatingIpProjection` 写入 `port_forwarding`。以上表结构见 [V9 读模型迁移](../db/migration/V9__create_read_model.sql)。
@@ -1408,6 +1425,8 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 
 创建事件写入名称、用户、集群、区域、资源规格、请求的逻辑 Share ID、VLAN 和
 `SCHEDULING` 状态，以及创建规格中的 `ssh_username`、`ssh_passwd`、`jupyter_token`，项目及父子网络/子网 ID 暂为空。
+[V13](../db/migration/V13__add_instance_initial_qos.sql) 新增 `initial_parent_max_mbps`、`initial_parent_max_burst_mbits`、`initial_sub_max_mbps`、`initial_sub_max_burst_mbits`。只有创建事件写入这些字段，已存在的非空初始值不会被覆盖。
+升级前已投影的实例和从 MongoDB 迁入的已删除实例保留 `NULL`，避免将当前速率误用为初始值。
 `SchedulingStarted` 单独写入 `reservation_id`，值来自事件中的 `reservationId`，此时宿主机尚未选定，`hypervisor_id` 和 `hostname` 为空。
 `HypervisorReservationStarted` 和 `HypervisorSelected` 将事件中的 `hypervisorId`、`hostname` 一起写入，并更新为 `RESERVING_RESOURCES` 阶段，
 保留由 `SchedulingStarted` 写入的 `reservation_id`。
@@ -1427,11 +1446,10 @@ QoS 请求和失败事件只推进实例投影版本及更新时间，不改写�
 QoS 资源更新与其他实例投影统一使用 `projection_version` 做幂等保护，防止旧事件或重复事件覆盖新状态。
 父端口 QoS 资源字段为 `os_parent_qos_policy_id`、`os_parent_qos_ingress_rule_id`、`os_parent_qos_egress_rule_id`，子端口对应 `os_sub_qos_*` 字段。
 `instance_view` 不再保存 `qos_update` JSON，已登记目标的业务阶段、截止时间和历史由独立 QoS 表及查询接口提供；重置执行成功且事件被投影时写入重置后的速率。
-初始端口 QoS 字段在 `NetworkPrepared` 被投影后即可查询，不等待实例进入 `ACTIVE` 或下一轮过期扫描。
+当前端口 QoS 字段在 `NetworkPrepared` 被投影后即可查询，不等待实例进入 `ACTIVE` 或下一轮过期扫描。
 业务记录先登记目标，实例视图在成功资源事件被投影后才更新；发送或执行失败不会撤销业务登记，因此两者也可能持续不一致。
 关闭 `cloud.projection.enabled` 后视图停止更新，service 仍执行业务登记和过期处理。
-部署这项写入职责调整不会自动补齐已消费事件对应的缺失 QoS 字段；这些字段会在下一次成功资源事件投影时更新，
-或通过重建实例读模型并从创建事件开始重放补齐。仅重置投影进度会被已有 `projection_version` 拦截。
+下一次成功资源事件只会更新当前 QoS。已有创建事件的实例可以通过重建实例读模型并从创建事件开始重放补齐初始值。仅重置投影进度会被已有 `projection_version` 拦截。
 这些管理事件不改变实例的 `ACTIVE` 阶段。
 重启、重建的请求、Nova 受理、完成和失败事件同步实例生命周期阶段。
 完成事件更新已确认的 `os_image_id` 和 Nova 状态。重建成功时根据完成事件中的镜像快照写入目标镜像的 `image_category_id`、`image_id`、`image_name`，缺少快照时不补查当前镜像目录；失败事件保存失败代码及原因。

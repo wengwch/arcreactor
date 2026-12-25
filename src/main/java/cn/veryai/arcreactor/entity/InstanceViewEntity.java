@@ -17,6 +17,7 @@ public class InstanceViewEntity {
     private String userId;
     private String clusterId;
     private String regionId;
+    private String regionName;
     private String osProjectId;
     private String imageCategoryId;
     private String imageId;
@@ -24,12 +25,16 @@ public class InstanceViewEntity {
     private String osImageId;
     private String osFlavorId;
     private String flavorId;
+    private String flavorName;
     private String cpuName;
     private String gpuName;
     private String hypervisorTypeId;
+    private String hypervisorTypeName;
     private Integer vcpus;
     private Long memoryGb;
+    private String ramTypeName;
     private Long diskGb;
+    private String diskTypeName;
     private Integer gpuCount;
     /** 显存总容量，单位 GB。 */
     private int vram;
@@ -65,6 +70,8 @@ public class InstanceViewEntity {
     private String osParentQosPolicyId;
     private String osParentQosIngressRuleId;
     private String osParentQosEgressRuleId;
+    private Integer initialParentMaxMbps;
+    private Integer initialParentMaxBurstMbits;
     private Integer parentMaxMbps;
     private Integer parentMaxBurstMbits;
     private String osSubPortId;
@@ -72,6 +79,8 @@ public class InstanceViewEntity {
     private String osSubQosPolicyId;
     private String osSubQosIngressRuleId;
     private String osSubQosEgressRuleId;
+    private Integer initialSubMaxMbps;
+    private Integer initialSubMaxBurstMbits;
     private Integer subMaxMbps;
     private Integer subMaxBurstMbits;
     private String osSubFloatingIpId;

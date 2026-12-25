@@ -18,16 +18,21 @@ public class InstanceView {
     private String remark;
     private String userId;
     private String regionId;
+    private String regionName;
     private String imageCategoryId;
     private String imageId;
     private String imageName;
     private String flavorId;
+    private String flavorName;
     private String cpuName;
     private String gpuName;
     private String hypervisorTypeId;
+    private String hypervisorTypeName;
     private Integer vcpus;
     private Long memoryGb;
+    private String ramTypeName;
     private Long diskGb;
+    private String diskTypeName;
     private Integer gpuCount;
     /** 显存总容量，单位 GB。 */
     private int vram;
@@ -50,9 +55,13 @@ public class InstanceView {
     private int jupyterPort;
     private String parentMacAddress;
     private String parentFixedIp;
+    private Integer initialParentMaxMbps;
+    private Integer initialParentMaxBurstMbits;
     private Integer parentMaxMbps;
     private Integer parentMaxBurstMbits;
     private String subFixedIp;
+    private Integer initialSubMaxMbps;
+    private Integer initialSubMaxBurstMbits;
     private Integer subMaxMbps;
     private Integer subMaxBurstMbits;
     private String subFloatingIpAddress;

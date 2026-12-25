@@ -38,6 +38,7 @@ import cn.veryai.arcreactor.entity.RegionEntity;
 import cn.veryai.arcreactor.exceptions.BaseException;
 import cn.veryai.arcreactor.i18n.ErrorCode;
 import cn.veryai.arcreactor.repo.CpuTypeRepo;
+import cn.veryai.arcreactor.repo.DiskTypeRepo;
 import cn.veryai.arcreactor.repo.FlavorRepo;
 import cn.veryai.arcreactor.repo.FloatingIpRepo;
 import cn.veryai.arcreactor.repo.GpuTypeRepo;
@@ -47,6 +48,7 @@ import cn.veryai.arcreactor.repo.ImageRepo;
 import cn.veryai.arcreactor.repo.InstanceViewRepo;
 import cn.veryai.arcreactor.repo.OpenstackClusterRepo;
 import cn.veryai.arcreactor.repo.PortForwardingRepo;
+import cn.veryai.arcreactor.repo.RamTypeRepo;
 import cn.veryai.arcreactor.repo.RegionRepo;
 import cn.veryai.arcreactor.util.RandomGenerator;
 import cn.veryai.arcreactor.vo.CreateInstanceResult;
@@ -82,6 +84,8 @@ public class InstanceService {
     private final FlavorRepo flavorRepo;
     private final CpuTypeRepo cpuTypeRepo;
     private final GpuTypeRepo gpuTypeRepo;
+    private final RamTypeRepo ramTypeRepo;
+    private final DiskTypeRepo diskTypeRepo;
     private final ImageRepo imageRepo;
     private final ImageCategoryRepo imageCategoryRepo;
     private final HypervisorTypeRepo hypervisorTypeRepo;
@@ -130,11 +134,14 @@ public class InstanceService {
         ImageEntity image = selectImage(category.getId(), region.getId(), gpuDriverId);
 
         CreationDefaults defaults = creationDefaults(userId, region, category);
-        return new InstanceSpec(userId, region.getClusterId(), region.getId(), StringUtils.defaultIfBlank(param.getName(), hypervisorType.getName()),
-                image.getOsImageId(), catalogImage(image, category), flavor.getOsFlavorId(), catalogFlavor(flavor, gpuType),
+        return new InstanceSpec(userId, region.getClusterId(), region.getId(),
+                StringUtils.defaultIfBlank(param.getName(), hypervisorType.getName()),
+                image.getOsImageId(), catalogImage(image, category), flavor.getOsFlavorId(),
+                catalogFlavor(flavor, gpuType, hypervisorType),
                 flavor.getVcpus(), flavor.getRam(), flavor.getDisk(), flavor.getGpus(),
                 new ShareRequirement(userId, defaults.share()),
-                defaults.forwarding(), defaults.network(), defaults.cloudInit(), hypervisorType.getId(), param.getHostname());
+                defaults.forwarding(), defaults.network(), defaults.cloudInit(), hypervisorType.getId(),
+                param.getHostname(), region.getName(), hypervisorType.getName());
     }
 
     private CompletionStage<InstanceWorkflowState> getState(String userId, String instanceId) {
@@ -322,11 +329,16 @@ public class InstanceService {
                 StringUtils.defaultIfBlank(displayName, image.getName()));
     }
 
-    private InstanceFlavor catalogFlavor(FlavorEntity flavor, GpuTypeEntity gpuType) {
+    private InstanceFlavor catalogFlavor(FlavorEntity flavor, GpuTypeEntity gpuType, HypervisorTypeEntity host) {
         CpuTypeEntity cpu = StringUtils.isNotBlank(flavor.getCpuTypeId())
                 ? cpuTypeRepo.findById(flavor.getCpuTypeId()) : null;
+        String ramId = StringUtils.firstNonBlank(flavor.getRamTypeId(), host.getRamTypeId());
+        String diskId = StringUtils.firstNonBlank(flavor.getDiskTypeId(), host.getDiskTypeId());
+        var ram = ramId == null ? null : ramTypeRepo.findById(ramId);
+        var disk = diskId == null ? null : diskTypeRepo.findById(diskId);
         return new InstanceFlavor(flavor.getId(), cpu == null ? null : cpu.getName(),
-                gpuType == null ? null : gpuType.getName(), flavor.getVram(), flavor.getGpuTypeId());
+                gpuType == null ? null : gpuType.getName(), flavor.getVram(), flavor.getGpuTypeId(),
+                flavor.getName(), ram == null ? null : ram.getName(), disk == null ? null : disk.getName());
     }
 
     private void validateResources(RegionEntity region, FlavorEntity flavor, HypervisorTypeEntity hypervisorType) {

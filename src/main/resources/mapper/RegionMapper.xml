@@ -14,7 +14,7 @@
 
     <insert id="insert">
         INSERT INTO region (<include refid="columns"/>)
-        VALUES (#{id}, #{name}, #{desc}, #{orderIdx}, #{clusterId}, #{enabled})
+        VALUES (#{id}, #{name}, #{desc}, #{orderIdx}, #{clusterId,jdbcType=VARCHAR}, #{enabled})
     </insert>
 
     <select id="findById" resultMap="region">
@@ -33,7 +33,7 @@
     <update id="update">
         UPDATE region
         SET name = #{name}, description = #{desc}, order_idx = #{orderIdx},
-            cluster_id = #{clusterId}, enabled = #{enabled}
+            cluster_id = #{clusterId,jdbcType=VARCHAR}, enabled = #{enabled}
         WHERE id = #{id}
     </update>
 

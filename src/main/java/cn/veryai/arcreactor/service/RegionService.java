@@ -8,6 +8,7 @@ import cn.veryai.arcreactor.repo.RegionRepo;
 import cn.veryai.arcreactor.web.params.CreateRegionParam;
 import cn.veryai.arcreactor.web.params.SaveRegionParam;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -36,7 +37,6 @@ public class RegionService {
 
     @Transactional
     public RegionEntity create(CreateRegionParam param) {
-        requireCluster(param.getClusterId());
         RegionEntity entity = toEntity(param.getId(), param);
         try {
             repo.insert(entity);
@@ -51,7 +51,6 @@ public class RegionService {
     @Transactional
     public RegionEntity update(String id, SaveRegionParam param) {
         get(id);
-        requireCluster(param.getClusterId());
         RegionEntity entity = toEntity(id, param);
         try {
             // MySQL may report zero when all values are unchanged.
@@ -80,13 +79,17 @@ public class RegionService {
     }
 
     private RegionEntity toEntity(String id, SaveRegionParam param) {
+        String clusterId = StringUtils.stripToNull(param.getClusterId());
+        if (clusterId != null) {
+            requireCluster(clusterId);
+        }
         RegionEntity entity = new RegionEntity();
         entity.setId(id);
         entity.setName(param.getName());
         entity.setDesc(param.getDesc());
         entity.setOrderIdx(param.getOrderIdx());
-        entity.setClusterId(param.getClusterId());
-        entity.setEnabled(param.getEnabled());
+        entity.setClusterId(clusterId);
+        entity.setEnabled(clusterId != null && param.getEnabled());
         return entity;
     }
 }

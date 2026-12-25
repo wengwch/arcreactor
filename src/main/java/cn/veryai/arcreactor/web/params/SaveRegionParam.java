@@ -1,5 +1,6 @@
 package cn.veryai.arcreactor.web.params;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -12,7 +13,7 @@ public class SaveRegionParam {
     private String name;
     private String desc;
     private int orderIdx;
-    @NotBlank
+    @Schema(description = "所属集群 ID。省略、传 null 或空白时解除绑定，区域自动停用。")
     @Size(max = 255)
     private String clusterId;
     @NotNull

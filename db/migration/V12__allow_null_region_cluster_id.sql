@@ -1,0 +1,3 @@
+ALTER TABLE region
+  MODIFY COLUMN cluster_id VARCHAR(255) NULL,
+  ALTER COLUMN enabled SET DEFAULT (cluster_id IS NOT NULL AND CHAR_LENGTH(TRIM(cluster_id)) > 0);

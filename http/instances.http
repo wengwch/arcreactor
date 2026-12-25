@@ -169,9 +169,9 @@ Accept: application/json
 # service 先在事务中登记 READY 目标、切换当前记录并将旧记录标为 CANCELLED，提交后发送更新命令；发送或执行失败不回滚记录。
 # switchedAt 是登记切换时间，replacedRecordId 是上一条历史记录的 id；旧记录的 cancelledAt 与本次 switchedAt 相同。
 # HTTP 202 只表示已登记并发送，不保证 Actor 受理或 OpenStack 成功；实例 QoS 字段由成功资源事件投影更新。
-# 到期任务先将历史标为 EXPIRED、更新 expiredAt/updatedAt 并移除当前记录，再以独立 UUID 发送 InstanceCreationProperties 当前配置的父子端口默认限速。
-# 创建和过期重置的默认配置也只设置 max-mbps，按 maxMbps / 5 派生 20% 的突发额度；默认配置和 Actor 模型不受 20 M 取整或新增配置范围影响，过期重置不执行购买更新的速率/到期上限限制。
-# 重置不新增历史、不保存默认限速快照，不确认结果、不重试已发出的重置；历史保留公开 Service 登记的取整目标。
+# 到期任务先将历史标为 EXPIRED、更新 expiredAt/updatedAt 并移除当前记录，再以独立 UUID 发送实例创建时的父子端口限速。
+# 恢复值取自 Actor 的创建规格，按 maxMbps / 5 派生突发额度。修改系统默认值不影响已有实例，过期重置跳过公开更新的取整、速率范围和到期上限检查。
+# 重置不新增历史、不确认结果、不重试已发出的重置。历史保留公开 Service 登记的取整目标。
 # 非空更新由服务端查询一次 Actor，检查 ACTIVE 状态及 hasPendingOperation()，并用同一次查询得到的 stateVersion 提交命令。
 # QoS 只有 UPDATING 阶段阻止新管理操作，完成或失败后无需确认即可继续。
 # 发送后的 Actor 拒绝或执行失败不回传接口，业务记录只使用 READY、EXPIRED、CANCELLED 阶段。
@@ -194,7 +194,7 @@ Accept: application/json
 # 空更新通过 ID 格式及 Actor 存在/归属校验后返回 HTTP 200 和 null operationId，不检查 Actor ACTIVE/管理互斥，也不登记或发命令；非空更新继续检查 Actor ACTIVE/管理互斥。
 # 非空更新使用本次 Actor 查询返回的 stateVersion、独立执行 UUID 和 ignoreRef 发送命令。
 # HTTP 202 仅表示已发送，不保证 Actor 受理或执行成功。operationId 不对应历史 record.id，第 10b/10c 项查不到本次操作。
-# 成功仍通过 InstanceQosUpdated 投影写入实例 QoS 字段。已有公开 current 不变，其到期扫描仍可能发送默认重置覆盖本次内部调整，不保证永久保持速率。
+# 成功后通过 InstanceQosUpdated 更新实例当前 QoS。已有公开 current 不变，到期恢复创建时带宽可能覆盖本次内部调整。
 # 后续公开更新仍优先以已有 current 对应目标作不得降速基准，不自动改用内部执行值；无 current 时仍回退 instance_view。
 PUT {{internalBaseUrl}}/iapi/v1/instances/{{instanceId}}/qos?userId={{userId}}
 Content-Type: application/json
@@ -250,8 +250,6 @@ Accept: application/json
 ### 11. 查询用户名下的实例列表（数据库读模型）
 # 直接查询 instance_view，不调用 Actor；HTTP 202 后可能需要等待异步投影。
 # result 为数组，按 createdAt 降序、instanceId 升序；无分页，默认包含所有阶段（含 DELETED）。
-# QoS 字段返回父子端口当前速率，公开 Service 登记的业务记录见第 10b/10c 项，内部直接更新只通过成功资源事件更新这些速率。
-# 初始 QoS 字段随 NetworkPrepared 投影写入，速率和突发值均使用业务 M 单位。
 # 端口转发见第 13 项。响应中的时间统一为 ISO 8601 UTC 字符串，以 Z 结尾，小数秒可有可无。
 GET {{baseUrl}}/api/v1/instances
 X-TEST-USERID: {{userId}}
@@ -265,6 +263,8 @@ Accept: application/json
 
 ### 12a. 内部服务按区域和阶段查询指定用户的实例
 # userId 可选；传入时查询该用户的全部实例。regionId 和 phase 也可省略。
+# initialParentMaxMbps、initialParentMaxBurstMbits、initialSubMaxMbps、initialSubMaxBurstMbits 随创建事件写入，后续调速不改初始值。
+# 当前速率和突发额度随 NetworkPrepared 和 InstanceQosUpdated 更新。公开 Service 登记的业务记录见第 10b/10c 项。
 GET {{internalBaseUrl}}/iapi/v1/instances?userId={{userId}}&regionId={{regionId}}&phase=ACTIVE
 Accept: application/json
 

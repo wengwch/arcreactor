@@ -1,19 +1,80 @@
 # enqcloud 硬件后台录入清单
 
-录入顺序为 [CPU 型号](#cpu-型号)（11 种）→ [GPU 驱动](#gpu-驱动)（9 种）→ [GPU 类型](#gpu-类型)（18 种）→ [宿主机类型](#宿主机类型)（19 种）。
+**机型配置以 MongoDB `enqcloud_prod.hypervisor_type_detail` 为准。** CPU、GPU、资源单元、私有和启用状态、原排序及价格均取自机型表。原 GPU 总数留作核对。机型表没有区域字段，区域关联单独列出。
 
-在后台按名称选择已创建的关联项。原系统代码供核对，后台会生成新的 ID。表中的「—」表示原数据为空，录入时请留空或按实际情况补齐。表中的 0 是原始数值。
+截至 2026 年 12 月 24 日 14:31（北京时间），4 个区域中，北京01 和上海01 启用。19 种机型中，14 种有规格和实例记录，3 种仅有宿主机记录，2 种没有查到区域。
+
+录入顺序为 [区域](#区域)（4 个）→ [CPU 型号](#cpu-型号)（11 种）→ [GPU 驱动](#gpu-驱动)（9 种）→ [GPU 类型](#gpu-类型)（18 种）→ [宿主机类型](#宿主机类型)（19 种）→ [实例规格](#实例规格)（56 条）。
+
+区域沿用 OpenStack 服务目录中的 ID。硬件类型和驱动由后台生成新 ID，按名称选择已创建的关联项。表中的「—」表示没有对应数据，0 保留原始数值。
+
+## 区域
+
+在 `scripts/migration.local.toml` 的 `[initialization]` 中设置新增区域共用的 `default_cluster_id`，也可在 `[cluster_map]` 中逐区指定。应用 V12 后可省略集群 ID 或留空，未绑定集群的区域一律停用。下表的启用状态来自源库，新增区域时只有绑定集群才会沿用。原库 `region._id` 对应目标库 `region.id`，`desc` 对应 `description`。MongoDB 未记录集群 ID 或区域排序值，下表的建议排序沿用 CSV 行序。
+
+| 区域 ID | 名称 | 描述 | 启用 | 建议排序 | 宿主机（启用 / 总数） | 规格（启用 / 总数） | 已删除实例 |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| `CN-BJ-01` | 北京01 | 北京01 | 是 | 0 | 14 / 22 | 12 / 17 | 678 |
+| `CN-SH-02` | CN-SH-02 | CN-SH-02 | 否 | 1 | 0 / 0 | 0 / 0 | 0 |
+| `CN-CD-01` | CN-CD-01 | CN-CD-01 | 否 | 2 | 0 / 0 | 0 / 0 | 0 |
+| `CN-SH-01` | 上海01 | 上海01 | 是 | 3 | 6 / 35 | 33 / 39 | 725 |
+| **合计** | | | **2 个启用** | | **20 / 57** | **45 / 56** | **1,403** |
+
+宿主机和规格分别按各自的 `enabled` 统计，不能据此判断实时可用容量。已删除实例指 `server.status` 和 `vmStatus` 均为 `DELETED` 的记录，尚未按已支付订阅筛选。[历史租约迁移](rental-history.md)还需核对订单。
+
+### 按区域录入宿主机类型
+
+`hypervisor_type_detail` 的 19 条记录都没有 `regionId`。按原机型代码 `type` 和 `regionId` 对照 `hypervisor_host`、`flavor` 和 `server`，以下 14 组均有宿主机、规格和实例记录，可用于核对历史租约的区域归属。
+
+- **北京01（`CN-BJ-01`）** 共 3 种，包含 [4090](#gpu_nv_4090)、[PRO 6000](#gpu_nv_pro6000) 和[智铠100 BDZK](#gpu_ts_mr100_bdzk)。
+- **上海01（`CN-SH-01`）** 共 11 种，包含[曦云C500](#gpu_xiyun_c500)、[智铠100 普通版](#gpu_ts_mr100)、[P800](#gpu_klx_p800)、[5090](#gpu_nv_5090)、[PRO 5000（48G）](#gpu_nv_pro5000_48g)、[PRO 4500](#gpu_nv_pro4500)、[PRO 4000](#gpu_nv_pro4000)、[壁砺106B](#gpu_bili_106b)、[壁砺110E](#gpu_bili_110e)、[ATLAS 300I DUO](#gpu_atlas_300iduo) 和 [MLU370-X4](#gpu_cambricon_mlu370x4)。
+
+另有 10 个区域与机型的组合只查到宿主机，详见[机型索引](#宿主机类型)。其中北京01 的 9 组均未记录 `osHypervisorId`，上海01 的 4090 有该 ID，但宿主机未启用。B300、A100 和昇腾910B 只在北京01 有宿主机记录。天垓100 和 PRO 5000（72G）在三个集合中均无记录，保留机型，区域待确认。
+
+### 批量初始化
+
+按[迁移说明](rental-history.md)配置 MongoDB 和 MySQL 连接，核对 `[initialization]` 中的内存、磁盘类型和 `[driver_versions]` 中的驱动版本。在仓库根目录运行以下命令，预检查区域、硬件、规格、镜像分类和镜像。
+
+```sh
+uv run --script scripts/migrate.py --stage base
+```
+
+默认只读。核对结果后，在同一命令末尾追加 `--apply` 即可写入基础数据。后续用 `--stage history` 迁移历史租赁和体验券时会复用已入库的基础数据 ID。
+
+脚本按全部宿主机记录关联区域，包括只有宿主机记录的 10 组。7 种跨区域机型分别在两地创建，共用同一份机型表配置。CPU、驱动和 GPU 类型跨区域复用。
+
+| `hypervisor_type.region_id` | 有规格和实例 | 仅有宿主机 | 区域待确认 | 首次导入行数 |
+| --- | ---: | ---: | ---: | ---: |
+| `CN-BJ-01` | 3 | 9 | 0 | 12 |
+| `CN-SH-01` | 11 | 1 | 0 | 12 |
+| `NULL` | 0 | 0 | 2 | 2 |
+| **合计** | **14** | **10** | **2** | **26** |
+
+天垓100 和 PRO 5000（72G）暂不关联区域，均沿用机型表的停用状态。已有机型默认按区域和名称匹配，迁移字段一致时复用，冲突时停止写入。其他区域已有的记录会保留，需另行核对。
+
+### 实例规格
+
+基础数据阶段会将 MongoDB 的当前规格导入 MySQL 的 `flavor` 表，不会在 OpenStack 创建规格。
+
+| 区域 | 关联机型 | 启用规格 | 停用规格 | 合计 |
+| --- | ---: | ---: | ---: | ---: |
+| 北京01（`CN-BJ-01`） | 3 | 12 | 5 | 17 |
+| 上海01（`CN-SH-01`） | 11 | 33 | 6 | 39 |
+
+- 以 `enqcloud_prod.flavor` 的 `regionId` 和 `type` 为准，将原机型代码转换为机型名称，再按区域 ID 和名称唯一匹配 `hypervisor_type`。CPU、内存、磁盘和 GPU 类型 ID 均从匹配的机型取得。上海01 的普通版智铠100 因此关联 8488C，北京01 的 BDZK 版关联 6530。
+- 保留原规格 ID、OpenStack ID 和各规格的启用状态。内存从 MB 除以 1024 换算为 GB，`localDisk` 对应 `disk`，`vram` 沿用总显存。原规格没有 NUMA 节点数和插槽数，按机型明细补充。
+- 按规格 ID 或同一区域的 OpenStack 规格 ID 匹配已有规格。迁移字段一致时复用目标 ID，匹配不唯一或字段冲突时停止写入。
 
 ## 录入前核对
 
-- **驱动版本**为必填项。原枚举没有提供版本，请按实际安装版本填写。
+- **驱动版本**为必填项。下表按启用镜像的名称整理，部署前请核实实际安装版本。
 - **天数 天垓100** 的原 CPU 是测试占位值，已跳过该关联。其余 18 种宿主机类型均已匹配 CPU。
-- **天数 智铠100** 的普通版和 BDZK 版共用同一款 GPU，分别使用 Xeon Platinum 8488C 和 Xeon Gold 6530，资源单元及月折扣价也不同。
+- **天数 智铠100** 两版共用 `TS_MR100`。上海01 [普通版](#gpu_ts_mr100)按机型表录入 Xeon Platinum 8488C，北京01 [BDZK 版](#gpu_ts_mr100_bdzk)录入 Xeon Gold 6530。两版的资源单元、启用状态和月折扣价均不同。
 - **NVIDIA B300 和 PRO 5000（72G）** 的各周期原价、折扣价均为 1，启用前请核实。
 
 ## CPU 型号
 
-每种型号创建一次。点击原宿主机代码可查看对应机型的资源配置和价格。
+每种型号创建一次。下表按机型表 `hypervisor_type_detail.vcpuSpec` 统计，上海01 普通版智铠100 的差异见[机型明细](#gpu_ts_mr100)。点击原宿主机代码可查看对应机型的区域、资源配置和价格。
 
 | CPU 型号 | 关联机型数 | 原宿主机代码 |
 | --- | ---: | --- |
@@ -33,17 +94,23 @@
 
 驱动名称与版本的组合须唯一。厂商相同的产品也可能需要不同的驱动，例如华为昇腾和华为 ATLAS。
 
+版本取自 `enqcloud_prod.image` 中已启用、已安装驱动且指定了 `gpuDriver` 的镜像名称。停用镜像和快照不参与版本选择。`image.version` 保留操作系统版本。
+
 | 驱动名称 | 厂商 | 版本（必填） | 原驱动代码 | 适用产品 |
 | --- | --- | --- | --- | --- |
-| NVIDIA | NVIDIA | — | `NVIDIA` | 4090(24G)、5090(32G)、PRO 6000(96G)、PRO 5000(48G)、PRO 5000(72G)、PRO 4500(32G)、PRO 4000(24G)、A100(40G)、B300(288G) |
-| 天数智铠100 | 天数 | — | `TS_MR100` | 智铠100 |
-| 天数天垓100 | 天数 | — | `TS_BI100` | 天垓100 |
-| 昆仑芯P800 | 昆仑芯 | — | `KLX_P800` | P800 |
-| 沐曦 | 沐曦 | — | `METAX` | 曦云C500 |
-| 壁仞 | 壁仞 | — | `BIREN` | 壁砺106B、壁砺110E |
-| 华为昇腾 | 华为 | — | `HUAWEI_ASCEND` | 昇腾910B |
-| 华为ATLAS | 华为 | — | `HUAWEI_ATLAS` | ATLAS 300I DUO |
-| 寒武纪 | 寒武纪 | — | `CAMBRICON_MLU` | MLU370-X4 |
+| NVIDIA | NVIDIA | `580.178.04` | `NVIDIA` | 4090(24G)、5090(32G)、PRO 6000(96G)、PRO 5000(48G)、PRO 5000(72G)、PRO 4500(32G)、PRO 4000(24G)、A100(40G)、B300(288G) |
+| 天数智铠100 | 天数 | `5.5.0` | `TS_MR100` | 智铠100 |
+| 天数天垓100 | 天数 | `1.0.0`（待确认） | `TS_BI100` | 天垓100 |
+| 昆仑芯P800 | 昆仑芯 | `5.45.0.0` | `KLX_P800` | P800 |
+| 沐曦 | 沐曦 | `3.7.2.x` | `METAX` | 曦云C500 |
+| 壁仞 | 壁仞 | `1.10.1.0` | `BIREN` | 壁砺106B、壁砺110E |
+| 华为昇腾 | 华为 | `1.0.0`（待确认） | `HUAWEI_ASCEND` | 昇腾910B |
+| 华为ATLAS | 华为 | `26.1.1` | `HUAWEI_ATLAS` | ATLAS 300I DUO |
+| 寒武纪 | 寒武纪 | `6.2.29-7` | `CAMBRICON_MLU` | MLU370-X4 |
+
+昆仑芯 P800 的 Ubuntu 24.04 镜像标注 `5.45.0.0`，Kylin V10SP3 镜像标注 `5.38.1.0`。两者共用一个驱动 ID，以便按分类选择对应镜像。`gpu_driver.version` 采用 Ubuntu 版本。
+
+沐曦保留镜像名称中的 `3.7.2.x`，具体补丁号待确认。天垓100 和昇腾910B 缺少对应的启用镜像，暂时沿用原占位值。
 
 ## GPU 类型
 
@@ -99,41 +166,44 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 ## 宿主机类型
 
-按建议排序列出，点击原宿主机代码可跳转到该机型的录入明细。
+按建议排序列出。每个区域独立判断，两个区域都有宿主机记录的机型共 7 种。点击原宿主机代码可查看各区域明细。
 
-| 原宿主机代码 | 宿主机类型名称 | 关联 CPU 型号 | 原 GPU 代码 |
-| --- | --- | --- | --- |
-| [GPU_NV_4090](#gpu_nv_4090) | NVIDIA 4090(24G) | Intel(R) Xeon(R) Platinum 8488C | `NV_4090` |
-| [GPU_NV_PRO6000](#gpu_nv_pro6000) | NVIDIA PRO 6000(96G) | Intel(R) Xeon(R) Gold 6330 | `NV_PRO6000` |
-| [GPU_XIYUN_C500](#gpu_xiyun_c500) | 沐曦 曦云C500 | Intel(R) Xeon(R) Platinum 8460Y+ | `XIYUN_C500` |
-| [GPU_NV_B300](#gpu_nv_b300) | NVIDIA B300(288G) | Intel(R) Xeon(R) 6767P | `NV_B300` |
-| [GPU_TS_BI100](#gpu_ts_bi100) | 天数 天垓100 | — | `TS_BI100` |
-| [GPU_TS_MR100](#gpu_ts_mr100) | 天数 智铠100 | Intel(R) Xeon(R) Platinum 8488C | `TS_MR100` |
-| [GPU_TS_MR100_BDZK](#gpu_ts_mr100_bdzk) | 天数 智铠100 (BDZK) | Intel(R) Xeon(R) Gold 6530 | `TS_MR100` |
-| [GPU_KLX_P800](#gpu_klx_p800) | 昆仑芯 P800 | Hygon C86-4G 7490 | `KLX_P800` |
-| [GPU_NV_5090](#gpu_nv_5090) | NVIDIA 5090(32G) | Intel(R) Xeon(R) Platinum 8558 | `NV_5090` |
-| [GPU_NV_PRO5000_48G](#gpu_nv_pro5000_48g) | NVIDIA PRO 5000(48G) | Intel(R) Xeon(R) Gold 6330 | `NV_PRO5000_48G` |
-| [GPU_NV_PRO5000](#gpu_nv_pro5000) | NVIDIA PRO 5000(72G) | Intel(R) Xeon(R) Gold 6330 | `NV_PRO5000` |
-| [GPU_NV_PRO4500](#gpu_nv_pro4500) | NVIDIA PRO 4500(32G) | Intel(R) Xeon(R) Gold 6330 | `NV_PRO4500` |
-| [GPU_NV_PRO4000](#gpu_nv_pro4000) | NVIDIA PRO 4000(24G) | Intel(R) Xeon(R) Platinum 8558 | `NV_PRO4000` |
-| [GPU_BILI_106B](#gpu_bili_106b) | 壁仞 壁砺106B | Intel(R) Xeon(R) Gold 6348 | `BILI_106B` |
-| [GPU_BILI_110E](#gpu_bili_110e) | 壁仞 壁砺110E | Intel Xeon Gold 5418Y | `BILI_110E` |
-| [GPU_ATLAS_300IDUO](#gpu_atlas_300iduo) | 华为 ATLAS 300I DUO | Intel(R) Xeon(R) Platinum 8558 | `ATLAS_300IDUO` |
-| [GPU_CAMBRICON_MLU370X4](#gpu_cambricon_mlu370x4) | 寒武纪 MLU370-X4 | Intel(R) Xeon(R) Platinum 8558 | `CAMBRICON_MLU370X4` |
-| [GPU_NV_A100](#gpu_nv_a100) | NVIDIA A100(40G) | Intel(R) Xeon(R) Gold 8358 | `NV_A100` |
-| [GPU_ASCEND_910B3](#gpu_ascend_910b3) | 华为 昇腾910B | 鲲鹏 920 5250 (ARMv8) | `ASCEND_910B3` |
+| 原宿主机代码 | 宿主机类型名称 | CPU（机型表） | 原 GPU 代码 | 有规格和实例的区域 | 仅有宿主机的区域 |
+| --- | --- | --- | --- | --- | --- |
+| [GPU_NV_4090](#gpu_nv_4090) | NVIDIA 4090(24G) | Intel(R) Xeon(R) Platinum 8488C | `NV_4090` | `CN-BJ-01` | `CN-SH-01` |
+| [GPU_NV_PRO6000](#gpu_nv_pro6000) | NVIDIA PRO 6000(96G) | Intel(R) Xeon(R) Gold 6330 | `NV_PRO6000` | `CN-BJ-01` | — |
+| [GPU_XIYUN_C500](#gpu_xiyun_c500) | 沐曦 曦云C500 | Intel(R) Xeon(R) Platinum 8460Y+ | `XIYUN_C500` | `CN-SH-01` | — |
+| [GPU_NV_B300](#gpu_nv_b300) | NVIDIA B300(288G) | Intel(R) Xeon(R) 6767P | `NV_B300` | — | `CN-BJ-01` |
+| [GPU_TS_BI100](#gpu_ts_bi100) | 天数 天垓100 | — | `TS_BI100` | — | — |
+| [GPU_TS_MR100](#gpu_ts_mr100) | 天数 智铠100 | Intel(R) Xeon(R) Platinum 8488C | `TS_MR100` | `CN-SH-01` | — |
+| [GPU_TS_MR100_BDZK](#gpu_ts_mr100_bdzk) | 天数 智铠100 (BDZK) | Intel(R) Xeon(R) Gold 6530 | `TS_MR100` | `CN-BJ-01` | — |
+| [GPU_KLX_P800](#gpu_klx_p800) | 昆仑芯 P800 | Hygon C86-4G 7490 | `KLX_P800` | `CN-SH-01` | — |
+| [GPU_NV_5090](#gpu_nv_5090) | NVIDIA 5090(32G) | Intel(R) Xeon(R) Platinum 8558 | `NV_5090` | `CN-SH-01` | `CN-BJ-01` |
+| [GPU_NV_PRO5000_48G](#gpu_nv_pro5000_48g) | NVIDIA PRO 5000(48G) | Intel(R) Xeon(R) Gold 6330 | `NV_PRO5000_48G` | `CN-SH-01` | `CN-BJ-01` |
+| [GPU_NV_PRO5000](#gpu_nv_pro5000) | NVIDIA PRO 5000(72G) | Intel(R) Xeon(R) Gold 6330 | `NV_PRO5000` | — | — |
+| [GPU_NV_PRO4500](#gpu_nv_pro4500) | NVIDIA PRO 4500(32G) | Intel(R) Xeon(R) Gold 6330 | `NV_PRO4500` | `CN-SH-01` | `CN-BJ-01` |
+| [GPU_NV_PRO4000](#gpu_nv_pro4000) | NVIDIA PRO 4000(24G) | Intel(R) Xeon(R) Platinum 8558 | `NV_PRO4000` | `CN-SH-01` | `CN-BJ-01` |
+| [GPU_BILI_106B](#gpu_bili_106b) | 壁仞 壁砺106B | Intel(R) Xeon(R) Gold 6348 | `BILI_106B` | `CN-SH-01` | — |
+| [GPU_BILI_110E](#gpu_bili_110e) | 壁仞 壁砺110E | Intel Xeon Gold 5418Y | `BILI_110E` | `CN-SH-01` | — |
+| [GPU_ATLAS_300IDUO](#gpu_atlas_300iduo) | 华为 ATLAS 300I DUO | Intel(R) Xeon(R) Platinum 8558 | `ATLAS_300IDUO` | `CN-SH-01` | `CN-BJ-01` |
+| [GPU_CAMBRICON_MLU370X4](#gpu_cambricon_mlu370x4) | 寒武纪 MLU370-X4 | Intel(R) Xeon(R) Platinum 8558 | `CAMBRICON_MLU370X4` | `CN-SH-01` | `CN-BJ-01` |
+| [GPU_NV_A100](#gpu_nv_a100) | NVIDIA A100(40G) | Intel(R) Xeon(R) Gold 8358 | `NV_A100` | — | `CN-BJ-01` |
+| [GPU_ASCEND_910B3](#gpu_ascend_910b3) | 华为 昇腾910B | 鲲鹏 920 5250 (ARMv8) | `ASCEND_910B3` | — | `CN-BJ-01` |
 
 ### 字段说明
 
-- **关联项**按明细中的名称选择。区域、内存类型和磁盘类型在原数据中缺失，请按部署环境选择。
+- **区域**按各机型明细选择。卡数取该区域启用规格的 `flavor.gpus`，宿主机和规格数量包含已停用记录。内存和磁盘类型请按部署环境选择。
 - **排序**按新后台的升序填写。原系统降序值 100、1、0（含空值）、−1 分别对应建议值 0、1、2、3。同组机型使用相同排序值。
-- **国产**沿用原系统标记，后台可单独设置宿主机类型的国产属性。私有和启用状态来自原系统，录入时请按当前环境确认。
+- **国产**沿用原系统硬件枚举的标记。私有和启用状态分别取机型表的 `privately` 和 `enabled`，不随区域、宿主机或规格的启用状态改变。
 - **资源**按分配单元填写。原 GPU 总数供核对，NUMA 节点数和 CPU 插槽数供创建 Flavor 时参考。
 - **价格**保留原表各计费周期的数值，折扣价为金额。原表未注明币种。
 
 ### GPU_NV_4090
 
 **NVIDIA 4090(24G)** · [返回机型索引](#宿主机类型)
+
+- 北京01（`CN-BJ-01`）　宿主机 2 条，规格 8 条，已启用规格支持 1、2、4、8 卡。已删除实例 424 条。
+- 上海01（`CN-SH-01`）　仅有 1 条宿主机记录，宿主机未启用，未查到规格或实例。
 
 - 关联 CPU　Intel(R) Xeon(R) Platinum 8488C
 - 关联 GPU　NVIDIA 4090(24G)（`NV_4090`）
@@ -153,6 +223,8 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **NVIDIA PRO 6000(96G)** · [返回机型索引](#宿主机类型)
 
+- 北京01（`CN-BJ-01`）　宿主机 2 条，规格 4 条，已启用规格支持 1、2、4 卡。已删除实例 87 条。
+
 - 关联 CPU　Intel(R) Xeon(R) Gold 6330
 - 关联 GPU　NVIDIA PRO 6000(96G)（`NV_PRO6000`）
 - 国产　否　·　原系统私有　否　·　原系统启用　是
@@ -171,6 +243,8 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **沐曦 曦云C500** · [返回机型索引](#宿主机类型)
 
+- 上海01（`CN-SH-01`）　宿主机 2 条，规格 4 条，已启用规格支持 1、2、4、8 卡。已删除实例 73 条。
+
 - 关联 CPU　Intel(R) Xeon(R) Platinum 8460Y+
 - 关联 GPU　沐曦 曦云C500（`XIYUN_C500`）
 - 国产　是　·　原系统私有　否　·　原系统启用　是
@@ -188,6 +262,8 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 ### GPU_NV_B300
 
 **NVIDIA B300(288G)** · [返回机型索引](#宿主机类型)
+
+- 北京01（`CN-BJ-01`）　仅有 1 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
 
 > **请核对价格和资源单元**　各周期原价和折扣价均为 1。原表的分配单元为 128 核、4096 GB 内存和 64000 GB 磁盘。
 
@@ -209,7 +285,9 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **天数 天垓100** · [返回机型索引](#宿主机类型)
 
-> **请核对**　原 CPU 为测试占位值，暂不关联。原 GPU 总数为 0。
+- 区域待确认。宿主机、规格和实例均无该机型记录。
+
+> 机型表的 CPU 原值为 `test-1`，属于测试占位值，暂不关联真实 CPU 型号。原 GPU 总数为 0。
 
 - 关联 CPU　—（留空）
 - 关联 GPU　天数 天垓100（`TS_BI100`）
@@ -229,6 +307,10 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **天数 智铠100** · [返回机型索引](#宿主机类型)
 
+- 上海01（`CN-SH-01`）　宿主机 16 条，规格 5 条，已启用规格支持 1、2、4、8、16 卡。已删除实例 270 条。
+
+> **按机型表录入 8488C。** 上海01 的 5 条规格和 272 条实例（含 270 条已删除实例）均记录为 Platinum 8558。[迁移脚本](../scripts/rental_catalog.py)按区域和机型代码关联 8488C，历史实例的 CPU 快照保留 8558。该差异不影响租约迁移。
+
 - 关联 CPU　Intel(R) Xeon(R) Platinum 8488C
 - 关联 GPU　天数 智铠100（`TS_MR100`）
 - 国产　是　·　原系统私有　否　·　原系统启用　是
@@ -246,6 +328,10 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 ### GPU_TS_MR100_BDZK
 
 **天数 智铠100 (BDZK)** · [返回机型索引](#宿主机类型)
+
+- 北京01（`CN-BJ-01`）　宿主机 8 条，规格 5 条，已启用规格支持 1、2、4、8、16 卡。已删除实例 167 条。
+
+> 机型表中 BDZK 版为停用，尽管 5 条规格都已启用，录入时仍保留机型的停用状态。
 
 - 关联 CPU　Intel(R) Xeon(R) Gold 6530
 - 关联 GPU　天数 智铠100（`TS_MR100`）
@@ -265,7 +351,9 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **昆仑芯 P800** · [返回机型索引](#宿主机类型)
 
-> **请核对**　原 GPU 总数为 0。
+- 上海01（`CN-SH-01`）　宿主机 6 条，规格 8 条，已启用规格支持 1、8 卡。已删除实例 229 条。
+
+> 上海01 的宿主机记录中有 0 卡和 8 卡两种值。下表保留机型表的 GPU 总数 0，实际容量需另行核实。
 
 - 关联 CPU　Hygon C86-4G 7490
 - 关联 GPU　昆仑芯 P800（`KLX_P800`）
@@ -285,6 +373,9 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **NVIDIA 5090(32G)** · [返回机型索引](#宿主机类型)
 
+- 上海01（`CN-SH-01`）　宿主机 1 条，规格 2 条，已启用规格支持 1、2 卡。已删除实例 16 条。
+- 北京01（`CN-BJ-01`）　仅有 1 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
+
 - 关联 CPU　Intel(R) Xeon(R) Platinum 8558
 - 关联 GPU　NVIDIA 5090(32G)（`NV_5090`）
 - 国产　否　·　原系统私有　是　·　原系统启用　是
@@ -303,6 +394,9 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **NVIDIA PRO 5000(48G)** · [返回机型索引](#宿主机类型)
 
+- 上海01（`CN-SH-01`）　宿主机 1 条，规格 2 条，已启用规格支持 1、2 卡。已删除实例 8 条。
+- 北京01（`CN-BJ-01`）　仅有 2 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
+
 - 关联 CPU　Intel(R) Xeon(R) Gold 6330
 - 关联 GPU　NVIDIA PRO 5000(48G)（`NV_PRO5000_48G`）
 - 国产　否　·　原系统私有　是　·　原系统启用　是
@@ -320,6 +414,8 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 ### GPU_NV_PRO5000
 
 **NVIDIA PRO 5000(72G)** · [返回机型索引](#宿主机类型)
+
+- 区域待确认。宿主机、规格和实例均无该机型记录。
 
 > **请核对价格**　各周期原价和折扣价均为 1。
 
@@ -341,6 +437,9 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **NVIDIA PRO 4500(32G)** · [返回机型索引](#宿主机类型)
 
+- 上海01（`CN-SH-01`）　宿主机 1 条，规格 2 条，已启用规格支持 1、2 卡。已删除实例 10 条。
+- 北京01（`CN-BJ-01`）　仅有 1 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
+
 - 关联 CPU　Intel(R) Xeon(R) Gold 6330
 - 关联 GPU　NVIDIA PRO 4500(32G)（`NV_PRO4500`）
 - 国产　否　·　原系统私有　是　·　原系统启用　是
@@ -358,6 +457,9 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 ### GPU_NV_PRO4000
 
 **NVIDIA PRO 4000(24G)** · [返回机型索引](#宿主机类型)
+
+- 上海01（`CN-SH-01`）　宿主机 1 条，规格 2 条，已启用规格支持 1、2 卡。已删除实例 23 条。
+- 北京01（`CN-BJ-01`）　仅有 1 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
 
 - 关联 CPU　Intel(R) Xeon(R) Platinum 8558
 - 关联 GPU　NVIDIA PRO 4000(24G)（`NV_PRO4000`）
@@ -377,6 +479,8 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **壁仞 壁砺106B** · [返回机型索引](#宿主机类型)
 
+- 上海01（`CN-SH-01`）　宿主机 2 条，规格 4 条，已启用规格支持 1、2、4、8 卡。已删除实例 8 条。
+
 - 关联 CPU　Intel(R) Xeon(R) Gold 6348
 - 关联 GPU　壁仞 壁砺106B（`BILI_106B`）
 - 国产　是　·　原系统私有　否　·　原系统启用　否
@@ -394,6 +498,8 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 ### GPU_BILI_110E
 
 **壁仞 壁砺110E** · [返回机型索引](#宿主机类型)
+
+- 上海01（`CN-SH-01`）　宿主机 2 条，规格 4 条，已启用规格支持 1、2、4、8 卡。已删除实例 51 条。
 
 - 关联 CPU　Intel Xeon Gold 5418Y
 - 关联 GPU　壁仞 壁砺110E（`BILI_110E`）
@@ -413,6 +519,9 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **华为 ATLAS 300I DUO** · [返回机型索引](#宿主机类型)
 
+- 上海01（`CN-SH-01`）　宿主机 1 条，规格 3 条，已启用规格支持 1、2、4 卡。已删除实例 23 条。
+- 北京01（`CN-BJ-01`）　仅有 1 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
+
 - 关联 CPU　Intel(R) Xeon(R) Platinum 8558
 - 关联 GPU　华为 ATLAS 300I DUO（`ATLAS_300IDUO`）
 - 国产　是　·　原系统私有　否　·　原系统启用　是
@@ -430,6 +539,9 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 ### GPU_CAMBRICON_MLU370X4
 
 **寒武纪 MLU370-X4** · [返回机型索引](#宿主机类型)
+
+- 上海01（`CN-SH-01`）　宿主机 1 条，规格 3 条，已启用规格支持 1、2、4 卡。已删除实例 14 条。
+- 北京01（`CN-BJ-01`）　仅有 1 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
 
 - 关联 CPU　Intel(R) Xeon(R) Platinum 8558
 - 关联 GPU　寒武纪 MLU370-X4（`CAMBRICON_MLU370X4`）
@@ -449,6 +561,8 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **NVIDIA A100(40G)** · [返回机型索引](#宿主机类型)
 
+- 北京01（`CN-BJ-01`）　仅有 1 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
+
 - 关联 CPU　Intel(R) Xeon(R) Gold 8358
 - 关联 GPU　NVIDIA A100(40G)（`NV_A100`）
 - 国产　否　·　原系统私有　是　·　原系统启用　否
@@ -467,6 +581,8 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 **华为 昇腾910B** · [返回机型索引](#宿主机类型)
 
+- 北京01（`CN-BJ-01`）　仅有 1 条宿主机记录，缺少 `osHypervisorId`，未查到规格或实例。
+
 - 关联 CPU　鲲鹏 920 5250 (ARMv8)
 - 关联 GPU　华为 昇腾910B（`ASCEND_910B3`）
 - 国产　是　·　原系统私有　是　·　原系统启用　是
@@ -483,4 +599,6 @@ PCI 直通别名不附加卡数。最后一列仅记录原系统是否在运营�
 
 ## 数据来源
 
-本清单汇总自 `01-CPU型号.csv`、`02-GPU驱动.csv`、`03-GPU类型.csv` 和 `04-宿主机类型.csv`。硬件枚举来自 enqcloud 的 `GpuVendor`、`GpuDriver`、`GpuType` 和 `HypervisorType`。CPU 对应关系、资源单元、状态、原排序和价格来自 `enqcloud_prod.hypervisor_type_detail.csv`。
+- **机型配置**　只读核对 `enqcloud_prod.hypervisor_type_detail` 全部 19 条记录。用 `_id` 识别机型，按 `gpuType` 关联 GPU。CPU 名称合并重复空格，天垓100 的测试占位值 `test-1` 留空。
+- **区域与归属**　`region` 共 4 条，名称、描述和启用状态与 `enqcloud_prod.region.csv` 一致。按 `regionId` 和 `type` 汇总 57 条 `hypervisor_host`、56 条 `flavor` 和 1,410 条 `server` 记录，其中 1,403 条实例的 `status` 和 `vmStatus` 均为 `DELETED`。同一机型在多个区域出现时，各区域分别计数。
+- **硬件字典**　厂商、产品、驱动、PCI 别名和国产标记沿用 enqcloud 的 `GpuVendor`、`GpuDriver`、`GpuType` 和 `HypervisorType` 枚举。原始整理文件为 `01-CPU型号.csv`、`02-GPU驱动.csv`、`03-GPU类型.csv` 和 `04-宿主机类型.csv`。
