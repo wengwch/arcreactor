@@ -3,6 +3,7 @@ package cn.veryai.arcreactor.web.iapi;
 import cn.veryai.arcreactor.actor.fip.model.FloatingIpState.Status;
 import cn.veryai.arcreactor.entity.FloatingIpEntity;
 import cn.veryai.arcreactor.service.FloatingIpService;
+import cn.veryai.arcreactor.vo.PortUsage;
 import cn.veryai.arcreactor.web.params.SaveFloatingIpParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -80,5 +81,14 @@ public class InternalFloatingIpController {
     @GetMapping("/{id}/status")
     public Status getStatus(@PathVariable("id") String id) {
         return floatingIpService.getStatus(id);
+    }
+
+    @Operation(
+        summary = "查询浮动 IP 端口占用",
+        description = "按内部浮动 IP ID 查询 Actor。result 包含端口总数、占用数、空闲数和 Base64 位图 portMask，"
+                + "解码后位下标为公网端口号。Actor 未初始化或已销毁返回业务码 11804，等待回复失败或超时返回 11811。")
+    @GetMapping("/{id}/port-usage")
+    public PortUsage getPortUsage(@PathVariable("id") String id) {
+        return floatingIpService.getPortUsage(id);
     }
 }

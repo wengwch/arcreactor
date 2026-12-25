@@ -46,7 +46,9 @@ V1 至 V9 在空库中创建 32 张表，包含 Pekko 事件日志、快照、�
 [V11](../db/migration/V11__add_instance_snapshot_names.sql) 为 `instance_view` 增加区域、机型、规格、内存类型和磁盘类型名称列。已有实例的五个新字段均为 `NULL`。
 [V12](../db/migration/V12__allow_null_region_cluster_id.sql) 允许 `region.cluster_id` 为 `NULL`。未绑定集群的区域始终视为停用，内部管理接口仍可查看和编辑。
 [V13](../db/migration/V13__add_instance_initial_qos.sql) 为 `instance_view` 增加父子端口初始速率和突发额度，已有记录不回填。QoS 到期时使用 Actor 保存的创建规格恢复带宽。
-从 V9 或 V10 升级时，先停止访问这些表的旧版服务和投影，备份实例数据，再按顺序执行未应用的迁移并启动新版服务。
+[V14](../db/migration/V14__drop_floating_ip_port_mask.sql) 直接删除 `floating_ip.port_mask`。端口占用由浮动 IP Actor 维护，不转换历史事件或快照。
+升级到 V14 前，停止所有旧版节点和投影，备份业务表、事件日志、快照和投影进度，再按顺序执行未应用的迁移并启动新版服务。
+新旧节点不能混用。创建和列表响应移除了 `portMask`，需要位图的客户端改用端口占用接口，并按公网端口号直接取位。
 Flyway 单独维护 `flyway_schema_history`，后续迁移只执行尚未应用的版本。
 
 | Spring profile | 启动时迁移 | 使用方式 |
@@ -291,9 +293,10 @@ curl 'http://localhost:8080/api/v1/leases' \
 访问其他用户的资源沿用资源不存在的业务错误。
 内部实例接口 `/iapi/v1/instances` 和租约接口 `/iapi/v1/leases` 的创建、详情和变更操作，均从必填查询参数 `userId` 取得资源所有者；两个列表的 `userId` 可选。
 内部服务通过 `POST /iapi/v1/shares?userId={userId}` 创建指定用户的共享存储，使用响应中的 `shareId` 调用 `GET /iapi/v1/shares/{shareId}?userId={userId}` 查询详情。
-内部查询也直接读取数据库。实例列表、详情和端口转发与对应用户接口共用数据来源和响应字段。
+内部实例列表、详情和端口转发也直接读取数据库，与对应用户接口共用数据来源和响应字段。
 `GET /iapi/v1/instances` 的 `userId` 可选；省略时查询所有用户的实例，可按 `regionId`、`phase` 筛选。
 `GET /iapi/v1/floating-ips` 查询全部浮动 IP 登记记录（含 `DESTROYED`），可按 `regionId`、`status` 筛选。
+`GET /iapi/v1/floating-ips/{id}/port-usage` 按内部 ID 查询单个 Actor，返回端口总数、占用数、空闲数和 Base64 位图。
 `GET /iapi/v1/leases` 可按 `userId`、`phase` 筛选，省略 `userId` 时查询全部用户的租约。
 `GET /iapi/v1/shares` 可按 `userId`、`regionId`、`kind`、`phase` 筛选，省略条件时查询全部共享存储。
 `GET /iapi/v1/trial-vouchers` 可按 `userId`、`status` 筛选，省略条件时查询全部体验券。

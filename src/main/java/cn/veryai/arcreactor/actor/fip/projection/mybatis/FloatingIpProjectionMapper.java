@@ -15,10 +15,9 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface FloatingIpProjectionMapper {
-  int updateState(
+  int updateStatus(
       @Param("identity") FloatingIpIdentity identity,
       @Param("status") Status status,
-      @Param("portMask") String portMask,
       @Param("projectionVersion") long projectionVersion);
 
   int upsertForwardingCreated(

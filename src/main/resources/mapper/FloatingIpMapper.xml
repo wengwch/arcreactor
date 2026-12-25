@@ -3,8 +3,7 @@
 <mapper namespace="cn.veryai.arcreactor.mapper.FloatingIpMapper">
     <sql id="columns">
         id, name, description, region_id, ext_net_id, os_ext_net_id,
-        os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask,
-        projection_version
+        os_project_id, os_floating_ip_id, floating_ip, domain, status, projection_version
     </sql>
 
     <select id="findById" resultType="cn.veryai.arcreactor.entity.FloatingIpEntity">
@@ -38,10 +37,9 @@
 
     <insert id="insert">
         INSERT INTO floating_ip (id, name, description, region_id, ext_net_id,
-                                 os_ext_net_id, os_project_id, os_floating_ip_id, floating_ip, domain, status, port_mask)
+                                 os_ext_net_id, os_project_id, os_floating_ip_id, floating_ip, domain, status)
         VALUES (#{id}, #{name}, #{description}, #{regionId}, #{extNetId},
                 #{osExtNetId}, #{osProjectId}, #{osFloatingIpId}, #{floatingIp}, #{domain,jdbcType=VARCHAR},
-                #{status,jdbcType=VARCHAR},
-                #{portMask,jdbcType=LONGVARCHAR})
+                #{status,jdbcType=VARCHAR})
     </insert>
 </mapper>

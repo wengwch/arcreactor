@@ -135,7 +135,7 @@ LOCAL、SHARED 网络和 OpenStack 集群连接。CIDR、DNS、VLAN 和静态路
 `initOpenstack=false` 时，`osFloatingIpId` 必填，`floatingIp` 必须是单个 IPv4 或 IPv6 地址，域名填在可选的 `domain` 字段。参数无效时返回业务错误 `11803`。
 服务端在手工登记和自动启用前通过 `OpenStackClient.listPortForwardingExternalPorts()`
 查询该浮动 IP 的现有转发规则，提取公网端口列表传给 Actor 计算占用。
-查询失败则中止登记和启用；初始记录及创建响应的 `portMask` 根据查询结果生成，只记录 10000–40000 内的占用。
+查询失败则中止登记和启用。创建和列表响应不包含 `portMask`，端口占用通过单独的查询接口获取。
 内部 `enable(identity, externalPorts)` 和 `EnableFloatingIp.externalPorts` 使用非 null 的 `List<Integer>` 传递公网端口；无占用时传空列表，由 Actor 生成启用事件中的位图。
 创建响应的 `status="ENABLED"` 表示 Actor 已确认启用；数据库 `status` 由投影异步更新，投影完成后地址才进入实例候选列表。
 `FloatingIpState.status` 使用 `Status` 枚举统一表示 `DISABLED`、`ENABLED`、`DESTROYING`、`DESTROYED`，初始为 `DISABLED`。
@@ -144,7 +144,7 @@ LOCAL、SHARED 网络和 OpenStack 集群连接。CIDR、DNS、VLAN 和静态路
 `PUT /iapi/v1/floating-ips/{id}/disable` 禁止受理新的 claim，已有创建、查询、删除和恢复继续处理，当前位图保留。
 `PUT /iapi/v1/floating-ips/{id}/enable` 无请求体；服务端使用登记的区域、项目和 OpenStack 浮动 IP ID，
 调用 `OpenStackClient.listPortForwardingExternalPorts()` 查询现有公网端口，再发送 `EnableFloatingIp`。查询失败不发送启用命令。
-`FloatingIpState.portMask()` 将整数列表转换为 `BitSet`，登记和启用流程共用该方法。
+Actor 在启用时使用 `FloatingIpState.portMask()` 将整数列表转换为 `BitSet`。
 Actor 已启用时重复请求直接返回成功，保留当前位图；禁用时才将查询到的公网端口转换为位图，与当前 `usedPorts` 做 OR 合并。
 既有占用全部保留，查询结果为空也不清除端口位；启用操作只增加占用。位图不区分占用来源，
 TCP/UDP 共用同一端口位，只记录 `10000–40000` 范围内的占用。
@@ -169,7 +169,22 @@ Actor 在销毁结果尚未持久化时重启，恢复到 `DESTROYING` 后继续
 `GET /iapi/v1/floating-ips/{id}/status` 读取 `floating_ip.status`，成功时返回 HTTP `200`。响应的 `result` 为 `DISABLED`、`ENABLED`、`DESTROYING` 或 `DESTROYED`。
 新登记记录的初始值为 `DISABLED`。启用、禁用或销毁请求受理后，查询可能暂时返回上一次投影的状态。销毁后可继续轮询，直到读到 `DESTROYED`。如果已观察到 `DESTROYING`，随后回到 `DISABLED` 表示销毁失败。
 无登记记录时返回业务错误 `11804`，状态查询失败返回 `11810`。销毁后数据库保留登记记录和版本号，状态接口仍可查询该记录，资源候选列表会排除它。
-Actor 直接按区域和浮动 IP ID 启动并恢复日志，不使用 `withStash` 等待启用。
+
+`GET /iapi/v1/floating-ips/{id}/port-usage` 使用内部浮动 IP ID，向对应 Actor 发送 `GetPortUsage`。
+Actor 通过 `PortUsageReply` 只返回端口位图，跨节点查询无需传输 `claims` 和 `outcomes`。`FloatingIpService` 根据位图计算端口统计。
+查询命令本身不读取登记表或 OpenStack，也不写事件。该请求可能唤醒 Actor 并触发正常恢复流程。
+当前范围为 10000–40000，含两端。空位图时，成功响应的 `result` 如下。
+
+```json
+{"total": 30001, "used": 0, "available": 30001, "portMask": ""}
+```
+
+`used` 包括登记时导入、已分配和等待清理的端口，TCP 和 UDP 共用一个端口位。`available` 为 `total - used`，
+只表示空闲数量。已禁用的地址可以查询，但不能分配新端口。`portMask` 为 `BitSet.toByteArray()` 的 Base64 字符串。
+解码后直接按公网端口号取位，例如端口 10000 对应字节下标 1250 的最低位。位图省略末尾的零字节，超出字节数组的端口位按 0 处理。空位图编码为 `""`。
+接口返回 HTTP `200` 时应检查响应中的 `code`。成功为 `200`，Actor 从未成功启用或已销毁为 `11804`，等待 Actor 回复失败或超时为 `11811`。
+
+Actor 使用 `floating_ip.id` 作为实体 key 启动并恢复日志，不使用 `withStash` 等待启用。
 禁用时提交新 claim 立即返回 `REJECTED`；相同 claim 的重复提交返回已有状态，查询和清理已有 claim 正常进行。
 从未启用的 Actor 没有 claim，查询或协调返回 `NOT_FOUND`，删除按无资源处理并立即完成。
 调用方必须先等待启用成功再创建转发；普通调用不查询 OpenStack 身份，也不隐式发送启用命令。
@@ -561,9 +576,8 @@ FloatingIpActor 不再提供实例级批量删除命令，也不保存实例级�
 `instanceId`、`osInternalPortId` 和 `internalPort`，匹配即拒绝创建。
 对于 `claims` 中的记录，`onDelete` 拒绝 `CREATING` 后只需检查在途操作；有在途操作时返回当前进度，
 否则记录 `ForwardingDeletionStarted` 并执行删除。
-`FloatingIpState.updated()` 只更新 claim；`allocated()` 保存已分配的 claim 并直接置位，
-创建命令计算事件位图和应用 `ForwardingPortAllocated` 事件均使用该分配方法。
-公网端口范围由 `FloatingIpActor.availablePort()` 保证，事件重放沿用已持久化的端口。
+`FloatingIpState.updated()` 只更新 claim。创建命令通过 `FloatingIpState.nextAvailablePort()` 选择公网端口。
+应用 `ForwardingPortAllocated` 时，`allocated()` 保存已分配的 claim 并按事件中的公网端口号置位。重放沿用已持久化的端口。
 `creationFailed()` 按是否持有端口直接保留失败 claim 或移入 `outcomes`，保留已有端口位图。
 同一浮动 IP 的每个公网端口由单个 claim 独占；`deleted()` 直接移除 claim、清除其已预留的端口位并写入删除结果，
 无需遍历其他 claim。删除流程已拒绝 `CREATING`，进入 `deleted()` 的现存 claim 必定持有端口，可直接清位；
@@ -586,7 +600,7 @@ Actor 恢复后立即检查一次，之后定期将过期记录 ID 持久化为 
 `claims` 与 `outcomes` 中的 `claimId` 互斥；`expiredOutcomes()` 仅按 `completedAt <= cutoff` 筛选过期结果。
 完成时间来自事件，事件重放不会重新开始保留期，重复查询或重复删除也不会延长已删除结果的保留期。
 过期清理后查询返回 `NOT_FOUND`，旧 claim ID 不再保证幂等；保留期应覆盖调用方可能重试的时间范围。
-清理终态记录不改变 `portmask`，不发起 OpenStack 删除，也不删除 journal 历史事件，已有 projection 可以继续消费。
+清理终态记录不改变 `usedPorts`，不发起 OpenStack 删除，也不删除 journal 历史事件，已有 projection 可以继续消费。
 
 创建失败统一返回 `FAILED`，删除失败返回 `DELETE_FAILED`；超时或响应丢失等结果仍保留已占用端口，等待外部核对或清理。
 不提供显式恢复命令；重启恢复继续 `CREATING`、`DELETING`，已失败的操作不会重新执行。
@@ -1342,27 +1356,20 @@ R2DBC 进度、事务边界及重建流程见[统一投影说明](running.md#r2d
 
 `FloatingIpProjection` 消费 `FloatingIpActor` 的事件，投影名为 `floating-ip-r2dbc-v1`，
 与其他投影一起由 `cloud.projection.enabled` 和 `cloud.projection.slice-ranges` 控制。
-投影按事件中的内部 `floatingIpId` 匹配 `floating_ip.id`，直接更新已登记记录的 `status`、`port_mask`
-和 `projection_version`。`status` 是非空 `VARCHAR(16)`，登记时默认为 `DISABLED`；实体和 Actor 共用 `FloatingIpState.Status` 枚举，JSON 使用枚举名称。
+投影按事件中的内部 `floatingIpId` 匹配 `floating_ip.id`，仅更新已登记记录的 `status` 和 `projection_version`。
+`status` 是非空 `VARCHAR(16)`，登记时默认为 `DISABLED`；实体和 Actor 共用 `FloatingIpState.Status` 枚举，JSON 使用枚举名称。
 `FloatingIpEnabled`、`FloatingIpDisabled` 分别写入 `ENABLED`、`DISABLED`。
-`FloatingIpDestructionStarted` 写入 `DESTROYING`，拒绝或异常产生的 `FloatingIpDestructionFailed` 恢复为 `DISABLED`，两者保留当前端口位图。
-`FloatingIpDestroyed` 写入 `DESTROYED` 并清空端口位图。
-销毁后的登记记录作为投影墓碑保留，普通查询不返回这些记录；`projection_version` 阻止旧事件和重复事件覆盖销毁状态。
-Actor 保证 `DESTROYED` 为终态，`updateState` 只按事件版本更新，不再额外判断当前 `status`。
+`FloatingIpDestructionStarted` 写入 `DESTROYING`，拒绝或异常产生的 `FloatingIpDestructionFailed` 恢复为 `DISABLED`。
+`FloatingIpDestroyed` 写入 `DESTROYED`。
+销毁后的登记记录作为投影墓碑保留。内部列表和状态查询仍可返回这些记录，端口占用查询和实例创建候选列表排除它们。
+`projection_version` 阻止旧事件和重复事件覆盖销毁状态。
+Actor 保证 `DESTROYED` 为终态，`updateStatus` 只按事件版本更新，不额外判断当前 `status`。
 名称、描述、外部网络、地址和可选域名 `domain` 等字段仍由登记流程维护；域名最多 255 字符，省略、`null` 或空白均保存为 `NULL`。
 
-`FloatingIpEnabled`、`FloatingIpDisabled`、`ForwardingPortAllocated` 和 `ForwardingDeleted`
-携带事件生效后的完整端口位图 `usedPortMask`，投影将该总位图编码为标准 Base64 字符串，
-写入 `floating_ip.port_mask` 的非空 `TEXT` 字段。空位图保存为空字符串 `''`，登记流程使用相同编码。
-`FloatingIpEnabled` 只包含 `identity` 和合并后的完整 `usedPortMask`，恢复和投影使用事件中的合并结果；
-状态中不再保存占用来源或单独的导入位图。
-分配公网端口时置位，TCP/UDP 清理完成、Actor 释放端口后清位；失败或清理未完成时继续保留占用。
-claim 已不存在时，`ForwardingDeleted` 携带当前位图，投影仍更新版本而不释放任何端口。
-禁用后的启用请求将服务端查询到的占用并入总位图，同步前由人工确认无在途请求；启用和禁用均不释放任何端口。
-位图第 0 位对应公网端口 10000。Actor 内部仍使用 `BitSet`，事件中的 `usedPortMask` 仍为
-`BitSet.toByteArray()` 生成的 `byte[]`；Base64 转换只用于读模型存储，读取字符串后可先 Base64 解码，
-再通过 `BitSet.valueOf()` 恢复位图。
-分配和释放事件同时携带当时的枚举 `status`，与位图共用版本保护；禁用期间的清理不会重新启用浮动 IP。
+端口位图由 Actor 维护。只有 `FloatingIpEnabled` 事件携带合并后的完整 `usedPortMask`，`FloatingIpDisabled` 仅携带身份。
+`ForwardingPortAllocated` 记录公网端口号，`ForwardingDeleted` 记录 claim ID 和删除时间，Actor 从对应 claim 取得要释放的端口。
+清理失败或未完成时继续保留占用。删除不存在的 claim 时只记录删除结果，不释放端口。
+端口转发事件只更新 `port_forwarding`，禁用期间完成清理不会改变浮动 IP 状态。
 
 同一投影同时将端口转发生命周期写入 `port_forwarding`，主键为
 `(floating_ip_id, claim_id)`，同一 claim 在不同候选浮动 IP 上的尝试分别保存。
@@ -1388,8 +1395,7 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 
 创建请求、就绪、失败和删除开始等事件不改变位图。claim 状态和已删除结果继续保存在 Actor 事件及快照中。
 快照保存枚举 `status`、`identity`、`claims`、`outcomes` 和总位图 `usedPorts`，不再分别保存 `enabled`、`destroying`、`destroyed`，也不包含 `importedPortMask`。
-端口位图事件、实体和读模型统一使用 `status`，不再传递或保存 `enabled`、`destroyed` 布尔字段。
-启用时 `identity` 非空以及 `usedPorts` 非空由调用方保证；构造方法保留两张 Map 的 `Map.copyOf()` 和 `BitSet` 克隆，
+启用时 `identity` 必须存在，`usedPorts` 可以是没有任何置位的空 `BitSet`。构造方法保留两张 Map 的 `Map.copyOf()` 和 `BitSet` 克隆，
 `usedPorts()` 访问器同样返回克隆，防止外部修改内部状态。
 恢复保留快照及启用事件中的总位图，再按分配和删除事件更新相应端口位，
 不从 `claims` 重建整个位图，登记时导入的其他端口占用继续保留。
@@ -1399,16 +1405,16 @@ Actor 清理过期 `outcomes` 时不删除这些数据库记录；同一 claim I
 `status=DESTROYING` 时恢复仅继续删除浮动 IP；`status=DESTROYED` 时不再执行 OpenStack 资源操作。
 同步总位图时使用从当次查询的完整 OpenStack 规则列表提取的公网端口整数列表。
 
-`projection_version` 默认是 0，随后保存最近一次启停、端口位图或销毁状态事件的日志序号，只有更新的事件才能覆盖状态和位图。
+`floating_ip.projection_version` 默认是 0，随后保存最近一次启停或销毁状态事件的日志序号。
 `port_forwarding.projection_version` 保存该 claim 最近消费的事件序号，重复或旧事件不会覆盖较新状态。
-登记记录在发送 Actor 启用命令前已提交，销毁后仍保留；`updateState` 返回 0 时直接忽略旧事件和重复事件，不再二次查询版本。
-`status`、位图、端口转发记录及版本在同一个 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset；转发更新事件缺少对应创建记录时，
+登记记录在发送 Actor 启用命令前已提交，销毁后仍保留；`updateStatus` 返回 0 时直接忽略旧事件和重复事件，不再二次查询版本。
+每条记录的变更和对应版本在同一个 JDBC 事务中提交，成功后 R2DBC 投影再独立保存 offset；转发更新事件缺少对应创建记录时，
 投影仍报错而不推进 offset，避免丢失转发更新。投影不调用 Actor 或 OpenStack。
 投影只更新已有 `floating_ip` 登记行，不创建名称、地址等登记元数据。重建投影前须核对这些基础记录。
 事务重试及重建流程见[统一投影说明](running.md#r2dbc-投影与重建)。
 浮动 IP 登记表由 [V6 浮动 IP 迁移](../db/migration/V6__create_floating_ips.sql) 创建，直接保存 `status` 和投影版本。内部接口通过 `projectionVersion` 返回投影版本。
 `DESTROYING` 由销毁开始事件投影，未完成的销毁会在 Actor 恢复后的完成或失败事件中继续更新状态。
-当前状态与事件结构直接用于开发阶段，不提供历史事件兼容转换。
+[V14](../db/migration/V14__drop_floating_ip_port_mask.sql) 删除 `floating_ip.port_mask`。不提供历史事件和快照的兼容转换。
 [V9 读模型迁移](../db/migration/V9__create_read_model.sql) 创建端口转发表 `port_forwarding`。删除转发时保留记录的原域名。
 实体 key 和端口转发表主键调整不转换旧事件、快照、投影进度或旧表记录。
 已有投影进度时，建表不会自动补齐之前消费的事件。重建该读模型需要从创建事件开始重放。

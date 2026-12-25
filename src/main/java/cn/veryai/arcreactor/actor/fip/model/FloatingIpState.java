@@ -1,6 +1,8 @@
 package cn.veryai.arcreactor.actor.fip.model;
 
-import cn.veryai.arcreactor.actor.fip.FloatingIpSettings;
+import static cn.veryai.arcreactor.actor.fip.FloatingIpSettings.FIRST_PORT;
+import static cn.veryai.arcreactor.actor.fip.FloatingIpSettings.LAST_PORT;
+
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import java.io.Serializable;
@@ -28,18 +30,28 @@ public record FloatingIpState(Status status, FloatingIpIdentity identity,
     return new FloatingIpState(Status.DISABLED, null, Map.of(), Map.of(), new BitSet());
   }
 
-  /** Builds port usage within the actor's allocatable range. */
+  /** Each bit index is the external port number, independent of the allocation range. */
   public static BitSet portMask(List<Integer> externalPorts) {
     BitSet ports = new BitSet();
     for (int port : externalPorts) {
-      if (port >= FloatingIpSettings.FIRST_PORT && port <= FloatingIpSettings.LAST_PORT) {
-        ports.set(port - FloatingIpSettings.FIRST_PORT);
+      if (port >= FIRST_PORT && port <= LAST_PORT) {
+        ports.set(port);
       }
     }
     return ports;
   }
 
   @Override public BitSet usedPorts() { return (BitSet) usedPorts.clone(); }
+
+  /** Searches from start (inclusive), wrapping once. Zero means the range is exhausted. */
+  public int nextAvailablePort(int start) {
+    if (start < FIRST_PORT || start > LAST_PORT) {
+      throw new IllegalArgumentException("Start port outside the allocation range");
+    }
+    int port = usedPorts.nextClearBit(start);
+    if (port > LAST_PORT) port = usedPorts.nextClearBit(FIRST_PORT);
+    return port > LAST_PORT ? 0 : port;
+  }
 
   /** Applies the complete port usage persisted by the enable event. */
   public FloatingIpState enabled(FloatingIpIdentity identity, byte[] portMask) {
@@ -70,7 +82,7 @@ public record FloatingIpState(Status status, FloatingIpIdentity identity,
     Map<String, ForwardingClaim> next = new HashMap<>(claims);
     next.put(claim.claimId(), claim);
     BitSet ports = usedPorts();
-    ports.set(claim.resources().externalPort() - FloatingIpSettings.FIRST_PORT);
+    ports.set(claim.resources().externalPort());
     return new FloatingIpState(status, identity, next, outcomes, ports);
   }
 
@@ -90,7 +102,7 @@ public record FloatingIpState(Status status, FloatingIpIdentity identity,
     Map<String, ForwardingOutcome> nextOutcomes = new HashMap<>(outcomes);
     BitSet ports = usedPorts();
     if (claim != null) {
-      ports.clear(claim.resources().externalPort() - FloatingIpSettings.FIRST_PORT);
+      ports.clear(claim.resources().externalPort());
       nextOutcomes.put(claimId, ForwardingOutcome.from(claim.deleted(), deletedAt));
     } else {
       nextOutcomes.compute(claimId, (id, previous) -> previous == null

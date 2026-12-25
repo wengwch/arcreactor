@@ -6,6 +6,7 @@ import cn.veryai.arcreactor.actor.fip.model.FloatingIpIdentity;
 import cn.veryai.arcreactor.actor.fip.model.FloatingIpState;
 import cn.veryai.arcreactor.actor.fip.model.ForwardingSpec;
 import cn.veryai.arcreactor.actor.fip.reply.ForwardingReply;
+import cn.veryai.arcreactor.actor.fip.reply.PortUsageReply;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 import org.apache.pekko.actor.typed.javadsl.AskPattern;
@@ -40,6 +41,11 @@ public final class FloatingIpForwardings {
   public CompletionStage<FloatingIpState> getState(String floatingIpId) {
     return AskPattern.<FloatingIpCommand, FloatingIpState>ask(runtime.floatingIpActor(floatingIpId),
         GetFloatingIpState::new, runtime.getConfig().getAskTimeout(), runtime.getActorSystem().scheduler());
+  }
+
+  public CompletionStage<PortUsageReply> getPortUsage(String floatingIpId) {
+    return AskPattern.<FloatingIpCommand, PortUsageReply>ask(runtime.floatingIpActor(floatingIpId),
+        GetPortUsage::new, runtime.getConfig().getAskTimeout(), runtime.getActorSystem().scheduler());
   }
 
   public CompletionStage<ForwardingReply> create(String floatingIpId, String claimId, ForwardingSpec spec) {

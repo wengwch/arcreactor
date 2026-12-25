@@ -19,11 +19,10 @@ import cn.veryai.arcreactor.actor.fip.model.FloatingIpState.Status;
 import cn.veryai.arcreactor.actor.fip.projection.mybatis.FloatingIpProjectionMapper;
 import cn.veryai.arcreactor.actor.projection.JdbcProjectionSession;
 import java.time.Instant;
-import java.util.Base64;
 import org.apache.pekko.persistence.query.typed.EventEnvelope;
 import org.apache.pekko.projection.jdbc.javadsl.JdbcHandler;
 
-/** Projects floating IP port usage and forwarding lifecycles in the same transaction. */
+/** Projects floating IP lifecycle changes and individual forwarding records. */
 public final class FloatingIpProjectionHandler
     extends JdbcHandler<EventEnvelope<FloatingIpEvent>, JdbcProjectionSession> {
 
@@ -37,38 +36,14 @@ public final class FloatingIpProjectionHandler
     }
     FloatingIpProjectionMapper mapper = session.mapper(FloatingIpProjectionMapper.class);
     long projectionVersion = envelope.sequenceNr();
-    Instant timestamp = Instant.ofEpochMilli(envelope.timestamp());
-    projectForwarding(mapper, event, projectionVersion, timestamp);
-
-    byte[] portMask = null;
-    Status status;
-    if (event instanceof FloatingIpEnabled activation) {
-      status = Status.ENABLED;
-      portMask = activation.usedPortMask();
-    } else if (event instanceof FloatingIpDisabled deactivation) {
-      status = Status.DISABLED;
-      portMask = deactivation.usedPortMask();
-    } else if (event instanceof FloatingIpDestructionStarted) {
-      status = Status.DESTROYING;
-    } else if (event instanceof FloatingIpDestructionFailed) {
-      status = Status.DISABLED;
-    } else if (event instanceof FloatingIpDestroyed) {
-      status = Status.DESTROYED;
-      portMask = new byte[0];
-    } else if (event instanceof ForwardingPortAllocated allocated) {
-      status = allocated.status();
-      portMask = allocated.usedPortMask();
-    } else if (event instanceof ForwardingDeleted deleted) {
-      status = deleted.status();
-      portMask = deleted.usedPortMask();
-    } else {
-      // These events only change forwarding history or retained actor outcomes.
-      return;
+    switch (event) {
+      case FloatingIpEnabled ignored -> mapper.updateStatus(identity, Status.ENABLED, projectionVersion);
+      case FloatingIpDisabled ignored -> mapper.updateStatus(identity, Status.DISABLED, projectionVersion);
+      case FloatingIpDestructionStarted ignored -> mapper.updateStatus(identity, Status.DESTROYING, projectionVersion);
+      case FloatingIpDestructionFailed ignored -> mapper.updateStatus(identity, Status.DISABLED, projectionVersion);
+      case FloatingIpDestroyed ignored -> mapper.updateStatus(identity, Status.DESTROYED, projectionVersion);
+      default -> projectForwarding(mapper, event, projectionVersion, Instant.ofEpochMilli(envelope.timestamp()));
     }
-
-    // Status-only events preserve the bitmap; port changes carry the status at the time of the event.
-    String encodedPortMask = portMask == null ? null : Base64.getEncoder().encodeToString(portMask);
-    mapper.updateState(identity, status, encodedPortMask, projectionVersion);
   }
 
   private static void projectForwarding(FloatingIpProjectionMapper mapper, FloatingIpEvent event,

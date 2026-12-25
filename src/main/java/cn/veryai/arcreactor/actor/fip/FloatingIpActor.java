@@ -6,6 +6,7 @@ import cn.veryai.arcreactor.actor.fip.model.*;
 import cn.veryai.arcreactor.actor.fip.model.FloatingIpState.Status;
 import cn.veryai.arcreactor.actor.fip.model.ForwardingClaim.Phase;
 import cn.veryai.arcreactor.actor.fip.reply.ForwardingReply;
+import cn.veryai.arcreactor.actor.fip.reply.PortUsageReply;
 import cn.veryai.arcreactor.openstack.OpenStackClient;
 import cn.veryai.arcreactor.openstack.OpenStackOperationException;
 import java.time.Instant;
@@ -76,6 +77,7 @@ public final class FloatingIpActor
         .onCommand(DisableFloatingIp.class, this::onDisable)
         .onCommand(DestroyFloatingIp.class, this::onDestroy)
         .onCommand(GetFloatingIpState.class, this::onGetState)
+        .onCommand(GetPortUsage.class, this::onGetPortUsage)
         .onCommand(CreatePortForwarding.class, this::onCreate)
         .onCommand(GetPortForwarding.class, this::onGet)
         .onCommand(DeletePortForwarding.class, this::onDelete)
@@ -111,7 +113,7 @@ public final class FloatingIpActor
       command.replyTo().tell(true);
       return Effect().none();
     }
-    return Effect().persist(new FloatingIpDisabled(state.identity(), state.usedPorts().toByteArray()))
+    return Effect().persist(new FloatingIpDisabled(state.identity()))
         .thenRun(next -> command.replyTo().tell(true));
   }
 
@@ -134,6 +136,14 @@ public final class FloatingIpActor
   private Effect<FloatingIpEvent, FloatingIpState> onGetState(
       FloatingIpState state, GetFloatingIpState command) {
     command.replyTo().tell(state);
+    return Effect().none();
+  }
+
+  private Effect<FloatingIpEvent, FloatingIpState> onGetPortUsage(
+      FloatingIpState state, GetPortUsage command) {
+    byte[] portMask = state.identity() == null || state.status() == Status.DESTROYED
+        ? null : state.usedPorts().toByteArray();
+    command.replyTo().tell(new PortUsageReply(portMask));
     return Effect().none();
   }
 
@@ -201,17 +211,15 @@ public final class FloatingIpActor
     }
     List<FloatingIpEvent> events = new ArrayList<>();
     events.add(new ForwardingCreationRequested(state.identity(), command.claimId(), command.spec()));
-    int port = availablePort(state);
+    int start = ThreadLocalRandom.current().nextInt(FloatingIpSettings.FIRST_PORT, FloatingIpSettings.LAST_PORT + 1);
+    int port = state.nextAvailablePort(start);
     if (port == 0) {
       events.add(new ForwardingCreationFailed(state.identity(), command.claimId(),
           "Floating IP port range exhausted", Instant.now()));
       return Effect().persist(events)
           .thenRun(next -> command.replyTo().tell(reply(next, command.claimId())));
     }
-    ForwardingClaim allocated = ForwardingClaim.requested(command.claimId(), state.identity(),
-        command.spec()).allocated(state.identity().floatingIp(), state.identity().domain(), port);
-    events.add(new ForwardingPortAllocated(state.identity(), command.claimId(), port, state.status(),
-        state.allocated(allocated).usedPorts().toByteArray()));
+    events.add(new ForwardingPortAllocated(state.identity(), command.claimId(), port));
     return Effect().persist(events)
         .thenRun(next -> {
           command.replyTo().tell(ForwardingReply.from(next.claims().get(command.claimId())));
@@ -242,7 +250,7 @@ public final class FloatingIpActor
         replyTo.tell(ForwardingReply.from(outcome));
         return Effect().none();
       }
-      return Effect().persist(deletedEvent(state, claimId))
+      return Effect().persist(new ForwardingDeleted(state.identity(), claimId, Instant.now()))
           .thenRun(next -> replyTo.tell(reply(next, claimId)));
     }
     if (claim.phase() == Phase.CREATING) {
@@ -303,13 +311,7 @@ public final class FloatingIpActor
     if (!operationTokens.remove(command.claimId(), command.token())) return Effect().none();
     ForwardingClaim claim = state.claims().get(command.claimId());
     if (!matches(claim, command.generation(), Phase.DELETING)) return Effect().none();
-    return Effect().persist(deletedEvent(state, claim.claimId()));
-  }
-
-  private ForwardingDeleted deletedEvent(FloatingIpState state, String claimId) {
-    Instant deletedAt = Instant.now();
-    return new ForwardingDeleted(state.identity(), claimId, state.status(),
-        state.deleted(claimId, deletedAt).usedPorts().toByteArray(), deletedAt);
+    return Effect().persist(new ForwardingDeleted(state.identity(), claim.claimId(), Instant.now()));
   }
 
   private Effect<FloatingIpEvent, FloatingIpState> onDeletionFailed(FloatingIpState state, DeletionFailed command) {
@@ -356,15 +358,6 @@ public final class FloatingIpActor
     if (cause instanceof OpenStackOperationException && cause.getCause() == null) return cause.getMessage();
     return "OpenStack operation failed: " + cause.getClass().getSimpleName()
         + (cause instanceof ResponseException response ? " (HTTP " + response.getStatus() + ")" : "");
-  }
-
-  private static int availablePort(FloatingIpState state) {
-    BitSet occupied = state.usedPorts();
-    int portCount = FloatingIpSettings.LAST_PORT - FloatingIpSettings.FIRST_PORT + 1;
-    int start = ThreadLocalRandom.current().nextInt(portCount);
-    int index = occupied.nextClearBit(start);
-    if (index >= portCount) index = occupied.nextClearBit(0);
-    return index >= portCount ? 0 : FloatingIpSettings.FIRST_PORT + index;
   }
 
   private static ForwardingReply reply(FloatingIpState state, String claimId) {

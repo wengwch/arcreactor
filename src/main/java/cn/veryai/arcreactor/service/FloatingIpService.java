@@ -1,8 +1,8 @@
 package cn.veryai.arcreactor.service;
 
 import cn.veryai.arcreactor.actor.fip.FloatingIpForwardings;
+import cn.veryai.arcreactor.actor.fip.FloatingIpSettings;
 import cn.veryai.arcreactor.actor.fip.model.FloatingIpIdentity;
-import cn.veryai.arcreactor.actor.fip.model.FloatingIpState;
 import cn.veryai.arcreactor.actor.fip.model.FloatingIpState.Status;
 import cn.veryai.arcreactor.entity.FloatingIpEntity;
 import cn.veryai.arcreactor.entity.OpenstackClusterEntity;
@@ -15,9 +15,10 @@ import cn.veryai.arcreactor.repo.FloatingIpRepo;
 import cn.veryai.arcreactor.repo.OpenstackClusterRepo;
 import cn.veryai.arcreactor.repo.RegionRepo;
 import cn.veryai.arcreactor.repo.SysNetworkRepo;
+import cn.veryai.arcreactor.vo.PortUsage;
 import cn.veryai.arcreactor.web.params.SaveFloatingIpParam;
 import com.google.common.net.InetAddresses;
-import java.util.Base64;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -113,7 +114,6 @@ public class FloatingIpService {
                                 entity.getRegionId(), entity.getOsProjectId(), entity.getOsFloatingIpId())
                         .toCompletableFuture().get();
             }
-            entity.setPortMask(Base64.getEncoder().encodeToString(FloatingIpState.portMask(externalPorts).toByteArray()));
             // Commit registration before calling the actor; an enablement failure must not roll it back.
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> floatingIpRepo.insert(entity));
             Boolean enabled = floatingIpForwardings.enable(
@@ -171,6 +171,16 @@ public class FloatingIpService {
         } catch (DataAccessException exception) {
             throw new BaseException(ErrorCode.FLOATING_IP_STATUS_QUERY_FAILED, exception);
         }
+    }
+
+    public PortUsage getPortUsage(String id) {
+        if (StringUtils.isBlank(id)) throw new BaseException(ErrorCode.FLOATING_IP_NOT_FOUND);
+        byte[] portMask = awaitResult(floatingIpForwardings.getPortUsage(id),
+                ErrorCode.FLOATING_IP_PORT_USAGE_QUERY_FAILED).portMask();
+        if (portMask == null) throw new BaseException(ErrorCode.FLOATING_IP_NOT_FOUND);
+        int total = FloatingIpSettings.LAST_PORT - FloatingIpSettings.FIRST_PORT + 1;
+        int used = BitSet.valueOf(portMask).cardinality();
+        return new PortUsage(total, used, total - used, portMask);
     }
 
     private FloatingIpEntity requireFloatingIp(String id) {

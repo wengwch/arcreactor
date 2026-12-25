@@ -18,7 +18,5 @@ public class FloatingIpEntity {
     private String floatingIp;
     private String domain;
     private Status status = Status.DISABLED;
-    /** Base64-encoded port bitmap; an empty bitmap is stored as an empty string. */
-    private String portMask = "";
     private long projectionVersion;
 }

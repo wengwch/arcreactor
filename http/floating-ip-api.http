@@ -5,6 +5,7 @@
 # 或把 extNetId 直接改为已存在的公网网络业务 ID；不能使用 OpenStack 网络 ID。
 # Test-SH-01 所属集群的 osAdminDefaultProjectId 应为 31205d8c26f4471cbed5f8c5a689a585。
 # 创建参数不再接收 portMask；新建地址使用空占用，登记已有地址时由服务端查询 OpenStack 的现有转发规则。
+# 创建和列表响应不包含 portMask。通过下方 port-usage 接口按需查询单个浮动 IP。
 # domain 为可选域名，最多 255 字符；省略、null、空字符串或仅空白均表示无域名，保存为 NULL。
 # 新建和登记都会先提交 status=DISABLED 的登记记录，再通过 EnableFloatingIp 启用对应 Actor。
 # 等待 FloatingIpEnabled 持久化启用状态、身份和初始位图后返回；登记插入或提交失败时不发送启用命令。
@@ -56,8 +57,15 @@ Content-Type: application/json
   "initOpenstack": false
 }
 
+### 查询浮动 IP 端口占用，返回 HTTP 200
+# 直接查询 Actor。空位图时 result 为 {"total":30001,"used":0,"available":30001,"portMask":""}。
+# portMask 为 Base64 字符串，解码后第 n 位表示公网端口 n。已预留和等待清理的端口也计入 used。
+# 禁用后仍可查询。Actor 未初始化或已销毁返回 11804，等待回复失败或超时返回 11811。
+GET {{baseUrl}}/iapi/v1/floating-ips/{{floatingIpId}}/port-usage
+Accept: application/json
+
 ### 禁用浮动 IP：停止接受新 claim，已有创建和清理继续，返回 HTTP 202
-# 投影将 status 更新为 DISABLED，并保留端口位图。
+# 投影将 status 更新为 DISABLED，Actor 保留端口位图。
 PUT {{baseUrl}}/iapi/v1/floating-ips/{{floatingIpId}}/disable
 
 ### 启用浮动 IP：服务端查询现有转发后启用，返回 HTTP 202
